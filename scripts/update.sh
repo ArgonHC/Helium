@@ -133,6 +133,7 @@ rollback() {
 
 	git_repo checkout --quiet --force --detach "$prev_commit" ||
 		die "Rollback failed: could not check out ${prev_commit}. Manual intervention required."
+	fix_mount_permissions "$HELIUM_ROOT"
 
 	if [[ -f "${backup_dir}/env" ]]; then
 		install -m 0600 "${backup_dir}/env" "${HELIUM_ROOT}/.env"
@@ -146,7 +147,8 @@ rollback() {
 		compose up -d --no-build --remove-orphans
 	else
 		log_warn "No image snapshot found, rebuilding the previous version..."
-		compose up -d --build --remove-orphans
+		build_images
+		compose up -d --no-build --remove-orphans
 	fi
 
 	if wait_healthy server 240 && wait_http_healthy 120; then
@@ -294,6 +296,8 @@ main() {
 	log_info "Checking out ${target_version}..."
 	if ! git_repo checkout --quiet --force --detach "$target_commit"; then
 		failed=1
+	else
+		fix_mount_permissions "$HELIUM_ROOT"
 	fi
 
 	# 3. Pull base images, rebuild, restart -------------------------------------
@@ -302,11 +306,11 @@ main() {
 		log_info "Pulling updated third-party images..."
 		pull_third_party_images || log_warn "Some images could not be pulled; continuing with the local copies."
 		log_info "Building Helium images..."
-		if ! compose build --pull; then
+		if ! build_images; then
 			failed=1
 		else
 			log_info "Starting containers (database migrations run automatically)..."
-			compose up -d --build --remove-orphans || failed=1
+			compose up -d --no-build --remove-orphans || failed=1
 		fi
 	fi
 

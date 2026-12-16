@@ -675,6 +675,16 @@ compose() {
 	(cd "$INSTALL_DIR" && docker compose "$@")
 }
 
+# Files that are bind-mounted into containers whose processes do not run as
+# root (postgres, coturn) must be readable by everyone. This script runs with
+# a restrictive umask, which git applies to the files it checks out (same as
+# fix_mount_permissions in lib/common.sh).
+fix_mount_permissions() {
+	chmod 0755 "${INSTALL_DIR}/deploy" "${INSTALL_DIR}/deploy/postgres" "${INSTALL_DIR}/deploy/postgres/initdb" "${INSTALL_DIR}/deploy/coturn"
+	find "${INSTALL_DIR}/deploy/postgres/initdb" -type f -name '*.sh' -exec chmod 0755 {} +
+	chmod 0644 "${INSTALL_DIR}/deploy/coturn/turnserver.conf" "${INSTALL_DIR}/Caddyfile"
+}
+
 wait_healthy() {
 	local service="$1" timeout="$2" elapsed=0 cid status
 	while ((elapsed < timeout)); do
@@ -706,11 +716,19 @@ deploy() {
 	done < <(compose config --services)
 	compose pull --quiet "${services[@]}"
 
+	fix_mount_permissions
+
+	# One image at a time: building the web app and the Go server in parallel
+	# needs more memory than small servers have.
 	log_info "Building Helium images (this takes a few minutes on the first run)..."
-	compose build --pull
+	compose build --pull server
+	compose build --pull caddy
 
 	log_info "Starting Helium..."
-	compose up -d --remove-orphans
+	if ! compose up -d --no-build --remove-orphans; then
+		compose logs --no-color --tail 40 postgres redis migrate server >&2 || true
+		die "Starting the containers failed. See the logs above or run: cd ${INSTALL_DIR} && docker compose logs"
+	fi
 
 	log_info "Waiting for the server to become healthy..."
 	if ! wait_healthy server 300; then
