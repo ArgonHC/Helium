@@ -1,0 +1,945 @@
+# Helium architecture
+
+This document describes the system and security architecture of Helium, a
+self-hosted, browser-first voice, video and chat platform. It is the reference
+for all implementation stages; where code and this document disagree, open an
+issue.
+
+- [1. Goals and design principles](#1-goals-and-design-principles)
+- [2. System overview](#2-system-overview)
+- [3. Network and ports](#3-network-and-ports)
+- [4. Data flows](#4-data-flows)
+- [5. Real-time media (SFU)](#5-real-time-media-sfu)
+- [6. Backend architecture](#6-backend-architecture)
+- [7. Frontend architecture](#7-frontend-architecture)
+- [8. Security architecture](#8-security-architecture)
+- [9. Data model](#9-data-model)
+- [10. Scalability and capacity planning](#10-scalability-and-capacity-planning)
+- [11. Versioning, update checker and updates](#11-versioning-update-checker-and-updates)
+- [12. Backup and restore](#12-backup-and-restore)
+- [13. Repository structure](#13-repository-structure)
+- [14. Implementation stages](#14-implementation-stages)
+
+---
+
+## 1. Goals and design principles
+
+| Goal | Target |
+|---|---|
+| Security | Secure defaults, least privilege everywhere, no third-party requests from clients, tamper-evident audit log |
+| Audio quality | Opus 16-320 kbit/s per channel, stereo/music mode, browser-side noise suppression, AEC, AGC |
+| Latency | SFU in the same process as signaling, UDP first, TURN only as fallback, no transcoding |
+| Scale | 500 concurrent users per instance, 50+ active participants in one voice channel |
+| Operations | One command install on all major Linux distributions, automatic TLS, one command updates with backup and rollback |
+| Clientless | Everything runs in the browser; installable as a PWA on desktop and mobile |
+
+Principles:
+
+1. **Single, boring deployment unit.** One Go binary (API, signaling, SFU,
+   workers, migrations, admin CLI), one PostgreSQL, one Redis, Caddy and
+   coturn, all in Docker Compose. No Kubernetes, no cloud services.
+2. **PostgreSQL is the source of truth.** Redis holds only ephemeral state
+   (presence, rate limits, pub/sub, signaling state) and may be flushed at any
+   time.
+3. **Defense in depth.** Every boundary validates its input: Caddy (sizes,
+   headers), backend (schemas, permissions), database (constraints, privileges,
+   append-only triggers).
+4. **No placeholders in production paths.** Optional features (OIDC, ClamAV,
+   link previews, upload encryption) are off by default and fully implemented
+   when enabled.
+
+## 2. System overview
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        B1[Browser / PWA<br/>React + WebRTC]
+        B2[Browser / PWA]
+        HK[Optional desktop<br/>hotkey companion]
+    end
+
+    subgraph Host["Linux host (Docker Compose project 'helium')"]
+        direction LR
+        C[Caddy<br/>TLS 1.3, HTTP/2, HTTP/3<br/>static web app]
+        subgraph edge["network: edge"]
+            S[helium server (Go)<br/>REST API - WebSocket signaling<br/>Pion SFU - workers]
+        end
+        subgraph internal["network: internal (no internet)"]
+            P[(PostgreSQL 18)]
+            R[(Redis 8)]
+            AV[ClamAV<br/>optional]
+        end
+        T[coturn<br/>STUN/TURN<br/>host network]
+        V[(volume: uploads)]
+        BK[(./backups)]
+    end
+
+    GH[(GitHub Releases API)]
+    IDP[(OIDC provider<br/>optional)]
+    LE[(Let's Encrypt)]
+    PUSH[(Web Push services)]
+
+    B1 -- "HTTPS / WSS :443" --> C
+    B2 -- "HTTPS / WSS :443" --> C
+    C -- "HTTP :8080" --> S
+    B1 -- "SRTP over UDP :50000" --> S
+    B2 -- "TURN :3478 (UDP/TCP)" --> T
+    T -- "relayed UDP" --> S
+    B1 <-. "P2P call media (direct or via TURN)" .-> B2
+    HK -. "ws://127.0.0.1 (local)" .-> B1
+    S --> P
+    S --> R
+    S --> AV
+    S --> V
+    S --> BK
+    S -- "ETag-cached" --> GH
+    S --> IDP
+    S --> PUSH
+    C --> LE
+```
+
+The same picture as ASCII, for terminals:
+
+```
+                     Internet
+   ┌──────────────┬──────────────┬───────────────────────────┐
+   │ 80/443 tcp   │ 443 udp (h3) │ 3478 tcp+udp  50000-50200 udp
+   ▼              ▼              ▼                    ▼
+┌──────────────────────┐   ┌───────────────┐   ┌──────────────────────┐
+│ caddy                │   │ coturn        │   │ server :50000/udp    │
+│ TLS (Let's Encrypt)  │   │ host network  │──▶│ Pion SFU (ICE UDPMux)│
+│ /      -> web app    │   │ relay 50001-  │   │                      │
+│ /api/* -> server     │   │       50200   │   │ REST  /api/*         │
+│ /ws    -> server     │──────────────────────▶│ WS    /ws            │
+└──────────────────────┘   └───────────────┘   │ workers, CLI         │
+                                               └───┬──────┬──────┬────┘
+                                 network:internal  │      │      │ volume
+                                         ┌─────────▼┐ ┌───▼───┐ ┌▼───────┐
+                                         │PostgreSQL│ │ Redis │ │uploads │
+                                         └──────────┘ └───────┘ └────────┘
+```
+
+| Service | Image | Role | Exposure |
+|---|---|---|---|
+| `caddy` | `helium/caddy:local` (built: `caddy:2.11-alpine` + web app) | TLS termination, ACME, HTTP/3, security headers, static SPA | 80/tcp, 443/tcp, 443/udp |
+| `server` | `helium/server:local` (built: Go binary on Alpine) | API, signaling, SFU, workers | 50000/udp (media) |
+| `migrate` | `helium/server:local` | One-shot `helium migrate up` before `server` starts | none |
+| `postgres` | `postgres:18-alpine` | Persistent data | internal network only |
+| `redis` | `redis:8-alpine` | Ephemeral state, pub/sub | internal network only |
+| `coturn` | `coturn/coturn:4.9-alpine` | STUN/TURN with time-limited credentials | 3478/tcp+udp, 50001-50200/udp |
+| `clamav` | `clamav/clamav:stable` (profile `clamav`) | Virus scanning of uploads | internal network only |
+
+## 3. Network and ports
+
+| Port | Protocol | Service | Purpose |
+|---|---|---|---|
+| 80 | TCP | caddy | ACME HTTP-01 challenge, redirect to HTTPS |
+| 443 | TCP | caddy | HTTPS (HTTP/1.1, HTTP/2), WebSocket (WSS), ACME TLS-ALPN-01 |
+| 443 | UDP | caddy | HTTP/3 (QUIC), optional but recommended |
+| 3478 | TCP + UDP | coturn | STUN and TURN (clients behind strict NAT/firewalls) |
+| 50000 | UDP | server | WebRTC media to/from the SFU (all peers multiplexed on one port) |
+| 50001-50200 | UDP | coturn | TURN relay allocations |
+
+Docker networks:
+
+- `edge`: Caddy and the server. The server needs outbound internet for GitHub
+  release checks, OIDC discovery, Web Push and (optional) link previews.
+- `internal` (`internal: true`): PostgreSQL, Redis, ClamAV and the server. No
+  published ports and no route to the internet.
+- coturn uses the host network: it needs the real client addresses and would
+  otherwise require one `docker-proxy` process per relay port.
+
+The SFU uses a single UDP port with ICE UDP multiplexing (Pion `UDPMux`)
+instead of one port per peer connection. Its ICE candidates announce
+`HELIUM_PUBLIC_IP` (NAT 1:1 mapping), so the server works behind Docker NAT
+and behind a router with port forwarding.
+
+## 4. Data flows
+
+### 4.1 Request path and trust boundaries
+
+```mermaid
+flowchart TB
+    U[Browser] -->|TLS 1.3| C[Caddy]
+    C -->|request size limits<br/>security headers<br/>X-Forwarded-For| M1
+    subgraph server[helium server]
+        M1[Middleware: real IP from trusted proxy,<br/>request ID, panic recovery, timeouts] --> M2[Rate limiter<br/>Redis token buckets]
+        M2 --> M3[Authentication<br/>access token or refresh cookie]
+        M3 --> M4[CSRF check for cookie-authenticated<br/>state-changing requests]
+        M4 --> M5[Authorization<br/>RBAC + channel overwrites]
+        M5 --> H[Handler: JSON schema validation]
+        H --> SVC[Service layer]
+        SVC --> DB[(PostgreSQL as helium_app)]
+        SVC --> RD[(Redis)]
+        SVC --> AL[Audit log writer]
+    end
+```
+
+### 4.2 Login with MFA
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant S as Server
+    participant R as Redis
+    participant D as PostgreSQL
+    B->>S: POST /api/auth/login {login, password}
+    S->>R: rate limit (IP, account)
+    S->>D: load user, Argon2id verify (bounded worker pool)
+    alt wrong password or locked
+        S->>D: audit auth.login.failure
+        S-->>B: 401 (generic message, constant-time path)
+    else MFA enabled or required
+        S->>R: store mfa challenge (5 min, single use)
+        S-->>B: 200 {mfa_required, methods: [totp, passkey, recovery], challenge}
+        B->>S: POST /api/auth/mfa {challenge, code | assertion}
+        S->>R: TOTP replay guard (user, time step)
+    end
+    S->>D: insert session (refresh token hash, UA, IP)
+    S->>D: audit auth.login.success
+    S-->>B: Set-Cookie helium_refresh (HttpOnly, Secure, SameSite=Strict, Path=/api/auth)<br/>body: access token (10 min, kept in memory only)
+    B->>S: GET /ws (Sec-WebSocket-Protocol: helium.v1, access token)
+```
+
+### 4.3 Joining a voice channel
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant W as WS hub
+    participant P as Permission service
+    participant F as SFU room
+    participant T as coturn
+    B->>W: voice.join {channel_id, password?}
+    W->>P: CONNECT, channel limits, bans, password (Argon2id)
+    P-->>W: ok + effective permissions (SPEAK, VIDEO, PRIORITY_SPEAKER, USE_VOICE_ACTIVITY)
+    W->>F: create participant (publisher + subscriber peer connection)
+    W-->>B: voice.joined {participants, ice_servers (TURN credentials), audio config}
+    F-->>B: rtc.offer (SDP: 1 send audio, N recv audio slots, video/screen transceivers)
+    B->>F: rtc.answer
+    B->>F: ICE candidates (trickle via WS)
+    Note over B,F: UDP to :50000, else TURN over UDP/TCP 3478
+    B-->>F: DTLS handshake, then SRTP (Opus + RFC 6464 audio level)
+    F-->>W: speaking / active speaker updates
+    W-->>B: voice.state (speaking, mute, deafen, moved, kicked)
+```
+
+### 4.4 Direct (P2P) calls
+
+1. Caller sends `call.invite {user_id, video}` over WebSocket. The server checks
+   `P2P_CALLS`, blocks and bans, creates a `calls` row (`ringing`) and notifies
+   the callee over all their WebSocket sessions plus Web Push (for a closed or
+   backgrounded PWA).
+2. Callee accepts with `call.accept`; both browsers receive ICE servers with
+   fresh TURN credentials.
+3. SDP offer/answer and trickle ICE are relayed by the server
+   (`call.signal`), which never sees media. ICE prefers host/srflx pairs and
+   falls back to TURN relay automatically. `iceTransportPolicy: "relay"` can be
+   enforced per user to hide their IP from the other party.
+4. On hang-up, timeout (45 s ringing) or ICE failure, the server records the
+   end state (`ended`, `missed`, `declined`, `failed`) and transport (`p2p` or
+   `relay`), and posts a `call` system message into the DM.
+
+### 4.5 Chat messages and file uploads
+
+```mermaid
+flowchart LR
+    A[Browser: drag & drop] -->|multipart, Caddy max_size| B[POST /api/files]
+    B --> C{size, quota,<br/>rate limit}
+    C -->|ok| D[stream to temp file<br/>SHA-256 on the fly]
+    D --> E[magic-byte detection<br/>MIME allow/deny list<br/>extension ignored]
+    E --> F{image?}
+    F -->|yes| G[decode + re-encode<br/>drops EXIF/GPS/XMP/ICC metadata<br/>size limits against decompression bombs]
+    F -->|no| H[media: duration probe<br/>others: stored as is]
+    G --> I{ClamAV enabled?}
+    H --> I
+    I -->|yes| J[INSTREAM scan]
+    I -->|no| K
+    J -->|clean| K[optional AES-256-GCM<br/>per-file data key]
+    K --> L[write to /data/xx/yy/uuid<br/>insert files row]
+    L --> M[return file id]
+    M --> N[POST message with attachment ids]
+    N --> O[insert message, mentions, read states]
+    O --> P[Redis pub/sub fan-out]
+    P --> Q[WS: message.created to channel members]
+```
+
+Downloads go through `GET /api/files/{id}` with permission checks, always with
+`Content-Disposition: attachment` (images, audio and video are allowed inline),
+`X-Content-Type-Options: nosniff` and a restrictive per-response CSP
+(`sandbox`). Storage paths are derived from the UUID only, so user-supplied
+names never reach the filesystem.
+
+### 4.6 Update check
+
+```mermaid
+sequenceDiagram
+    participant W as Update worker (every 6 h + jitter)
+    participant A as Admin (button "Check now")
+    participant D as PostgreSQL (server_settings.updates.state)
+    participant G as api.github.com
+    W->>D: load etag, last result
+    A->>W: POST /api/admin/updates/check (MANAGE_UPDATES, rate limited)
+    W->>G: GET /repos/ArgonHC/Helium/releases/latest<br/>If-None-Match: etag
+    alt 304 Not Modified
+        G-->>W: 304 (does not count against the rate limit)
+    else 200
+        G-->>W: release JSON + ETag
+        W->>D: store tag, published_at, body (sanitised markdown), html_url, etag
+    end
+    W->>W: compare semver(latest) > semver(embedded version)
+    W-->>A: WS admin.update_available (to admins only)
+```
+
+## 5. Real-time media (SFU)
+
+The SFU is built on **Pion WebRTC v4** and runs in the server process. Each
+voice channel with at least one participant is a `Room`; each participant has
+one publisher and one subscriber `PeerConnection` (or one bundled connection
+with separate transceivers, negotiated by the server as the offerer).
+
+### 5.1 Active-speaker routing
+
+Forwarding every audio stream to every participant scales as O(n²): 50
+participants would mean 2,450 forwarded streams. Helium forwards only the
+loudest speakers.
+
+1. Clients send Opus with the **RFC 6464 audio-level header extension** and
+   DTX. The SFU reads the level from the RTP header without decoding audio
+   (this also works with E2EE, because headers are not encrypted).
+2. Every 50 ms, the room computes a smoothed loudness score per publisher
+   (exponential moving average over 300 ms, voice activity threshold
+   -50 dBov, minimum hold of 500 ms to avoid flapping).
+3. The top **N** publishers (`voice.active_speakers`, 3 by default, max 5) are
+   assigned to N **audio slots**. Each subscriber has exactly N receive-only
+   audio transceivers, negotiated once on join.
+4. When the speaker set changes, the SFU re-maps a slot to another publisher.
+   RTP sequence numbers and timestamps are rewritten per slot so the
+   subscriber's jitter buffer sees one continuous stream; no SDP
+   renegotiation is needed.
+5. A subscriber never receives its own audio. A participant with
+   `PRIORITY_SPEAKER` who is speaking always holds a slot.
+6. Speaking indicators for **all** participants (not only the forwarded ones)
+   are sent over WebSocket as compact level updates (max 10 per second), so
+   the UI shows who is talking even beyond the forwarded set.
+
+### 5.2 Audio quality
+
+| Setting | Range | Default |
+|---|---|---|
+| Opus bitrate (`channels.audio_bitrate`) | 16-320 kbit/s | 64 kbit/s |
+| Stereo (`audio_stereo`) | on/off | off |
+| Music mode (`audio_music_mode`) | disables echo cancellation, noise suppression, AGC, VAD gating and DTX; enables stereo, `maxaveragebitrate` set from the channel bitrate | off |
+| Packet time | 20 ms (10 ms optional for low latency) | 20 ms |
+| FEC | Opus in-band FEC on, adapts to reported packet loss | on |
+
+The server writes `maxaveragebitrate`, `stereo`, `sprop-stereo`, `useinbandfec`
+and `usedtx` into the SDP fmtp line; clients additionally set
+`RTCRtpSender.setParameters({encodings: [{maxBitrate}]})`.
+
+### 5.3 Video and screen sharing
+
+- Cameras publish **simulcast** (3 layers, VP8 or H.264; AV1/VP9 SVC when
+  supported). Screen shares publish one high-resolution layer at up to
+  `video.screen_share_max_fps` with `contentHint: "detail"` (or `"motion"`).
+- The SFU selects a layer per subscriber from transport-wide congestion
+  control (TWCC) bandwidth estimates and the tile size the client reports.
+- Video is forwarded only to subscribers that have the tile visible
+  (`video.subscribe` / `video.unsubscribe`), keeping large rooms cheap.
+- Tab/system audio from screen sharing is a second audio track routed outside
+  the active-speaker slots.
+
+### 5.4 Priority speaker (audio ducking)
+
+When a participant with `PRIORITY_SPEAKER` speaks, the server broadcasts
+`voice.priority {user_id, active}`. Clients apply ducking locally: all other
+slot `GainNode`s ramp to -12 dB within 100 ms and back within 400 ms after
+the priority speaker stops. Ducking is client-side so that it combines with
+per-user volume and works with E2EE.
+
+### 5.5 End-to-end encryption (optional, per channel)
+
+- Enabled with `channels.e2ee_enabled`. Uses WebRTC Encoded Transform
+  (`RTCRtpScriptTransform`; Insertable Streams fallback for Chromium) to
+  encrypt frame payloads with AES-GCM before they reach the SFU.
+- Each participant creates an ephemeral ECDH P-256 key pair per join. The
+  current key holder (longest-present member) generates a random 256-bit media
+  key, encrypts it for every member (ECDH + HKDF + AES-GCM) and distributes it
+  through the server, which only relays ciphertext. Keys rotate whenever a
+  member leaves and every 10 minutes.
+- Members can compare a short **safety code** (derived from all public keys)
+  to detect a malicious server injecting keys.
+- Limitations, shown in the UI: browsers without Encoded Transform cannot join
+  an E2EE channel; the server still sees metadata (who talks when, audio
+  levels).
+
+### 5.6 TURN credentials
+
+The server issues TURN REST API credentials per WebSocket session:
+
+```
+username   = "<unix expiry>:<user id>"
+credential = base64(HMAC-SHA1(TURN_SECRET, username))
+ttl        = TURN_CREDENTIAL_TTL (12 h by default, refreshed on reconnect)
+```
+
+coturn validates them with the same shared secret (`use-auth-secret`), refuses
+relaying to private, loopback and link-local networks (`denied-peer-ip`) and
+only allows the server's own public IP (`allowed-peer-ip`), so TURN cannot be
+abused to scan internal networks.
+
+## 6. Backend architecture
+
+### 6.1 Binary and CLI
+
+`helium` is a single static binary (CGO disabled) with subcommands:
+
+| Command | Purpose |
+|---|---|
+| `helium serve` | Run API, WebSocket hub, SFU and background workers |
+| `helium migrate up \| down N \| version` | Apply embedded SQL migrations (golang-migrate) |
+| `helium healthcheck` | Container health check: `GET http://127.0.0.1:8080/api/health`, exit 0/1 |
+| `helium admin create --username U [--email E] --role administrator --password-stdin` | Create a user (exit code 3 if it exists) |
+| `helium admin reset-password --username U --password-stdin` | Reset a password, revoke all sessions |
+| `helium admin disable-mfa --username U` | Recovery for administrators who lost their second factor |
+| `helium audit verify` | Verify the audit log hash chain |
+
+### 6.2 Packages (`server/internal`)
+
+| Package | Responsibility |
+|---|---|
+| `config` | Environment parsing and validation, derived keys (HKDF) |
+| `version` | Version, commit and build date injected with `-ldflags` |
+| `db` | `pgx/v5` pool, `sqlc`-generated queries, transactions |
+| `migrations` (`server/migrations`) | Embedded SQL files (`go:embed`) |
+| `httpapi` | `chi` router, middleware, JSON helpers, error model (RFC 9457 problem details) |
+| `auth` | Argon2id, sessions, access tokens, CSRF, login state machine |
+| `mfa` | TOTP (RFC 6238), recovery codes |
+| `webauthn` | Passkeys via `go-webauthn/webauthn` |
+| `oidc` | OpenID Connect login via `coreos/go-oidc` + `x/oauth2` (PKCE) |
+| `rbac` | Permission bits, effective permission calculation, role hierarchy |
+| `audit` | Audit log writer and query API |
+| `users`, `channels`, `invites`, `moderation` | Domain services |
+| `chat` | Messages, mentions, read states, Markdown sanitisation rules |
+| `files` | Upload pipeline, storage, quotas, EXIF stripping, ClamAV client, encryption |
+| `linkpreview` | SSRF-safe OpenGraph fetcher |
+| `realtime` | WebSocket hub, protocol, presence, typing indicators, Redis pub/sub bridge |
+| `sfu` | Pion rooms, active-speaker routing, simulcast layer selection, E2EE key relay |
+| `turn` | TURN credential issuing |
+| `push` | Web Push (VAPID) |
+| `updates` | GitHub release checker |
+| `metrics` | CPU, RAM, disk, streams, bandwidth for the admin dashboard |
+| `workers` | Retention, guest expiry, temporary channel cleanup, AFK mover, session cleanup, backups |
+
+### 6.3 WebSocket protocol
+
+One WebSocket per browser tab at `wss://<domain>/ws`, subprotocol `helium.v1`.
+Messages are JSON envelopes:
+
+```json
+{ "t": "voice.join", "id": "c-42", "d": { "channel_id": "0193...", "password": null } }
+```
+
+- `t` type, `id` optional client correlation id (answered by `ack` / `error`
+  with the same id), `d` payload. Server events carry a monotonically
+  increasing `seq` per connection so clients can detect gaps and resync.
+- Heartbeat: server ping every 20 s, connection closed after 60 s silence.
+- Back-pressure: bounded send queue per connection (256 messages); slow
+  consumers are disconnected with close code 4008 rather than stalling the hub.
+- Message families: `presence.*`, `typing.*`, `message.*`, `channel.*`,
+  `voice.*`, `rtc.*` (SDP/ICE with the SFU), `call.*` (P2P), `e2ee.*`,
+  `moderation.*`, `admin.*`.
+
+### 6.4 REST API (overview)
+
+| Prefix | Content |
+|---|---|
+| `/api/health` | Liveness/readiness: `{status, version, db, redis}` |
+| `/api/auth/*` | login, logout, refresh, MFA, passkeys, OIDC, registration, invites |
+| `/api/users/*` | profile, avatar, settings, volume overrides, sessions, MFA management |
+| `/api/channels/*` | tree, CRUD, permission overwrites, messages, read states |
+| `/api/dms/*` | DM conversations and messages |
+| `/api/files/*` | upload, download, delete |
+| `/api/admin/*` | users, roles, invites, settings, audit log, metrics, updates, backups |
+| `/api/push/*` | Web Push subscriptions |
+
+## 7. Frontend architecture
+
+- **Stack:** React, TypeScript, Vite, Tailwind CSS, Zustand stores,
+  TanStack Query for REST, React Router, i18next (English and German),
+  `vite-plugin-pwa` (Workbox) for the service worker.
+- **Audio engine (per tab, one `AudioContext`):**
+
+```
+getUserMedia (echoCancellation, autoGainControl, noiseSuppression*)
+   │
+   ▼
+MediaStreamSource ─▶ RNNoise AudioWorklet (WASM, optional) ─▶ GainNode (mic gain)
+   │                                                               │
+   │                                    AnalyserNode (meter, VAD) ◀┤
+   │                                                               ▼
+   │                         VAD gate / PTT gate ─▶ MediaStreamDestination ─▶ RTCRtpSender (Opus)
+   ▼
+loopback self-test (local only)
+
+RTCRtpReceiver slot k ─▶ GainNode (per-user volume 0-200 %, ducking) ─▶ master GainNode (deafen) ─▶ setSinkId(output device)
+```
+
+  `*` browser noise suppression is disabled when RNNoise is active, so the two
+  do not fight each other.
+- **Push-to-talk:** a configurable key in the focused tab, plus an optional
+  local companion (`ws://127.0.0.1:47321`, token-paired, origin-checked) that
+  forwards global hotkeys because browsers cannot capture keys in the
+  background.
+- **Connection HUD:** `RTCPeerConnection.getStats()` every second: RTT,
+  jitter, packet loss, codec, candidate type (host/srflx/relay).
+- **Security:** access token kept in memory only; refresh via HttpOnly
+  cookie; no `dangerouslySetInnerHTML` (Markdown rendered to React elements
+  with an allow-list); all assets self-hosted (no CDNs, no external fonts).
+
+## 8. Security architecture
+
+### 8.1 Threat model
+
+| Asset | Threat | Main controls |
+|---|---|---|
+| Accounts | Credential stuffing, brute force, phishing | Argon2id, rate limits, lockout, TOTP, passkeys (phishing resistant), audit log |
+| Sessions | Token theft (XSS), CSRF, replay | Strict CSP, in-memory access tokens, HttpOnly SameSite=Strict refresh cookie, CSRF header, refresh rotation with reuse detection |
+| Conversations | Eavesdropping, server compromise | TLS 1.3, DTLS-SRTP, optional E2EE for voice/video, retention policies |
+| Server | Malicious uploads, SSRF, injection, DoS | Magic-byte validation, re-encoding, ClamAV, SSRF-safe fetcher, parameterised SQL, size limits, rate limits, bounded queues |
+| Infrastructure | Lateral movement after container compromise | Non-root containers, `cap_drop: ALL`, read-only root FS, internal network without internet, least-privilege DB role |
+| Audit trail | Covering tracks | Append-only table (privileges + triggers), SHA-256 hash chain, verification endpoint |
+| Privacy | IP leaks to third parties, metadata in images | Server-side link preview proxy, no third-party assets, EXIF/GPS stripping, optional relay-only calls |
+
+### 8.2 Transport security
+
+- Caddy: TLS 1.2+ with TLS 1.3 preferred (Caddy defaults: modern AEAD
+  ciphers only), automatic Let's Encrypt certificates via HTTP-01 and
+  TLS-ALPN-01, OCSP stapling, HSTS (2 years), HTTP/3.
+- `localhost`, `*.local`, `*.lan` and IP addresses use Caddy's internal CA
+  (testing only; `HELIUM_TLS_MODE` overrides the detection).
+- WebRTC media: DTLS 1.2 + SRTP (AES-GCM or AES-CM profiles) is mandatory in
+  WebRTC; the SFU terminates DTLS per participant.
+- Internal traffic (Caddy to server, server to PostgreSQL/Redis) stays on
+  isolated Docker bridge networks on the same host.
+
+### 8.3 Authentication
+
+**Passwords:** Argon2id (`golang.org/x/crypto/argon2`) with m = 64 MiB,
+t = 3, p = 2, 16-byte salt, 32-byte key, encoded in PHC string format. A
+bounded worker pool (4 concurrent hashes) protects memory during login bursts.
+Parameters are upgraded transparently on the next successful login. Minimum
+length 12, maximum 256, checked against a list of common passwords.
+
+**Tokens:**
+
+| Token | Format | Lifetime | Storage |
+|---|---|---|---|
+| Access token | JWT HS256 signed with a key derived from `JWT_SECRET`; claims `sub`, `sid`, `stm` (security stamp), `iat`, `exp`, `aud` | 10 min | Browser memory |
+| Refresh token | 256-bit random, SHA-256 hashed in `sessions` | `security.session_ttl_hours` (30 days), idle timeout 7 days | HttpOnly, Secure, SameSite=Strict cookie, path `/api/auth` |
+| MFA challenge | 256-bit random, single use | 5 min | Redis |
+
+Refresh tokens rotate on every use; presenting the previous token again revokes
+the whole session (`token_reuse`). Changing the password, "log out
+everywhere", disabling the account or a ban rotates the user's
+`security_stamp`, which invalidates outstanding access tokens immediately
+(the stamp is cached in Redis for the check).
+
+**CSRF:** all state-changing requests require the `X-Helium-CSRF` header
+(the value is returned by `/api/auth/refresh`); together with SameSite=Strict
+cookies and a strict CORS policy (same origin only) this blocks cross-site
+requests.
+
+**MFA:**
+
+- TOTP per RFC 6238 (SHA-1, 6 digits, 30 s, ±1 step), secrets encrypted at
+  rest, replay protection per time step, QR code generated client-side from
+  the `otpauth://` URI.
+- 10 single-use recovery codes (80 bits each), stored as HMAC-SHA-256.
+- Enforcement: `security.mfa_required_for_admins` (default on) and
+  `security.mfa_required_for_all`; affected users must enrol before they get
+  a full session.
+
+**Passkeys / WebAuthn:** RP ID = `HELIUM_DOMAIN`, user verification required,
+resident keys preferred (passwordless sign-in), also usable as second factor.
+Sign counters and backup flags are stored and checked.
+
+**OIDC:** authorization code flow with PKCE (S256), `state` and `nonce`,
+issuer and audience validation, optional group-to-role mapping
+(`HELIUM_OIDC_ADMIN_GROUP`). Accounts are linked by `(provider, subject)`,
+never by e-mail alone.
+
+**Registration modes:** `closed` (admins create users), `invite` (invite
+link required) and `open`; open registration can require admin approval
+(`account_status = pending_approval`). Invite codes are 128-bit random values
+stored as SHA-256 hashes with expiry, use limit and target role; guest invites
+create temporary accounts that expire automatically.
+
+### 8.4 Authorization (RBAC)
+
+Permissions are bits in a 64-bit integer:
+
+| Bit | Permission | Admin | Mod | User | Guest |
+|---|---|:-:|:-:|:-:|:-:|
+| 0 | `ADMINISTRATOR` (implies all) | ✓ | | | |
+| 1 | `MANAGE_SERVER` | ✓ | | | |
+| 2 | `MANAGE_ROLES` | ✓ | | | |
+| 3 | `MANAGE_CHANNELS` | ✓ | | | |
+| 4 | `MANAGE_USERS` | ✓ | | | |
+| 5 | `VIEW_AUDIT_LOG` | ✓ | | | |
+| 6 | `MANAGE_INVITES` | ✓ | | | |
+| 7 | `MANAGE_UPDATES` | ✓ | | | |
+| 8 | `MANAGE_BACKUPS` | ✓ | | | |
+| 9 | `KICK_MEMBERS` | ✓ | ✓ | | |
+| 10 | `BAN_MEMBERS` | ✓ | ✓ | | |
+| 11 | `MUTE_MEMBERS` (server mute) | ✓ | ✓ | | |
+| 12 | `DEAFEN_MEMBERS` | ✓ | ✓ | | |
+| 13 | `MOVE_MEMBERS` | ✓ | ✓ | | |
+| 14 | `MANAGE_MESSAGES` | ✓ | ✓ | | |
+| 15 | `PRIORITY_SPEAKER` | ✓ | ✓ | | |
+| 16 | `BYPASS_CHANNEL_LIMITS` (full channels, passwords) | ✓ | ✓ | | |
+| 17 | `VIEW_CHANNEL` | ✓ | ✓ | ✓ | ✓ |
+| 18 | `CONNECT` | ✓ | ✓ | ✓ | ✓ |
+| 19 | `SPEAK` | ✓ | ✓ | ✓ | ✓ |
+| 20 | `USE_VOICE_ACTIVITY` (otherwise push-to-talk only) | ✓ | ✓ | ✓ | ✓ |
+| 21 | `VIDEO` | ✓ | ✓ | ✓ | |
+| 22 | `SCREEN_SHARE` | ✓ | ✓ | ✓ | |
+| 23 | `SEND_MESSAGES` | ✓ | ✓ | ✓ | ✓ |
+| 24 | `ATTACH_FILES` | ✓ | ✓ | ✓ | |
+| 25 | `EMBED_LINKS` | ✓ | ✓ | ✓ | |
+| 26 | `MENTION_EVERYONE` | ✓ | ✓ | | |
+| 27 | `CREATE_TEMP_CHANNELS` | ✓ | ✓ | ✓ | |
+| 28 | `DIRECT_MESSAGES` | ✓ | ✓ | ✓ | |
+| 29 | `P2P_CALLS` | ✓ | ✓ | ✓ | |
+| 30 | `CHANGE_NICKNAME` | ✓ | ✓ | ✓ | |
+
+Effective permissions in a channel:
+
+```
+base       = OR(permissions of all roles of the user)
+if base has ADMINISTRATOR: return ALL
+for the channel and each ancestor (root first):
+    deny  = OR(deny_bits  of role overwrites for the user's roles)
+    allow = OR(allow_bits of role overwrites for the user's roles)
+    perms = (perms & ~deny) | allow
+    perms = (perms & ~user_overwrite.deny) | user_overwrite.allow
+if not VIEW_CHANNEL: perms = 0
+if user.server_muted: perms &= ~SPEAK ; if guest: perms &= ~GUEST_FORBIDDEN
+```
+
+Role hierarchy: a member can only kick/ban/mute/move users whose highest role
+position is lower than their own, and can only assign roles below their own.
+System roles cannot be deleted; the last administrator cannot be demoted.
+
+### 8.5 Abuse protection and rate limits
+
+Token buckets in Redis (key: IP and/or user):
+
+| Action | Limit |
+|---|---|
+| Login (per IP) | 10/min, burst 20 |
+| Login (per account) | 5 failures/15 min, then exponential lockout (max 1 h) |
+| MFA verification | 5/5 min per challenge and per account |
+| Registration / invite redemption | 5/h per IP |
+| Password reset | 3/h per account and per IP |
+| Messages | 10/10 s per user (plus channel slowmode) |
+| Uploads | 20/10 min per user, quotas per user and server |
+| Update check button | 1/min |
+| WebSocket messages | 50/s per connection, signaling 20/s |
+| API (general) | 300/min per user |
+
+Bans are checked at login, refresh, WebSocket connect and voice join; IP bans
+use `inet` containment (`<<=`) on CIDR ranges.
+
+### 8.6 HTTP security headers
+
+Set by Caddy for every response: `Strict-Transport-Security`,
+`Content-Security-Policy` (`default-src 'self'`, no inline scripts, `wasm-unsafe-eval`
+only for RNNoise, `frame-ancestors 'none'`, `connect-src 'self' wss://<host>`),
+`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`,
+`Cross-Origin-Resource-Policy: same-origin` and a `Permissions-Policy` that
+allows microphone, camera and display capture only for the app itself. API
+responses add `Cache-Control: no-store`.
+
+### 8.7 Uploads, link previews and SSRF
+
+- Uploads: see [4.5](#45-chat-messages-and-file-uploads). Images are decoded
+  with dimension limits (max 50 megapixels) and re-encoded, which removes all
+  metadata (EXIF, GPS, XMP, IPTC, ICC except sRGB); avatars are center-cropped
+  to 512×512 and converted to WebP. SVG and HTML are never served inline.
+- Link previews (off by default): only `http`/`https` on ports 80/443; DNS is
+  resolved once and the connection is pinned to the resolved address;
+  private, loopback, link-local, CGNAT and multicast ranges are refused (also
+  after redirects, max 3); 5 s timeout, 1 MiB body limit, HTML only; preview
+  images are downloaded through the same pipeline and served from Helium, so
+  clients never contact the linked site.
+
+### 8.8 Encryption at rest and key management
+
+`ENCRYPTION_KEY` (32 random bytes) is the root key. Purpose-specific keys are
+derived with HKDF-SHA-256:
+
+| Info string | Use |
+|---|---|
+| `helium/v1/totp` | AES-256-GCM encryption of TOTP secrets |
+| `helium/v1/recovery-hmac` | HMAC key for recovery codes |
+| `helium/v1/files-kek` | Wraps per-file data keys (AES-256-GCM) when upload encryption is on |
+| `helium/v1/vapid` | Encrypts the Web Push VAPID private key (generated on first start) |
+| `helium/v1/jwt` (from `JWT_SECRET`) | Access token signatures |
+
+Ciphertexts carry a key version byte so keys can be rotated with
+`helium admin rotate-keys`. Losing `ENCRYPTION_KEY` makes TOTP secrets and
+encrypted files unrecoverable; the installer reminds the operator to back up
+`.env`, and every backup contains a copy (root-only).
+
+### 8.9 Audit log
+
+Append-only table `audit_log`:
+
+- The runtime role `helium_app` has only `INSERT` and `SELECT` on it; `UPDATE`,
+  `DELETE` and `TRUNCATE` are revoked, and triggers reject them even for the
+  owner.
+- Each row stores `prev_hash` and `hash = SHA-256(prev_hash || canonical(row))`,
+  computed by a database trigger under an advisory lock, so the chain is
+  linear even with concurrent writers. `helium_audit_verify()` returns the
+  first broken row; the admin panel shows the result.
+- Recorded events (non-exhaustive): `auth.login.success|failure`,
+  `auth.logout`, `auth.mfa.enabled|disabled|failure`,
+  `auth.passkey.added|removed`, `auth.session.revoked`,
+  `user.created|updated|approved|disabled|deleted`, `user.role.assigned|removed`,
+  `role.created|updated|deleted`, `channel.created|updated|deleted`,
+  `moderation.kick|ban|unban|mute|deafen|move`, `message.deleted_by_moderator`,
+  `invite.created|revoked|used`, `settings.updated`,
+  `system.update.available|started|completed|rolled_back`,
+  `system.backup.created|deleted`, `system.started`.
+- Passwords, tokens, codes and message contents are never logged.
+
+### 8.10 Container and host hardening
+
+| Measure | caddy | server | postgres | redis | coturn |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Non-root process | root + `NET_BIND_SERVICE` only | ✓ (uid 10001) | ✓ (after init) | ✓ | ✓ |
+| `cap_drop: ALL` | ✓ | ✓ | | ✓ (+CHOWN/SETUID/SETGID for entrypoint) | ✓ |
+| `no-new-privileges` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Read-only root FS | ✓ | ✓ | | ✓ | ✓ |
+| No internet access | | | ✓ | ✓ | |
+| Published ports | 80, 443 | 50000/udp | none | none | host network |
+
+Secrets live only in `.env` (mode 0600) and are generated from
+`/dev/urandom` by the installer. Redis disables dangerous commands
+(`FLUSHALL`, `FLUSHDB`, `CONFIG`, `DEBUG`). PostgreSQL uses SCRAM-SHA-256 and
+data checksums.
+
+### 8.11 Privacy
+
+- No analytics, no external fonts or CDNs, STUN/TURN only on the own server.
+- Retention policies (`retention.message_days`, `retention.file_days`, per
+  channel `retention_days`) delete old messages and files daily.
+- Guests and deleted accounts: messages are kept as "deleted user" unless an
+  admin purges them; files are deleted with the account.
+- Users can choose relay-only P2P calls so peers never learn their IP.
+
+## 9. Data model
+
+The schema is defined in [`server/migrations`](../server/migrations).
+
+```mermaid
+erDiagram
+    users ||--o{ user_roles : has
+    roles ||--o{ user_roles : grants
+    users ||--o{ sessions : owns
+    users ||--o{ mfa_recovery_codes : owns
+    users ||--o{ webauthn_credentials : owns
+    users ||--o{ oidc_identities : links
+    users ||--o{ push_subscriptions : owns
+    users ||--o| user_settings : has
+    users ||--o{ user_volume_overrides : sets
+    invites ||--o{ invite_uses : "used by"
+    roles ||--o{ invites : assigns
+    channels ||--o{ channels : parent
+    channels ||--o{ channel_permission_overwrites : has
+    channels ||--o{ messages : contains
+    dm_conversations ||--o{ messages : contains
+    dm_conversations ||--o{ calls : has
+    messages ||--o{ message_attachments : has
+    files ||--o{ message_attachments : "attached as"
+    messages ||--o{ message_mentions : mentions
+    messages ||--o{ message_link_previews : has
+    link_previews ||--o{ message_link_previews : "shown in"
+    users ||--o{ read_states : tracks
+    users ||--o{ bans : "banned by"
+    users ||--o{ files : uploads
+```
+
+| Table | Purpose |
+|---|---|
+| `server_settings` | Runtime configuration (key/value JSON), editable in the admin panel |
+| `roles`, `user_roles` | RBAC roles with permission bits and hierarchy position |
+| `users` | Accounts, status, presence preference, MFA state, server mute/deafen |
+| `sessions` | Refresh token hashes, device info, revocation |
+| `mfa_recovery_codes`, `webauthn_credentials`, `oidc_identities` | Additional authentication factors and SSO links |
+| `invites`, `invite_uses` | Invite links with expiry, use limits and roles |
+| `channels`, `channel_permission_overwrites` | Category/voice/text tree with audio settings, limits, passwords, temporary/AFK flags |
+| `dm_conversations`, `calls` | Direct messages and P2P call history |
+| `messages`, `message_mentions`, `message_attachments` | Chat with full-text index (`search_vector`) |
+| `link_previews`, `message_link_previews` | Cached, proxied OpenGraph data |
+| `read_states` | Unread markers and mention counters |
+| `files` | Uploaded file metadata, scan status, encryption metadata |
+| `bans` | Account and IP range bans (temporary or permanent) |
+| `user_settings`, `user_volume_overrides` | Client preferences and per-user volume (0-200 %) |
+| `push_subscriptions` | Web Push endpoints |
+| `audit_log` | Append-only, hash-chained security log |
+
+Database roles: `POSTGRES_USER` (default `helium`) owns the schema and runs
+migrations and backups; `helium_app` is the runtime login role with DML-only
+rights.
+
+## 10. Scalability and capacity planning
+
+**Voice bandwidth (one channel, 50 participants, 3 forwarded speakers,
+Opus 64 kbit/s + ~16 kbit/s RTP/UDP/IP overhead):**
+
+- Ingress: only speaking participants send full-rate audio (DTX reduces
+  silence to ~1 kbit/s): ~3 × 80 + 47 × 1 ≈ 0.3 Mbit/s.
+- Egress: 50 subscribers × 3 slots × 80 kbit/s = 12 Mbit/s.
+- At 128 kbit/s stereo: ~22 Mbit/s egress. At 320 kbit/s music mode:
+  ~50 Mbit/s.
+
+**Server sizing (500 connected users, several busy channels, little video):**
+2 vCPU, 2-4 GB RAM, 100 Mbit/s uplink. Video and screen sharing dominate
+bandwidth: budget 1-2.5 Mbit/s per forwarded video layer and viewer.
+
+**Process model:** one goroutine pair per WebSocket, one goroutine per RTP
+track reader, lock-free slot switching (atomic pointers), pooled RTP buffers.
+The WebSocket hub publishes channel events through Redis pub/sub, so a future
+multi-instance deployment (sticky voice rooms per instance) needs no protocol
+change.
+
+## 11. Versioning, update checker and updates
+
+- The version lives in [`VERSION`](../VERSION) (Semantic Versioning, without
+  the `v`). Release tags are `vX.Y.Z`. Dockerfiles read `VERSION` and embed it
+  into the Go binary (`-ldflags -X`) and the web build (`HELIUM_VERSION`
+  environment variable for Vite; also written to `/version.json`).
+- `GET /api/health` returns the running version; the admin panel compares it
+  with the version of the loaded web bundle and asks to reload after updates.
+- The update worker checks
+  `https://api.github.com/repos/ArgonHC/Helium/releases/latest` every
+  `HELIUM_UPDATE_CHECK_INTERVAL` (6 h, ±10 % jitter) with `If-None-Match`, and
+  on demand via the "Check now" button. Draft and pre-releases are ignored.
+- When a newer version exists, admins (`MANAGE_UPDATES`) see a banner with
+  installed vs. latest version, release date, release notes (Markdown rendered
+  with the same safe renderer as chat) and a copyable
+  `sudo ./scripts/update.sh` command.
+- [`scripts/update.sh`](../scripts/update.sh): backup → checkout release →
+  pull base images → rebuild → start (migrations run in the `migrate` job) →
+  health checks (container health and `https://<domain>/api/health` through
+  Caddy) → automatic rollback (previous commit, snapshot images, database
+  restore) on failure → `docker image prune -f`. `--rollback` undoes the last
+  successful update manually.
+
+## 12. Backup and restore
+
+- [`scripts/backup.sh`](../scripts/backup.sh) creates
+  `backups/<kind>-<timestamp>/` with `database.dump` (`pg_dump -Fc`, verified
+  with `pg_restore --list`), `env`, `config/`, optional `uploads.tar.gz`,
+  `manifest.json` and `SHA256SUMS`. Kinds: `manual`, `scheduled` (cron),
+  `pre-update` (update.sh). Old backups are pruned per kind
+  (`HELIUM_BACKUP_KEEP`).
+- The admin panel (`MANAGE_BACKUPS`) lists backups from the shared
+  `./backups` directory, creates database backups (the server image contains
+  `pg_dump` 18), downloads database dumps and deletes backups. The `env`
+  file of a backup is root-only and never readable by the server.
+- Restoring is deliberately CLI-only
+  ([`scripts/restore.sh`](../scripts/restore.sh)), because it stops the
+  server and replaces the database. It creates a safety backup first.
+
+## 13. Repository structure
+
+Legend: ✅ delivered in stage 1, 🔜 later stage (number).
+
+```
+Helium/
+├── .github/
+│   ├── workflows/
+│   │   ├── ci.yml                       ✅ shellcheck, compose/Caddyfile validation, migration test (Go/web jobs added in 2/4)
+│   │   └── release.yml                  🔜 2  build check + GitHub release from tag
+│   ├── ISSUE_TEMPLATE/                  🔜 2
+│   ├── PULL_REQUEST_TEMPLATE.md         🔜 2
+│   └── dependabot.yml                   ✅
+├── deploy/
+│   ├── caddy/
+│   │   ├── Dockerfile                   ✅ web build + Caddy runtime image
+│   │   └── entrypoint.sh                ✅ TLS mode detection (Let's Encrypt / internal CA)
+│   ├── coturn/
+│   │   └── turnserver.conf              ✅
+│   └── postgres/
+│       └── initdb/
+│           └── 10-helium-app-role.sh    ✅ least-privileged runtime role
+├── docs/
+│   ├── architecture.md                  ✅ this document
+│   ├── operations.md                    🔜 2  monitoring, key rotation, troubleshooting
+│   └── api.md                           🔜 3  REST and WebSocket reference
+├── scripts/
+│   ├── install.sh                       ✅ cross-distro installer
+│   ├── update.sh                        ✅ updater with backup and rollback
+│   ├── backup.sh                        ✅
+│   ├── restore.sh                       ✅
+│   └── lib/common.sh                    ✅ shared helpers
+├── server/                              Go module github.com/ArgonHC/Helium/server
+│   ├── Dockerfile                       ✅
+│   ├── go.mod / go.sum                  🔜 2
+│   ├── sqlc.yaml                        🔜 2
+│   ├── cmd/helium/main.go               🔜 2  CLI: serve, migrate, healthcheck, admin, audit
+│   ├── migrations/
+│   │   ├── 000001_init.{up,down}.sql            ✅
+│   │   ├── 000002_seed_defaults.{up,down}.sql   ✅
+│   │   └── embed.go                     🔜 2
+│   ├── queries/*.sql                    🔜 2  sqlc input
+│   └── internal/
+│       ├── config/ version/ db/ httpapi/                    🔜 2
+│       ├── auth/ mfa/ webauthn/ oidc/ rbac/ audit/          🔜 2
+│       ├── users/ invites/ updates/ metrics/                🔜 2
+│       ├── realtime/ sfu/ turn/ chat/ files/                🔜 3
+│       ├── channels/ moderation/ linkpreview/ push/ workers/ 🔜 3
+├── web/                                 React + TypeScript + Vite + Tailwind
+│   ├── package.json / package-lock.json 🔜 4
+│   ├── vite.config.ts / tailwind config 🔜 4
+│   ├── index.html                       🔜 4
+│   ├── public/ (icons, sounds, rnnoise wasm, manifest) 🔜 4
+│   └── src/
+│       ├── app/ (router, providers)     🔜 4
+│       ├── api/ (REST client, WS client)🔜 4
+│       ├── stores/                      🔜 4
+│       ├── audio/ (engine, VAD, PTT, RNNoise worklet, ducking) 🔜 4
+│       ├── rtc/ (SFU + P2P sessions, E2EE worker, stats)       🔜 4
+│       ├── i18n/ (en, de)               🔜 4
+│       ├── pwa/ (service worker, push)  🔜 4
+│       └── components/ features/        🔜 5  sidebar, voice stage, video grid, chat, settings, admin
+├── .dockerignore                        ✅
+├── .env.example                         ✅
+├── .gitignore                           ✅
+├── Caddyfile                            ✅
+├── docker-compose.yml                   ✅
+├── LICENSE                              ✅ Apache-2.0
+├── README.md                            ✅
+├── SECURITY.md                          ✅
+└── VERSION                              ✅
+```
+
+## 14. Implementation stages
+
+| Stage | Content |
+|---|---|
+| 1 | Architecture, database schema, repository layout, Docker Compose, Caddy, installer, updater, backups, README |
+| 2 | Go backend core: config, DB layer, auth (Argon2id, sessions), TOTP, WebAuthn, OIDC, RBAC, audit log, update checker API, admin CLI |
+| 3 | Real-time engine: WebSocket signaling, Pion SFU with active-speaker routing, TURN credentials, chat, uploads with EXIF stripping, moderation, workers |
+| 4 | Frontend core: routing, auth/MFA flows, state, WebRTC/audio engine (VAD, PTT, per-user volume, RNNoise), i18n, PWA |
+| 5 | UI: channel sidebar, voice stage with speaking indicators, video/screen grid, chat and uploader, user settings, admin dashboard (metrics, updates, audit log, backups) |
+
+The stack is not runnable end to end until stages 2 and 4 provide
+`server/go.mod` and `web/package.json`; the deployment files in stage 1 are
+final and do not change shape in later stages.

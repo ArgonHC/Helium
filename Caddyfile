@@ -1,0 +1,120 @@
+# Helium reverse proxy configuration.
+#
+# Environment (set via .env / docker-compose.yml):
+#   HELIUM_DOMAIN          public host name (or localhost / LAN IP for testing)
+#   LETSENCRYPT_EMAIL      ACME account e-mail (expiry notices)
+#   HELIUM_TLS_MODE        auto | acme | internal
+#   HELIUM_UPLOAD_MAX_MB   maximum upload request size
+#
+# deploy/caddy/entrypoint.sh derives HELIUM_CADDY_ACME_OPTIONS and
+# HELIUM_CADDY_TLS from these variables before Caddy starts:
+#   * public domain  -> Let's Encrypt (HTTP-01 and TLS-ALPN-01), auto-renewal
+#   * localhost/IP   -> Caddy's internal CA (self-signed, for local testing)
+{
+	admin off
+	{$HELIUM_CADDY_ACME_OPTIONS}
+
+	# Caddy is the edge: no trusted_proxies, so client supplied
+	# X-Forwarded-* headers are never trusted.
+	servers {
+		protocols h1 h2 h3
+	}
+
+	log {
+		output stdout
+		format json
+		level INFO
+	}
+}
+
+# Liveness endpoint for the container health check (not published).
+http://:2080 {
+	bind 127.0.0.1
+	respond /healthz "ok" 200
+}
+
+{$HELIUM_DOMAIN} {
+	{$HELIUM_CADDY_TLS}
+
+	encode zstd gzip
+
+	# -------------------------------------------------------------------
+	# Security headers (applied to every response)
+	# -------------------------------------------------------------------
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		Permissions-Policy "microphone=(self), camera=(self), display-capture=(self), speaker-selection=(self), autoplay=(self), fullscreen=(self), publickey-credentials-get=(self), publickey-credentials-create=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=(), midi=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' wss://{host}; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; upgrade-insecure-requests"
+		-Server
+		-X-Powered-By
+	}
+
+	# -------------------------------------------------------------------
+	# Request size limits
+	# -------------------------------------------------------------------
+	@uploads path /api/files /api/files/* /api/users/me/avatar
+	request_body @uploads {
+		max_size {$HELIUM_UPLOAD_MAX_MB}MB
+	}
+
+	@api_other {
+		path /api/*
+		not path /api/files /api/files/* /api/users/me/avatar
+	}
+	request_body @api_other {
+		max_size 2MB
+	}
+
+	# -------------------------------------------------------------------
+	# Backend: REST API and WebSocket signaling
+	# -------------------------------------------------------------------
+	@backend path /api/* /ws
+	handle @backend {
+		reverse_proxy server:8080 {
+			header_up X-Real-IP {remote_host}
+			# Stream responses immediately (WebSockets, server-sent events).
+			flush_interval -1
+			# Keep established WebSocket connections alive across config reloads.
+			stream_close_delay 5m
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 60s
+			}
+			health_uri /api/health
+			health_interval 15s
+			health_timeout 3s
+		}
+	}
+
+	# -------------------------------------------------------------------
+	# Web app (React SPA / PWA) baked into the Caddy image at /srv
+	# -------------------------------------------------------------------
+	handle {
+		root * /srv
+
+		# Hashed build assets can be cached forever.
+		@immutable path /assets/*
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+
+		# The service worker, manifest and HTML entry point must always revalidate.
+		@revalidate path / /index.html /sw.js /registerSW.js /manifest.webmanifest /version.json
+		header @revalidate Cache-Control "no-cache"
+
+		# Never serve dotfiles.
+		@hidden path */.*
+		respond @hidden 404
+
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
