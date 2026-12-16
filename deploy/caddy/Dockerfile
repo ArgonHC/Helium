@@ -3,7 +3,7 @@
 # Builds the React web app and bakes it into a minimal Caddy image.
 # Build context: repository root.
 
-FROM node:24-alpine AS web-build
+FROM node:25-alpine AS web-build
 WORKDIR /build/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
