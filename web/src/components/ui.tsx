@@ -1,6 +1,7 @@
 // Basic UI building blocks shared by the auth pages and the app shell.
 
 import { forwardRef, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { Icon, type IconName } from './icons'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 
@@ -125,3 +126,86 @@ export function Avatar({ name, url, size = 32, speaking = false }: { name: strin
     </span>
   )
 }
+
+export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+  icon: IconName
+  /** Accessible name; also shown as tooltip. */
+  label: string
+  size?: 'sm' | 'md' | 'lg'
+  tone?: 'default' | 'active' | 'danger' | 'success'
+  /** Toggle buttons expose their state through aria-pressed. */
+  pressed?: boolean
+}
+
+const ICON_SIZES = { sm: { box: 'h-7 w-7', icon: 16 }, md: { box: 'h-9 w-9', icon: 18 }, lg: { box: 'h-11 w-11', icon: 20 } }
+const ICON_TONES = {
+  default: 'text-muted hover:bg-surface-3 hover:text-text',
+  active: 'bg-surface-3 text-text hover:bg-border',
+  danger: 'bg-danger/15 text-danger hover:bg-danger/25',
+  success: 'bg-success/15 text-success hover:bg-success/25',
+}
+
+/** Square button with an icon; the label is the accessible name. */
+export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
+  { icon, label, size = 'md', tone = 'default', pressed, className = '', type = 'button', title, ...rest },
+  ref,
+) {
+  const s = ICON_SIZES[size]
+  return (
+    <button
+      ref={ref}
+      type={type}
+      aria-label={label}
+      title={title ?? label}
+      aria-pressed={pressed}
+      className={`inline-flex shrink-0 items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${s.box} ${ICON_TONES[tone]} ${className}`}
+      {...rest}
+    >
+      <Icon name={icon} size={s.icon} />
+    </button>
+  )
+})
+
+/** Counter pill, e.g. for unread mentions. */
+export function Badge({ count, tone = 'danger', label }: { count: number; tone?: 'danger' | 'accent' | 'muted'; label?: string }) {
+  const tones = { danger: 'bg-danger text-white', accent: 'bg-accent text-white', muted: 'bg-surface-3 text-muted' }
+  return (
+    <span aria-label={label} className={`inline-flex min-w-4 justify-center rounded-full px-1.5 text-[10px] leading-4 font-bold ${tones[tone]}`}>
+      {count > 99 ? '99+' : count}
+    </span>
+  )
+}
+
+/** Small label, e.g. a role or a status. */
+export function Tag({ children, tone = 'muted', color }: { children: ReactNode; tone?: 'muted' | 'accent' | 'success' | 'warning' | 'danger'; color?: string | null }) {
+  const tones = {
+    muted: 'border-border text-muted',
+    accent: 'border-accent/40 text-accent',
+    success: 'border-success/40 text-success',
+    warning: 'border-warning/40 text-warning',
+    danger: 'border-danger/40 text-danger',
+  }
+  return (
+    <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-px text-[11px] leading-4 font-medium whitespace-nowrap ${tones[tone]}`}>
+      {color && <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: color }} />}
+      {children}
+    </span>
+  )
+}
+
+/** Keyboard key, e.g. a push-to-talk binding. */
+export function Kbd({ children }: { children: ReactNode }) {
+  return <kbd className="rounded border border-border bg-surface-3 px-1.5 py-0.5 font-mono text-xs">{children}</kbd>
+}
+
+/** Placeholder for empty lists. */
+export function EmptyState({ icon, title, children }: { icon?: IconName; title: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-muted">
+      {icon && <Icon name={icon} size={32} className="text-faint" />}
+      <p className="font-medium text-text">{title}</p>
+      {children && <div className="max-w-md text-sm">{children}</div>}
+    </div>
+  )
+}
+

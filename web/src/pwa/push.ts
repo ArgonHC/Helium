@@ -63,3 +63,10 @@ export async function disablePush(): Promise<void> {
     await sub.unsubscribe()
   }
 }
+
+/** Whether this browser currently holds a push subscription. */
+export async function pushSubscribed(): Promise<boolean> {
+  if (pushSupport() === 'unsupported') return false
+  const reg = await registration()
+  return !!(await reg?.pushManager.getSubscription())
+}

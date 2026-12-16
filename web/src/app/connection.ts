@@ -7,6 +7,7 @@ import { usePrefs } from '../stores/prefs'
 import { useRealtime } from '../stores/realtime'
 import { onSessionTeardown, useSession } from '../stores/session'
 import { toast } from '../stores/toasts'
+import { announceMessage } from './notify'
 
 const STATE_EVENTS = [
   'ready',
@@ -37,7 +38,10 @@ socket.events.on('ready', () => {
   // Events may have been missed while disconnected: reload visible history.
   if (readyCount > 1) useMessages.getState().invalidate()
 })
-socket.events.on('message.created', (m) => useMessages.getState().applyCreated(m))
+socket.events.on('message.created', (m) => {
+  useMessages.getState().applyCreated(m)
+  announceMessage(m)
+})
 socket.events.on('message.updated', (m) => useMessages.getState().applyUpdated(m))
 socket.events.on('message.deleted', (d) => useMessages.getState().applyDeleted(d))
 socket.events.on('status', (s) => useRealtime.getState().setStatus(s))

@@ -3,6 +3,7 @@
 
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
+import { isApiError } from '../api/errors'
 import type { Locale } from '../api/types'
 import de from './de'
 import en from './en'
@@ -51,6 +52,16 @@ if (typeof document !== 'undefined') document.documentElement.lang = i18n.langua
 export function errorText(code: string | undefined, values?: Record<string, unknown>): string {
   const key = `errors.${code ?? 'unknown'}`
   return i18n.exists(key) ? i18n.t(key, values ?? {}) : i18n.t('errors.unknown')
+}
+
+/** Human readable text for any error thrown by the API clients. */
+export function apiErrorText(err: unknown): string {
+  if (isApiError(err)) {
+    if (err.code === 'validation_failed' && err.detail) return i18n.t('errors.validationDetail', { detail: err.detail })
+    return errorText(err.code, { seconds: err.retryAfter ?? 0 })
+  }
+  const code = err && typeof err === 'object' && 'code' in err && typeof err.code === 'string' ? err.code : 'unknown'
+  return errorText(code)
 }
 
 export default i18n

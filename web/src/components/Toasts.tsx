@@ -1,3 +1,7 @@
+// Toasts render into document.body so they stay usable while a dialog makes
+// the app (#root) inert.
+
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useToasts } from '../stores/toasts'
 
@@ -12,8 +16,8 @@ export function Toasts() {
   const { t } = useTranslation()
   const toasts = useToasts((s) => s.toasts)
   const dismiss = useToasts((s) => s.dismiss)
-  return (
-    <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+  return createPortal(
+    <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-[60] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
       {toasts.map((toast) => (
         <div
           key={toast.id}
@@ -38,6 +42,7 @@ export function Toasts() {
           </button>
         </div>
       ))}
-    </div>
+    </div>,
+    document.body,
   )
 }

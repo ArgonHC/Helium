@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -134,7 +135,7 @@ func setup(t *testing.T) (*app.App, string) {
 		DatabaseURL: appURL, RedisURL: redisURL,
 		JWTSecret: keys.RandomBytes(32), EncryptionKey: keys.RandomBytes(32), TURNSecret: keys.RandomToken(24),
 		UploadMaxMB: 25, RegistrationMode: "open", UpdateCheckInterval: 24 * time.Hour,
-		UpdateRepository: "ArgonHC/Helium", DataDir: t.TempDir(), TURNPort: 3478, TURNTTL: time.Hour,
+		UpdateRepository: "ArgonHC/Helium", DataDir: t.TempDir(), BackupDir: t.TempDir(), TURNPort: 3478, TURNTTL: time.Hour,
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ctx := context.Background()
@@ -265,6 +266,42 @@ func TestIntegration(t *testing.T) {
 	if err != nil || broken != nil {
 		t.Fatalf("VerifyAudit: %v %v", broken, err)
 	}
+
+	// --- Backups: listing, signed dump download and deletion.
+	backupName := "scheduled-20260101-033000"
+	backupDir := filepath.Join(a.Config.BackupDir, backupName)
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"manifest.json": `{"format":1,"kind":"scheduled","created_at":"2026-01-01T03:30:00Z","version":"1.0.0","commit":"x","database":"helium","includes_uploads":false}`,
+		"database.dump": "PGDMP test archive",
+	} {
+		if err := os.WriteFile(filepath.Join(backupDir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	anon.expect(anon.do("GET", "/api/admin/backups", nil), 401, "backups without token")
+	r = admin.expect(admin.do("GET", "/api/admin/backups", nil), 200, "list backups")
+	if list := r.body["backups"].([]any); len(list) != 1 || list[0].(map[string]any)["complete"] != true {
+		t.Fatalf("unexpected backups: %v", r.body)
+	}
+	r = admin.expect(admin.do("POST", "/api/admin/backups/"+backupName+"/download", nil), 200, "backup link")
+	link := str(r.body, "url")
+	dl, err := http.Get(base + link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dump, _ := io.ReadAll(dl.Body)
+	_ = dl.Body.Close()
+	if dl.StatusCode != 200 || string(dump) != "PGDMP test archive" ||
+		!strings.Contains(dl.Header.Get("Content-Disposition"), "helium-"+backupName+".dump") {
+		t.Fatalf("unexpected dump download: %d %v %q", dl.StatusCode, dl.Header, dump)
+	}
+	anon.expect(anon.do("GET", strings.Replace(link, "sig=", "sig=x", 1), nil), 403, "tampered dump link")
+	admin.expect(admin.do("POST", "/api/admin/backups/not-a-backup/download", nil), 404, "invalid backup name")
+	admin.expect(admin.do("DELETE", "/api/admin/backups/"+backupName, nil), 204, "delete backup")
+	admin.expect(admin.do("DELETE", "/api/admin/backups/"+backupName, nil), 404, "delete missing backup")
 
 	// --- Problem details and security headers.
 	r = anon.expect(anon.do("GET", "/api/does-not-exist", nil), 404, "not found")

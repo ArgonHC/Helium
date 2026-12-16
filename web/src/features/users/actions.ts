@@ -1,0 +1,52 @@
+// Actions on users shared by menus, the member list and profiles.
+
+import { openDM } from '../../api/chat'
+import { Permission, hasPermission } from '../../api/permissions'
+import { useRealtime } from '../../stores/realtime'
+import { useVoice } from '../../stores/voice'
+
+/** Returns the id of the direct message thread with a user, opening one if needed. */
+export async function openDirectMessage(userId: string): Promise<string> {
+  const existing = Object.values(useRealtime.getState().dms).find((d) => d.user_id === userId)
+  if (existing) return existing.id
+  const dm = await openDM(userId)
+  useRealtime.getState().apply('dm.created', dm)
+  return dm.id
+}
+
+export interface ModerationRights {
+  /** Server-wide (base) permissions. */
+  kick: boolean
+  ban: boolean
+  manageUsers: boolean
+  /** Rights in the voice channel the target is in. */
+  mute: boolean
+  deafen: boolean
+  move: boolean
+  disconnect: boolean
+}
+
+/** What the signed-in user may do to `userId` (the server checks again). */
+export function moderationRights(userId: string): ModerationRights {
+  const rt = useRealtime.getState()
+  const base = rt.permissions
+  const vs = rt.voice[userId]
+  const channelPerms = vs ? (rt.channels[vs.channel_id]?.permissions ?? 0) : 0
+  const self = userId === rt.selfId
+  const can = (perms: number, bit: number) => !self && hasPermission(perms, bit)
+  return {
+    kick: can(base, Permission.KickMembers),
+    ban: can(base, Permission.BanMembers),
+    manageUsers: can(base, Permission.ManageUsers),
+    mute: !!vs && can(channelPerms, Permission.MuteMembers),
+    deafen: !!vs && can(channelPerms, Permission.DeafenMembers),
+    move: !!vs && can(channelPerms, Permission.MoveMembers),
+    disconnect: !!vs && can(channelPerms, Permission.KickMembers),
+  }
+}
+
+/** Whether the user shares the signed-in user's voice channel. */
+export function inMyVoiceChannel(userId: string): boolean {
+  const channelId = useVoice.getState().channelId
+  return !!channelId && useRealtime.getState().voice[userId]?.channel_id === channelId
+}

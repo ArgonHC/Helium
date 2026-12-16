@@ -18,6 +18,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/apperr"
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
+	"github.com/ArgonHC/Helium/server/internal/backups"
 	"github.com/ArgonHC/Helium/server/internal/channels"
 	"github.com/ArgonHC/Helium/server/internal/chat"
 	"github.com/ArgonHC/Helium/server/internal/config"
@@ -57,6 +58,7 @@ type API struct {
 	Push     *push.Service
 	SFU      *sfu.SFU
 	TURN     *turn.Issuer
+	Backups  *backups.Manager
 }
 
 // Router builds the HTTP handler.
@@ -71,6 +73,8 @@ func (a *API) Router() http.Handler {
 	r.Get("/api/health", a.health)
 	// Signed download links work without a bearer token (for <img> tags).
 	r.Get("/api/files/{id}", a.downloadFile)
+	// Backup dumps are downloaded the same way (links from the admin panel).
+	r.Get("/api/backups/{name}/dump", a.downloadBackup)
 	// The WebSocket authenticates with its first message.
 	r.Get("/ws", a.Hub.ServeHTTP)
 
@@ -204,6 +208,11 @@ func (a *API) Router() http.Handler {
 
 			r.With(a.requireAny(rbac.ManageServer, rbac.ManageUpdates)).Get("/system", a.adminSystem)
 			r.With(a.require(rbac.ManageServer)).Get("/metrics", a.adminMetrics)
+
+			r.With(a.require(rbac.ManageBackups)).Get("/backups", a.adminListBackups)
+			r.With(a.require(rbac.ManageBackups)).Post("/backups", a.adminCreateBackup)
+			r.With(a.require(rbac.ManageBackups)).Post("/backups/{name}/download", a.adminBackupDownloadURL)
+			r.With(a.require(rbac.ManageBackups)).Delete("/backups/{name}", a.adminDeleteBackup)
 		})
 	})
 	return r

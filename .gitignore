@@ -5,7 +5,7 @@
 docker-compose.override.yml
 
 # Runtime data
-backups/
+/backups/
 *.log
 
 # Build output

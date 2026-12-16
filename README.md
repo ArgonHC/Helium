@@ -12,8 +12,10 @@ modern chat apps: no client to install, one command to deploy, security first.
 > app core (sign-in with 2FA and passkeys, real-time state, audio engine with
 > VAD, push-to-talk, RNNoise and per-user volume, SFU and P2P sessions,
 > optional end-to-end encryption, English and German UI, installable PWA with
-> Web Push) are in place. The full user interface and the admin dashboard
-> follow in stage 5.
+> Web Push) are in place. Stage 5 added the full user interface (channel
+> management, Markdown chat with search, voice stage, member list, settings
+> dialog) and the admin dashboard (overview, updates, users, roles, invites,
+> server settings, audit log, backups, bans).
 > See [docs/architecture.md](docs/architecture.md#14-implementation-stages).
 
 ## Features

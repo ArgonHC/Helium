@@ -97,18 +97,70 @@ export async function getVoiceStates(channelId: string): Promise<VoiceState[]> {
   return res.voice_states
 }
 
-export interface CreateChannelInput {
-  kind: 'category' | 'text' | 'voice'
-  name: string
+/** Fields accepted when creating or editing a channel (docs/api.md). */
+export interface ChannelInput {
+  kind?: 'category' | 'text' | 'voice'
+  name?: string
   parent_id?: string
   topic?: string
+  position?: number
   temporary?: boolean
-  password?: string
+  is_afk?: boolean
   max_participants?: number
+  /** An empty string removes the password. */
+  password?: string
+  audio_bitrate?: number
+  audio_stereo?: boolean
+  audio_music_mode?: boolean
+  video_enabled?: boolean
+  e2ee_enabled?: boolean
+  force_push_to_talk?: boolean
+  slowmode_seconds?: number
+  retention_days?: number
+  clear_parent?: boolean
+  clear_max_participants?: boolean
+  clear_retention_days?: boolean
 }
+
+export type CreateChannelInput = ChannelInput & { kind: 'category' | 'text' | 'voice'; name: string }
 
 export function createChannel(input: CreateChannelInput): Promise<ChannelView> {
   return request<ChannelView>('/api/channels', { method: 'POST', body: { ...input } })
+}
+
+export function updateChannel(id: string, input: ChannelInput): Promise<ChannelView> {
+  return request<ChannelView>(`/api/channels/${encodeURIComponent(id)}`, { method: 'PATCH', body: { ...input } })
+}
+
+export function deleteChannel(id: string): Promise<void> {
+  return request<void>(`/api/channels/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export interface ChannelPosition {
+  id: string
+  parent_id: string | null
+  position: number
+}
+
+/** Moves channels (MANAGE_CHANNELS); the server broadcasts channels.update. */
+export function reorderChannels(items: ChannelPosition[]): Promise<void> {
+  return request<void>('/api/channels/positions', { method: 'PUT', body: { items } })
+}
+
+export interface Overwrite {
+  role_id?: string
+  user_id?: string
+  allow: number
+  deny: number
+}
+
+export async function getOverwrites(channelId: string): Promise<Overwrite[]> {
+  const res = await request<{ overwrites: Overwrite[] }>(`/api/channels/${encodeURIComponent(channelId)}/overwrites`)
+  return res.overwrites
+}
+
+export function putOverwrites(channelId: string, overwrites: Overwrite[]): Promise<void> {
+  return request<void>(`/api/channels/${encodeURIComponent(channelId)}/overwrites`, { method: 'PUT', body: { overwrites } })
 }
 
 export async function listDMs(): Promise<DMView[]> {
@@ -123,6 +175,10 @@ export function openDM(userId: string): Promise<DMView> {
 export async function listUsers(): Promise<UserView[]> {
   const res = await request<{ users: UserView[] }>('/api/users')
   return res.users
+}
+
+export function getUser(id: string): Promise<{ user: UserView; voice_channel_id: string | null }> {
+  return request(`/api/users/${encodeURIComponent(id)}`)
 }
 
 export function uploadFile(file: File, opts: UploadOptions = {}): Promise<UploadedFile> {

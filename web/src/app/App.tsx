@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { lazy, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
 import { Toasts } from '../components/Toasts'
 import { Spinner } from '../components/ui'
 import { setLocale } from '../i18n'
+import { AdminIndex, AdminLayout } from '../pages/admin/AdminLayout'
 import { AppShell, ChannelRoute, DmRoute, HomeView } from '../pages/app/AppShell'
 import { LoginPage } from '../pages/auth/LoginPage'
 import { RegisterPage } from '../pages/auth/RegisterPage'
@@ -13,6 +14,17 @@ import { UpdatePrompt } from '../pwa/UpdatePrompt'
 import { useSession } from '../stores/session'
 import { audioEngine } from '../audio/engine'
 import './connection'
+
+// The admin dashboard is only loaded by those who open it.
+const AuditPage = lazy(() => import('../pages/admin/AuditPage').then((m) => ({ default: m.AuditPage })))
+const BackupsPage = lazy(() => import('../pages/admin/BackupsPage').then((m) => ({ default: m.BackupsPage })))
+const BansPage = lazy(() => import('../pages/admin/BansPage').then((m) => ({ default: m.BansPage })))
+const InvitesPage = lazy(() => import('../pages/admin/InvitesPage').then((m) => ({ default: m.InvitesPage })))
+const OverviewPage = lazy(() => import('../pages/admin/OverviewPage').then((m) => ({ default: m.OverviewPage })))
+const RolesPage = lazy(() => import('../pages/admin/RolesPage').then((m) => ({ default: m.RolesPage })))
+const SettingsPage = lazy(() => import('../pages/admin/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+const UpdatesPage = lazy(() => import('../pages/admin/UpdatesPage').then((m) => ({ default: m.UpdatesPage })))
+const UsersPage = lazy(() => import('../pages/admin/UsersPage').then((m) => ({ default: m.UsersPage })))
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } },
@@ -91,6 +103,19 @@ function Root() {
           <Route index element={<HomeView />} />
           <Route path="/channels/:id" element={<ChannelRoute />} />
           <Route path="/dms/:id" element={<DmRoute />} />
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route index element={<AdminIndex />} />
+            <Route path="overview" element={<OverviewPage />} />
+            <Route path="updates" element={<UpdatesPage />} />
+            <Route path="users" element={<UsersPage />} />
+            <Route path="roles" element={<RolesPage />} />
+            <Route path="invites" element={<InvitesPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="audit" element={<AuditPage />} />
+            <Route path="backups" element={<BackupsPage />} />
+            <Route path="bans" element={<BansPage />} />
+            <Route path="*" element={<AdminIndex />} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

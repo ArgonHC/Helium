@@ -2,7 +2,8 @@
 // passkeys, preferences and per-user volumes).
 
 import { request, setAccessToken, upload } from './http'
-import type { MeResponse, MfaStatus, PresencePreference, Reauth, SelfUser, TotpSetup, Locale } from './types'
+import type { SessionInfo } from './admin'
+import type { ISODate, MeResponse, MfaStatus, PresencePreference, Reauth, SelfUser, TotpSetup, Locale } from './types'
 import { createCredential, type JsonCreationOptions } from './webauthn'
 
 export interface TokenRefresh {
@@ -93,4 +94,87 @@ export async function putVolume(userId: string, volume: number, muted: boolean):
 
 export function uploadAvatar(file: Blob, name: string): Promise<{ avatar_file_id: string; avatar_url: string }> {
   return upload('/api/users/me/avatar', file, name, { method: 'PUT' })
+}
+
+export function deleteAvatar(): Promise<void> {
+  return request<void>('/api/users/me/avatar', { method: 'DELETE' })
+}
+
+/** Changes the password; other sessions are signed out. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  const tok = await request<TokenRefresh>('/api/users/me/password', {
+    method: 'POST',
+    body: { current_password: currentPassword, new_password: newPassword },
+  })
+  applyToken(tok)
+}
+
+export async function listSessions(): Promise<SessionInfo[]> {
+  const res = await request<{ sessions: SessionInfo[] }>('/api/users/me/sessions')
+  return res.sessions
+}
+
+export function revokeSession(id: string): Promise<void> {
+  return request<void>(`/api/users/me/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export function revokeOtherSessions(): Promise<{ revoked: number }> {
+  return request('/api/users/me/sessions/revoke-others', { method: 'POST', body: {} })
+}
+
+export function disableTotp(reauth: Reauth): Promise<void> {
+  return request<void>('/api/users/me/mfa/totp/disable', { method: 'POST', body: { reauth: { ...reauth } } })
+}
+
+export async function regenerateRecoveryCodes(reauth: Reauth): Promise<string[]> {
+  const res = await request<{ recovery_codes: string[] }>('/api/users/me/mfa/recovery-codes', { method: 'POST', body: { reauth: { ...reauth } } })
+  return res.recovery_codes
+}
+
+export interface Passkey {
+  id: string
+  name: string
+  credential_id: string
+  backup_eligible: boolean
+  backup_state: boolean
+  clone_warning: boolean
+  transports: string[]
+  created_at: ISODate
+  last_used_at: ISODate | null
+}
+
+export async function listPasskeys(): Promise<Passkey[]> {
+  const res = await request<{ passkeys: Passkey[] }>('/api/users/me/passkeys')
+  return res.passkeys
+}
+
+export function renamePasskey(id: string, name: string): Promise<unknown> {
+  return request(`/api/users/me/passkeys/${encodeURIComponent(id)}`, { method: 'PATCH', body: { name } })
+}
+
+export function deletePasskey(id: string, reauth: Reauth): Promise<void> {
+  return request<void>(`/api/users/me/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE', body: { reauth: { ...reauth } } })
+}
+
+export interface LinkedIdentity {
+  id: string
+  provider: string
+  email: string | null
+  created_at: ISODate
+  last_login_at: ISODate | null
+}
+
+export async function listIdentities(): Promise<LinkedIdentity[]> {
+  const res = await request<{ identities: LinkedIdentity[] }>('/api/users/me/identities')
+  return res.identities
+}
+
+/** Returns the URL that starts linking an SSO identity (a full-page redirect). */
+export async function linkIdentity(reauth: Reauth): Promise<string> {
+  const res = await request<{ url: string }>('/api/users/me/identities/link', { method: 'POST', body: { reauth: { ...reauth } } })
+  return res.url
+}
+
+export function unlinkIdentity(id: string, reauth: Reauth): Promise<void> {
+  return request<void>(`/api/users/me/identities/${encodeURIComponent(id)}`, { method: 'DELETE', body: { reauth: { ...reauth } } })
 }

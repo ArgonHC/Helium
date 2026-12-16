@@ -530,7 +530,9 @@ Messages are JSON envelopes:
 | `audio/` | Audio engine, gate (VAD/PTT) worklet, RNNoise, devices, push-to-talk, companion client, interface sounds, mixer math |
 | `rtc/` | SFU session, P2P call session, connection statistics, quality governor, SDP helpers, E2EE worker and key management |
 | `app/` | Router with route guards, connection wiring between the socket and the stores |
-| `pages/`, `components/` | Sign-in, registration, MFA enrollment, application shell; stage 5 adds the full UI |
+| `components/` | Shared UI: dialogs, menus, tabs, tables, form controls, Markdown renderer, level meter |
+| `features/` | Channels (tree, drag and drop, channel dialog), chat (composer, attachments, search), voice stage, users and moderation, settings dialog, admin helpers |
+| `pages/` | Sign-in, registration, MFA enrollment, application shell, admin dashboard (lazy-loaded) |
 | `i18n/` | English and German texts; German is type-checked against the English keys |
 | `pwa/` | Service worker (precache, navigation fallback, Web Push), registration and update prompt |
 
@@ -1000,7 +1002,7 @@ that.
 
 ## 13. Repository structure
 
-Legend: ✅ delivered (stages 1-4), 🔜 later stage (number).
+Legend: ✅ delivered (stages 1-5), 🔜 later stage (number).
 
 ```
 Helium/
@@ -1047,6 +1049,7 @@ Helium/
 │       ├── ratelimit/ settings/ updates/ workers/ apperr/   ✅
 │       ├── realtime/ sfu/ turn/ chat/ files/                ✅
 │       ├── channels/ linkpreview/ push/ netguard/ rdb/      ✅
+│       ├── backups/                                         ✅ on-demand database backups for the dashboard
 ├── web/                                 React + TypeScript + Vite + Tailwind
 │   ├── package.json / package-lock.json ✅
 │   ├── vite.config.ts, tsconfig*.json, eslint.config.js ✅ (Tailwind 4 is configured in src/index.css)
@@ -1061,8 +1064,8 @@ Helium/
 │       ├── rtc/ (SFU + P2P sessions, E2EE worker, stats)       ✅
 │       ├── i18n/ (en, de)               ✅
 │       ├── pwa/ (service worker, push)  ✅
-│       ├── pages/ (auth flows, app shell) ✅
-│       └── components/ features/        🔜 5  sidebar, voice stage, video grid, chat, settings, admin
+│       ├── pages/ (auth flows, app shell, admin dashboard) ✅
+│       └── components/ features/        ✅ sidebar, voice stage, video grid, chat, settings, admin
 ├── .dockerignore                        ✅
 ├── .env.example                         ✅
 ├── .gitignore                           ✅
