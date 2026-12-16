@@ -16,15 +16,23 @@ import (
 
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
+	"github.com/ArgonHC/Helium/server/internal/channels"
+	"github.com/ArgonHC/Helium/server/internal/chat"
 	"github.com/ArgonHC/Helium/server/internal/config"
 	"github.com/ArgonHC/Helium/server/internal/db"
+	"github.com/ArgonHC/Helium/server/internal/files"
 	"github.com/ArgonHC/Helium/server/internal/httpapi"
+	"github.com/ArgonHC/Helium/server/internal/linkpreview"
 	"github.com/ArgonHC/Helium/server/internal/oidc"
 	"github.com/ArgonHC/Helium/server/internal/passkeys"
+	"github.com/ArgonHC/Helium/server/internal/push"
 	"github.com/ArgonHC/Helium/server/internal/ratelimit"
 	"github.com/ArgonHC/Helium/server/internal/rdb"
+	"github.com/ArgonHC/Helium/server/internal/realtime"
 	"github.com/ArgonHC/Helium/server/internal/settings"
+	"github.com/ArgonHC/Helium/server/internal/sfu"
 	"github.com/ArgonHC/Helium/server/internal/store"
+	"github.com/ArgonHC/Helium/server/internal/turn"
 	"github.com/ArgonHC/Helium/server/internal/updates"
 	"github.com/ArgonHC/Helium/server/internal/version"
 	"github.com/ArgonHC/Helium/server/internal/workers"
@@ -44,6 +52,19 @@ type App struct {
 	Passkeys *passkeys.Service
 	OIDC     *oidc.Service
 	Updates  *updates.Checker
+
+	// Real-time services, created by InitRealtime.
+	Channels *channels.Service
+	Files    *files.Service
+	Push     *push.Service
+	Previews *linkpreview.Service
+	TURN     *turn.Issuer
+	Chat     *chat.Service
+	Hub      *realtime.Hub
+	SFU      *sfu.SFU
+
+	apiOnce sync.Once
+	apiInst *httpapi.API
 }
 
 // New connects to PostgreSQL and Redis and creates all services.
@@ -102,6 +123,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 			a.Audit.Log(ctx, audit.Event{Action: "system.update.available", TargetType: "release", TargetID: r.Tag,
 				Metadata: map[string]any{"current": current, "latest": r.Tag, "published_at": r.PublishedAt, "url": r.HTMLURL}})
 			log.Info("update available", "current", current, "latest", r.Tag)
+			if a.Hub != nil {
+				a.Hub.UpdateAvailable(map[string]any{"current": current, "latest": r.Tag, "url": r.HTMLURL, "published_at": r.PublishedAt})
+			}
 		},
 	})
 	return a, nil
@@ -131,6 +155,7 @@ func (a *App) bootstrapSettings(ctx context.Context) error {
 
 // Close releases connections.
 func (a *App) Close() {
+	a.closeRealtime()
 	if a.Redis != nil {
 		_ = a.Redis.Close()
 	}
@@ -157,18 +182,31 @@ func (a *App) recordStart(ctx context.Context) {
 	}
 }
 
-// Handler returns the HTTP API handler.
+// api returns the (single) API instance.
+func (a *App) api() *httpapi.API {
+	a.apiOnce.Do(func() {
+		a.apiInst = &httpapi.API{
+			Config: a.Config, Store: a.Store, Redis: a.Redis, Auth: a.Auth, Passkeys: a.Passkeys, OIDC: a.OIDC,
+			Settings: a.Settings, Audit: a.Audit, Updates: a.Updates, Limiter: a.Limiter, Log: a.Log, Started: time.Now(),
+			Channels: a.Channels, Chat: a.Chat, Files: a.Files, Hub: a.Hub, Push: a.Push, SFU: a.SFU, TURN: a.TURN,
+		}
+	})
+	return a.apiInst
+}
+
+// Handler returns the HTTP API handler. InitRealtime must have been called.
 func (a *App) Handler(started time.Time) http.Handler {
-	api := &httpapi.API{
-		Config: a.Config, Store: a.Store, Redis: a.Redis, Auth: a.Auth, Passkeys: a.Passkeys, OIDC: a.OIDC,
-		Settings: a.Settings, Audit: a.Audit, Updates: a.Updates, Limiter: a.Limiter, Log: a.Log, Started: started,
-	}
+	api := a.api()
+	api.Started = started
 	return api.Router()
 }
 
 // Serve runs the HTTP server and background workers until ctx is done.
 func (a *App) Serve(ctx context.Context) error {
 	started := time.Now()
+	if err := a.InitRealtime(ctx); err != nil {
+		return err
+	}
 	a.recordStart(ctx)
 
 	srv := &http.Server{
@@ -185,7 +223,8 @@ func (a *App) Serve(ctx context.Context) error {
 	wctx, stopWorkers := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	w := &workers.Workers{Store: a.Store, Auth: a.Auth, Updates: a.Updates, Log: a.Log, Audit: a.Audit,
-		UpdateInterval: a.Config.UpdateCheckInterval}
+		UpdateInterval: a.Config.UpdateCheckInterval, Settings: a.Settings, Files: a.Files,
+		OnGuestExpired: func(id string) { a.Hub.DisconnectUser(id, "guest_expired") }}
 	w.Start(wctx, &wg)
 
 	errCh := make(chan error, 1)
@@ -208,6 +247,7 @@ func (a *App) Serve(ctx context.Context) error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		a.Log.Warn("graceful shutdown incomplete", "error", err)
 	}
+	a.Hub.Shutdown()
 	stopWorkers()
 	wg.Wait()
 	return serveErr

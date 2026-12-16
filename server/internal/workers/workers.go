@@ -9,6 +9,8 @@ import (
 
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
+	"github.com/ArgonHC/Helium/server/internal/files"
+	"github.com/ArgonHC/Helium/server/internal/settings"
 	"github.com/ArgonHC/Helium/server/internal/store"
 	"github.com/ArgonHC/Helium/server/internal/updates"
 )
@@ -21,12 +23,20 @@ type Workers struct {
 	Log            *slog.Logger
 	UpdateInterval time.Duration
 	Audit          *audit.Logger
+	Settings       *settings.Service
+	Files          *files.Service
+	OnGuestExpired func(userID string)
 }
 
 // Start launches all jobs; they stop when ctx is cancelled.
 func (w *Workers) Start(ctx context.Context, wg *sync.WaitGroup) {
 	w.every(ctx, wg, "session-cleanup", time.Hour, w.cleanSessions)
 	w.every(ctx, wg, "guest-expiry", time.Minute, w.expireGuests)
+	if w.Files != nil {
+		w.every(ctx, wg, "message-retention", time.Hour, w.purgeMessages)
+		w.every(ctx, wg, "file-expiry", 10*time.Minute, w.expireFiles)
+		w.every(ctx, wg, "link-preview-purge", 6*time.Hour, w.purgeLinkPreviews)
+	}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -79,6 +89,47 @@ func (w *Workers) expireGuests(ctx context.Context) error {
 		if w.Audit != nil {
 			w.Audit.Log(ctx, audit.Event{Action: "user.guest_expired", TargetType: "user", TargetID: id})
 		}
+		if w.OnGuestExpired != nil {
+			w.OnGuestExpired(id)
+		}
 	}
 	return nil
+}
+
+// purgeMessages deletes messages past their retention period, in batches.
+func (w *Workers) purgeMessages(ctx context.Context) error {
+	days := int(w.Settings.Int(ctx, settings.RetentionMessageDays, 0))
+	var total int64
+	for {
+		n, err := w.Store.PurgeExpiredMessages(ctx, days)
+		if err != nil {
+			return err
+		}
+		total += n
+		if n < 5000 {
+			break
+		}
+	}
+	if total > 0 {
+		w.Log.Info("purged messages past retention", "count", total)
+	}
+	return nil
+}
+
+// expireFiles soft-deletes unattached and expired uploads and removes the
+// blobs of deleted files.
+func (w *Workers) expireFiles(ctx context.Context) error {
+	if _, err := w.Store.ExpireFiles(ctx, int(w.Settings.Int(ctx, settings.RetentionFileDays, 0))); err != nil {
+		return err
+	}
+	n, err := w.Files.PurgeDeleted(ctx)
+	if n > 0 {
+		w.Log.Debug("purged deleted files", "count", n)
+	}
+	w.Files.CleanTemp(time.Hour)
+	return err
+}
+
+func (w *Workers) purgeLinkPreviews(ctx context.Context) error {
+	return w.Store.PurgeLinkPreviews(ctx)
 }

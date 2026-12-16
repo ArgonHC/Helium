@@ -146,6 +146,7 @@ func (a *API) updateMe(w http.ResponseWriter, r *http.Request) {
 		a.Audit.Log(ctx, audit.Event{Action: "user.profile.updated", TargetType: "user", TargetID: u.ID,
 			Metadata: map[string]any{"display_name": updated.DisplayName}})
 	}
+	a.Hub.UserChanged(ctx, u.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"user": viewUser(updated)})
 }
 
@@ -174,6 +175,7 @@ func (a *API) changePassword(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	a.Hub.DisconnectOtherSessions(p.UserID, p.SessionID, "password_changed")
 	writeJSON(w, http.StatusOK, tok)
 }
 
@@ -203,6 +205,7 @@ func (a *API) revokeSession(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	a.Hub.DisconnectSession(p.UserID, id, "session_revoked")
 	noContent(w)
 }
 
@@ -216,6 +219,7 @@ func (a *API) revokeOtherSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	a.Audit.Log(ctx, audit.Event{Action: "auth.session.revoked_all", TargetType: "user", TargetID: p.UserID,
 		Metadata: map[string]any{"count": n, "kept_current": true}})
+	a.Hub.DisconnectOtherSessions(p.UserID, p.SessionID, "session_revoked")
 	writeJSON(w, http.StatusOK, map[string]any{"revoked": n})
 }
 

@@ -18,13 +18,20 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/apperr"
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
+	"github.com/ArgonHC/Helium/server/internal/channels"
+	"github.com/ArgonHC/Helium/server/internal/chat"
 	"github.com/ArgonHC/Helium/server/internal/config"
+	"github.com/ArgonHC/Helium/server/internal/files"
 	"github.com/ArgonHC/Helium/server/internal/oidc"
 	"github.com/ArgonHC/Helium/server/internal/passkeys"
+	"github.com/ArgonHC/Helium/server/internal/push"
 	"github.com/ArgonHC/Helium/server/internal/ratelimit"
 	"github.com/ArgonHC/Helium/server/internal/rbac"
+	"github.com/ArgonHC/Helium/server/internal/realtime"
 	"github.com/ArgonHC/Helium/server/internal/settings"
+	"github.com/ArgonHC/Helium/server/internal/sfu"
 	"github.com/ArgonHC/Helium/server/internal/store"
+	"github.com/ArgonHC/Helium/server/internal/turn"
 	"github.com/ArgonHC/Helium/server/internal/updates"
 )
 
@@ -42,6 +49,14 @@ type API struct {
 	Limiter  *ratelimit.Limiter
 	Log      *slog.Logger
 	Started  time.Time
+
+	Channels *channels.Service
+	Chat     *chat.Service
+	Files    *files.Service
+	Hub      *realtime.Hub
+	Push     *push.Service
+	SFU      *sfu.SFU
+	TURN     *turn.Issuer
 }
 
 // Router builds the HTTP handler.
@@ -54,6 +69,10 @@ func (a *API) Router() http.Handler {
 	})
 
 	r.Get("/api/health", a.health)
+	// Signed download links work without a bearer token (for <img> tags).
+	r.Get("/api/files/{id}", a.downloadFile)
+	// The WebSocket authenticates with its first message.
+	r.Get("/ws", a.Hub.ServeHTTP)
 
 	r.Route("/api/auth", func(r chi.Router) {
 		r.Use(a.anonymousRateLimit)
@@ -100,6 +119,55 @@ func (a *API) Router() http.Handler {
 			r.Put("/settings", a.putUserSettings)
 			r.Get("/volumes", a.listVolumes)
 			r.Put("/volumes/{userId}", a.putVolume)
+			r.Put("/avatar", a.setAvatar)
+			r.Delete("/avatar", a.deleteAvatar)
+		})
+
+		r.Get("/api/users", a.listUsers)
+		r.Get("/api/users/{id}", a.getUser)
+
+		r.Get("/api/channels", a.listChannels)
+		r.Post("/api/channels", a.createChannel)
+		r.Put("/api/channels/positions", a.reorderChannels)
+		r.Get("/api/channels/{id}", a.getChannel)
+		r.Patch("/api/channels/{id}", a.updateChannel)
+		r.Delete("/api/channels/{id}", a.deleteChannel)
+		r.Get("/api/channels/{id}/overwrites", a.getOverwrites)
+		r.Put("/api/channels/{id}/overwrites", a.putOverwrites)
+		r.Get("/api/channels/{id}/voice", a.channelVoiceStates)
+		r.Get("/api/channels/{id}/messages", a.listMessages(false))
+		r.Post("/api/channels/{id}/messages", a.sendMessage(false))
+		r.Post("/api/channels/{id}/ack", a.ackMessages(false))
+
+		r.Get("/api/dms", a.listDMs)
+		r.Post("/api/dms", a.openDM)
+		r.Get("/api/dms/{id}/messages", a.listMessages(true))
+		r.Post("/api/dms/{id}/messages", a.sendMessage(true))
+		r.Post("/api/dms/{id}/ack", a.ackMessages(true))
+
+		r.Get("/api/messages/{id}", a.getMessage)
+		r.Patch("/api/messages/{id}", a.editMessage)
+		r.Delete("/api/messages/{id}", a.deleteMessage)
+		r.Get("/api/search", a.searchMessages)
+		r.Get("/api/read-states", a.readStates)
+
+		r.Post("/api/files", a.uploadFile)
+
+		r.Get("/api/voice/ice-servers", a.iceServers)
+
+		r.Get("/api/push/key", a.pushKey)
+		r.Post("/api/push/subscriptions", a.pushSubscribe)
+		r.Delete("/api/push/subscriptions", a.pushUnsubscribe)
+
+		r.Route("/api/moderation", func(r chi.Router) {
+			r.Post("/users/{id}/voice-kick", a.modVoiceKick)
+			r.Post("/users/{id}/move", a.modMove)
+			r.Put("/users/{id}/voice", a.modVoiceRestrictions)
+			r.Post("/users/{id}/kick", a.modKick)
+			r.Post("/users/{id}/ban", a.modBan)
+			r.With(a.require(rbac.BanMembers)).Post("/bans/ip", a.modBanIP)
+			r.With(a.require(rbac.BanMembers)).Get("/bans", a.modListBans)
+			r.With(a.require(rbac.BanMembers)).Delete("/bans/{id}", a.modRevokeBan)
 		})
 
 		r.Route("/api/admin", func(r chi.Router) {
@@ -135,6 +203,7 @@ func (a *API) Router() http.Handler {
 			r.With(a.require(rbac.ManageUpdates)).Post("/updates/check", a.adminUpdatesCheck)
 
 			r.With(a.requireAny(rbac.ManageServer, rbac.ManageUpdates)).Get("/system", a.adminSystem)
+			r.With(a.require(rbac.ManageServer)).Get("/metrics", a.adminMetrics)
 		})
 	})
 	return r

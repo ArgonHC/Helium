@@ -4,11 +4,13 @@
 lightweight feel and audio quality of classic voice servers with the comfort of
 modern chat apps: no client to install, one command to deploy, security first.
 
-> **Status:** early development (stage 2 of 5). Architecture, database
-> schema, deployment tooling and the backend core (accounts, 2FA, passkeys,
-> SSO, roles, audit log, update checker; see [docs/api.md](docs/api.md)) are
-> in place. The real-time engine (stage 3) and the web app (stages 4-5) are
-> being implemented; the full stack starts once `web/package.json` exists.
+> **Status:** early development (stage 3 of 5). Architecture, database
+> schema, deployment tooling, the backend core (accounts, 2FA, passkeys,
+> SSO, roles, audit log, update checker) and the real-time engine (WebSocket
+> signaling, SFU with active-speaker routing, TURN, chat, DMs, uploads,
+> moderation, P2P call signaling; see [docs/api.md](docs/api.md)) are in
+> place. The web app (stages 4-5) is being implemented; the full stack starts
+> once `web/package.json` exists.
 > See [docs/architecture.md](docs/architecture.md#14-implementation-stages).
 
 ## Features

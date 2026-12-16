@@ -85,6 +85,7 @@ type Principal struct {
 	UserID        string
 	SessionID     string
 	MFAEnrollment bool
+	ExpiresAt     time.Time // expiry of the access token
 }
 
 // Service implements authentication flows.
@@ -730,7 +731,11 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 	if stamp != claims.SecurityStamp || status != store.StatusActive {
 		return nil, apperr.ErrSessionInvalid
 	}
-	return &Principal{UserID: claims.Subject, SessionID: claims.SessionID, MFAEnrollment: claims.MFAEnrollment}, nil
+	p := &Principal{UserID: claims.Subject, SessionID: claims.SessionID, MFAEnrollment: claims.MFAEnrollment}
+	if claims.ExpiresAt != nil {
+		p.ExpiresAt = claims.ExpiresAt.Time
+	}
+	return p, nil
 }
 
 func (s *Service) cachedStamp(ctx context.Context, userID string) (string, string, error) {
