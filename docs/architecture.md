@@ -412,12 +412,16 @@ abused to scan internal networks.
 |---|---|
 | `config` | Environment parsing and validation, derived keys (HKDF) |
 | `version` | Version, commit and build date injected with `-ldflags` |
-| `db` | `pgx/v5` pool, `sqlc`-generated queries, transactions |
+| `db` | `pgx/v5` pool, migrations runner |
+| `store` | Hand-written, parameterised `pgx` queries per aggregate (users, sessions, roles, credentials, invites, settings, audit), transactions |
 | `migrations` (`server/migrations`) | Embedded SQL files (`go:embed`) |
 | `httpapi` | `chi` router, middleware, JSON helpers, error model (RFC 9457 problem details) |
-| `auth` | Argon2id, sessions, access tokens, CSRF, login state machine |
+| `auth` | Argon2id, sessions, access tokens, login/MFA state machine, registration |
+| `keys` | HKDF key derivation, AES-256-GCM sealing, random tokens |
+| `ratelimit` | GCRA rate limiter in Redis |
+| `settings` | Validated server settings with cache and first-start bootstrap from `.env` |
 | `mfa` | TOTP (RFC 6238), recovery codes |
-| `webauthn` | Passkeys via `go-webauthn/webauthn` |
+| `passkeys` | Passkeys via `go-webauthn/webauthn` |
 | `oidc` | OpenID Connect login via `coreos/go-oidc` + `x/oauth2` (PKCE) |
 | `rbac` | Permission bits, effective permission calculation, role hierarchy |
 | `audit` | Audit log writer and query API |
@@ -456,7 +460,7 @@ Messages are JSON envelopes:
 
 | Prefix | Content |
 |---|---|
-| `/api/health` | Liveness/readiness: `{status, version, db, redis}` |
+| `/api/health` | Liveness/readiness: `{status, checks: {database, redis}}` (no version, to avoid fingerprinting) |
 | `/api/auth/*` | login, logout, refresh, MFA, passkeys, OIDC, registration, invites |
 | `/api/users/*` | profile, avatar, settings, volume overrides, sessions, MFA management |
 | `/api/channels/*` | tree, CRUD, permission overwrites, messages, read states |
@@ -547,10 +551,16 @@ everywhere", disabling the account or a ban rotates the user's
 `security_stamp`, which invalidates outstanding access tokens immediately
 (the stamp is cached in Redis for the check).
 
-**CSRF:** all state-changing requests require the `X-Helium-CSRF` header
-(the value is returned by `/api/auth/refresh`); together with SameSite=Strict
-cookies and a strict CORS policy (same origin only) this blocks cross-site
-requests.
+**CSRF:** API requests are authenticated with the `Authorization: Bearer`
+header, which browsers never attach automatically, so they are not exposed to
+CSRF. The only cookie-authenticated endpoints are `POST /api/auth/refresh`
+and `POST /api/auth/logout`; they additionally require the custom header
+`X-Helium-Request: 1` (cross-site forms cannot set it and cross-origin
+scripts would need a CORS preflight, which is never granted) and reject a
+foreign `Origin`. Together with the SameSite=Strict cookie this blocks
+cross-site requests. Several browser tabs share one refresh cookie; the web
+app serialises refreshes with the Web Locks API so a rotated token is never
+presented twice (which would trigger reuse detection).
 
 **MFA:**
 
@@ -824,8 +834,9 @@ change.
   the `v`). Release tags are `vX.Y.Z`. Dockerfiles read `VERSION` and embed it
   into the Go binary (`-ldflags -X`) and the web build (`HELIUM_VERSION`
   environment variable for Vite; also written to `/version.json`).
-- `GET /api/health` returns the running version; the admin panel compares it
-  with the version of the loaded web bundle and asks to reload after updates.
+- `GET /api/admin/system` returns the running server version (authenticated;
+  `/api/health` deliberately omits it). The web app polls `/version.json`
+  and asks to reload when a newer bundle was deployed.
 - The update worker checks
   `https://api.github.com/repos/ArgonHC/Helium/releases/latest` every
   `HELIUM_UPDATE_CHECK_INTERVAL` (6 h, ±10 % jitter) with `If-None-Match`, and
@@ -882,7 +893,7 @@ Helium/
 ├── docs/
 │   ├── architecture.md                  ✅ this document
 │   ├── operations.md                    🔜 2  monitoring, key rotation, troubleshooting
-│   └── api.md                           🔜 3  REST and WebSocket reference
+│   └── api.md                           ✅ REST reference (stage 2), WebSocket in stage 3
 ├── scripts/
 │   ├── install.sh                       ✅ cross-distro installer
 │   ├── update.sh                        ✅ updater with backup and rollback
@@ -891,20 +902,19 @@ Helium/
 │   └── lib/common.sh                    ✅ shared helpers
 ├── server/                              Go module github.com/ArgonHC/Helium/server
 │   ├── Dockerfile                       ✅
-│   ├── go.mod / go.sum                  🔜 2
-│   ├── sqlc.yaml                        🔜 2
-│   ├── cmd/helium/main.go               🔜 2  CLI: serve, migrate, healthcheck, admin, audit
+│   ├── go.mod / go.sum                  ✅
+│   ├── cmd/helium/main.go               ✅ CLI: serve, migrate, healthcheck, admin, audit
 │   ├── migrations/
 │   │   ├── 000001_init.{up,down}.sql            ✅
 │   │   ├── 000002_seed_defaults.{up,down}.sql   ✅
-│   │   └── embed.go                     🔜 2
-│   ├── queries/*.sql                    🔜 2  sqlc input
+│   │   ├── 000003_auth_refinements.{up,down}.sql ✅ passkey records, revocation reasons
+│   │   └── embed.go                     ✅
 │   └── internal/
-│       ├── config/ version/ db/ httpapi/                    🔜 2
-│       ├── auth/ mfa/ webauthn/ oidc/ rbac/ audit/          🔜 2
-│       ├── users/ invites/ updates/ metrics/                🔜 2
+│       ├── app/ config/ version/ db/ store/ httpapi/        ✅
+│       ├── auth/ keys/ mfa/ passkeys/ oidc/ rbac/ audit/    ✅
+│       ├── ratelimit/ settings/ updates/ workers/ apperr/   ✅
 │       ├── realtime/ sfu/ turn/ chat/ files/                🔜 3
-│       ├── channels/ moderation/ linkpreview/ push/ workers/ 🔜 3
+│       ├── channels/ moderation/ linkpreview/ push/ metrics/ 🔜 3
 ├── web/                                 React + TypeScript + Vite + Tailwind
 │   ├── package.json / package-lock.json 🔜 4
 │   ├── vite.config.ts / tailwind config 🔜 4

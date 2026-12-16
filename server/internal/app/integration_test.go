@@ -1,0 +1,272 @@
+package app_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base32"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ArgonHC/Helium/server/internal/app"
+	"github.com/ArgonHC/Helium/server/internal/auth"
+	"github.com/ArgonHC/Helium/server/internal/config"
+	"github.com/ArgonHC/Helium/server/internal/db"
+	"github.com/ArgonHC/Helium/server/internal/keys"
+	"github.com/ArgonHC/Helium/server/internal/mfa"
+)
+
+// The integration test needs a disposable PostgreSQL database and Redis:
+//
+//	HELIUM_TEST_DATABASE_URL      schema owner (migrations), required
+//	HELIUM_TEST_APP_DATABASE_URL  runtime role (helium_app), optional
+//	HELIUM_TEST_REDIS_URL         Redis, required
+//
+// The database is reset (all migrations down, then up) on every run.
+
+const adminPassword = "Correct-Horse-Battery-9"
+
+type client struct {
+	t      *testing.T
+	base   string
+	token  string
+	cookie string
+}
+
+type resp struct {
+	status int
+	body   map[string]any
+	header http.Header
+}
+
+func (c *client) do(method, path string, body any, hdr ...string) resp {
+	c.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, c.base+path, rd)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	if c.cookie != "" {
+		req.Header.Set("Cookie", c.cookie)
+	}
+	for i := 0; i+1 < len(hdr); i += 2 {
+		req.Header.Set(hdr[i], hdr[i+1])
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	out := resp{status: res.StatusCode, header: res.Header}
+	raw, _ := io.ReadAll(res.Body)
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &out.body); err != nil {
+			c.t.Fatalf("%s %s: invalid JSON %q", method, path, raw)
+		}
+	}
+	for _, sc := range res.Cookies() {
+		if sc.Name == "helium_refresh" && sc.Value != "" {
+			c.cookie = "helium_refresh=" + sc.Value
+		}
+	}
+	return out
+}
+
+func (c *client) expect(r resp, status int, what string) resp {
+	c.t.Helper()
+	if r.status != status {
+		c.t.Fatalf("%s: status %d, want %d: %v", what, r.status, status, r.body)
+	}
+	return r
+}
+
+func str(m map[string]any, key string) string {
+	s, _ := m[key].(string)
+	return s
+}
+
+func totpCode(t *testing.T, secret string) string {
+	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mfa.CodeAt(raw, mfa.Step(time.Now()))
+}
+
+func setup(t *testing.T) (*app.App, string) {
+	ownerURL := os.Getenv("HELIUM_TEST_DATABASE_URL")
+	redisURL := os.Getenv("HELIUM_TEST_REDIS_URL")
+	if ownerURL == "" || redisURL == "" {
+		t.Skip("HELIUM_TEST_DATABASE_URL and HELIUM_TEST_REDIS_URL are not set")
+	}
+	appURL := os.Getenv("HELIUM_TEST_APP_DATABASE_URL")
+	if appURL == "" {
+		appURL = ownerURL
+	}
+	if v, _, err := db.MigrationVersion(ownerURL); err == nil && v > 0 {
+		if _, err := db.MigrateDown(ownerURL, int(v)); err != nil {
+			t.Fatalf("migrate down: %v", err)
+		}
+	}
+	if _, err := db.MigrateUp(ownerURL); err != nil {
+		t.Fatalf("migrate up: %v", err)
+	}
+	cfg := &config.Config{
+		Domain: "localhost", PublicURL: "https://localhost", PublicIP: netip.MustParseAddr("127.0.0.1"),
+		DatabaseURL: appURL, RedisURL: redisURL,
+		JWTSecret: keys.RandomBytes(32), EncryptionKey: keys.RandomBytes(32), TURNSecret: keys.RandomToken(24),
+		UploadMaxMB: 25, RegistrationMode: "open", UpdateCheckInterval: 24 * time.Hour,
+		UpdateRepository: "ArgonHC/Helium",
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ctx := context.Background()
+	a, err := app.New(ctx, cfg, log)
+	if err != nil {
+		t.Fatalf("app: %v", err)
+	}
+	t.Cleanup(a.Close)
+	if err := a.Redis.FlushDB(ctx).Err(); err != nil {
+		t.Fatal(err)
+	}
+	role, err := a.Store.GetRoleBySystemKey(ctx, "administrator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Auth.CreateUser(ctx, auth.CreateUserInput{Username: "admin", Password: adminPassword, RoleIDs: []string{role.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(a.Handler(time.Now()))
+	t.Cleanup(srv.Close)
+	return a, srv.URL
+}
+
+func TestIntegration(t *testing.T) {
+	a, base := setup(t)
+	admin := &client{t: t, base: base}
+
+	// --- Admin login: TOTP enrolment is mandatory for administrators.
+	r := admin.expect(admin.do("POST", "/api/auth/login", map[string]string{"login": "admin", "password": "wrong-password-1"}), 401, "wrong password")
+	if str(r.body, "code") != "invalid_credentials" {
+		t.Fatalf("unexpected error %v", r.body)
+	}
+	r = admin.expect(admin.do("POST", "/api/auth/login", map[string]string{"login": "admin", "password": adminPassword}), 200, "login")
+	if r.body["mfa_enrollment_required"] != true {
+		t.Fatal("admin must enrol MFA")
+	}
+	admin.token = str(r.body, "access_token")
+	admin.expect(admin.do("GET", "/api/admin/users", nil), 403, "enrolment gate")
+
+	r = admin.expect(admin.do("POST", "/api/users/me/mfa/totp/setup", map[string]any{}), 200, "totp setup")
+	secret := str(r.body, "secret")
+	admin.expect(admin.do("POST", "/api/users/me/mfa/totp/enable", map[string]any{
+		"code": totpCode(t, secret), "reauth": map[string]string{"password": "not-the-password"},
+	}), 403, "totp enable without reauth")
+	r = admin.expect(admin.do("POST", "/api/users/me/mfa/totp/enable", map[string]any{
+		"code": totpCode(t, secret), "reauth": map[string]string{"password": adminPassword},
+	}), 200, "totp enable")
+	codes, _ := r.body["recovery_codes"].([]any)
+	if len(codes) == 0 {
+		t.Fatal("no recovery codes")
+	}
+	admin.token = str(r.body["token"].(map[string]any), "access_token")
+	admin.expect(admin.do("GET", "/api/admin/users", nil), 200, "admin api after enrolment")
+
+	// --- Refresh rotation, CSRF and reuse detection.
+	stolen := admin.cookie
+	admin.expect(admin.do("POST", "/api/auth/refresh", nil), 403, "refresh without CSRF header")
+	admin.expect(admin.do("POST", "/api/auth/refresh", nil, "X-Helium-Request", "1", "Origin", "https://evil.example"), 403, "cross-origin refresh")
+	admin.expect(admin.do("POST", "/api/auth/refresh", nil, "X-Helium-Request", "1"), 200, "refresh")
+	attacker := &client{t: t, base: base, cookie: stolen}
+	attacker.expect(attacker.do("POST", "/api/auth/refresh", nil, "X-Helium-Request", "1"), 401, "reused refresh token")
+	admin.expect(admin.do("POST", "/api/auth/refresh", nil, "X-Helium-Request", "1"), 401, "session revoked after reuse")
+
+	// --- Second login requires TOTP; recovery codes work once.
+	r = admin.expect(admin.do("POST", "/api/auth/login", map[string]string{"login": "admin", "password": adminPassword}), 200, "login 2")
+	if str(r.body, "status") != "mfa_required" {
+		t.Fatalf("expected MFA challenge: %v", r.body)
+	}
+	challenge := str(r.body, "challenge")
+	admin.expect(admin.do("POST", "/api/auth/mfa/verify", map[string]string{"challenge": challenge, "method": "totp", "code": "000000"}), 401, "wrong code")
+	r = admin.expect(admin.do("POST", "/api/auth/mfa/verify", map[string]string{"challenge": challenge, "method": "recovery_code", "code": codes[0].(string)}), 200, "recovery code")
+	admin.token = str(r.body, "access_token")
+	r = admin.expect(admin.do("POST", "/api/auth/login", map[string]string{"login": "admin", "password": adminPassword}), 200, "login 3")
+	admin.expect(admin.do("POST", "/api/auth/mfa/verify", map[string]string{"challenge": str(r.body, "challenge"), "method": "recovery_code", "code": codes[0].(string)}), 401, "recovery code reuse")
+
+	// --- Open registration with approval.
+	anon := &client{t: t, base: base}
+	r = anon.expect(anon.do("POST", "/api/auth/register", map[string]string{"username": "alice", "password": "Another-Long-Pass-77"}), 202, "register")
+	anon.expect(anon.do("POST", "/api/auth/login", map[string]string{"login": "alice", "password": "Another-Long-Pass-77"}), 403, "pending login")
+	r = admin.expect(admin.do("GET", "/api/admin/users?status=pending_approval", nil), 200, "pending list")
+	alice := str(r.body["users"].([]any)[0].(map[string]any), "id")
+	admin.expect(admin.do("POST", "/api/admin/users/"+alice+"/approve", nil), 200, "approve")
+	user := &client{t: t, base: base}
+	r = user.expect(user.do("POST", "/api/auth/login", map[string]string{"login": "alice", "password": "Another-Long-Pass-77"}), 200, "alice login")
+	user.token = str(r.body, "access_token")
+	user.expect(user.do("GET", "/api/admin/users", nil), 403, "user denied admin API")
+
+	// --- Invites with a role, single use.
+	r = admin.expect(admin.do("GET", "/api/admin/roles", nil), 200, "roles")
+	roleIDs := map[string]string{}
+	for _, it := range r.body["roles"].([]any) {
+		m := it.(map[string]any)
+		roleIDs[str(m, "system_key")] = str(m, "id")
+	}
+	r = admin.expect(admin.do("POST", "/api/admin/invites", map[string]any{"role_id": roleIDs["moderator"], "max_uses": 1}), 201, "invite")
+	code := str(r.body["invite"].(map[string]any), "code")
+	anon.expect(anon.do("POST", "/api/auth/register", map[string]string{"username": "bob", "password": "Bobs-Strong-Pass-12", "invite_code": code}), 200, "invite registration")
+	anon.expect(anon.do("POST", "/api/auth/register", map[string]string{"username": "carol", "password": "Carols-Strong-Pass-12", "invite_code": code}), 400, "invite exhausted")
+
+	// --- Hierarchy and last-administrator protection.
+	r = admin.expect(admin.do("GET", "/api/users/me", nil), 200, "me")
+	adminID := str(r.body["user"].(map[string]any), "id")
+	admin.expect(admin.do("DELETE", "/api/admin/users/"+adminID, nil), 403, "delete self")
+	admin.expect(admin.do("PUT", "/api/admin/users/"+adminID+"/roles", map[string]any{"role_ids": []string{roleIDs["user"]}}), 409, "last admin")
+
+	// --- Settings validation.
+	admin.expect(admin.do("PATCH", "/api/admin/settings", map[string]any{"registration.mode": "invite"}), 200, "setting")
+	admin.expect(admin.do("PATCH", "/api/admin/settings", map[string]any{"registration.mode": "everyone"}), 422, "invalid setting")
+	anon.expect(anon.do("POST", "/api/auth/register", map[string]string{"username": "dave", "password": "Daves-Strong-Pass-12"}), 403, "invite required")
+
+	// --- Disabling revokes access immediately.
+	admin.expect(admin.do("POST", "/api/admin/users/"+alice+"/disable", nil), 200, "disable")
+	user.expect(user.do("GET", "/api/users/me", nil), 401, "disabled user token")
+
+	// --- Audit log is queryable and the hash chain verifies.
+	r = admin.expect(admin.do("GET", "/api/admin/audit?action=auth.&limit=3", nil), 200, "audit")
+	if len(r.body["entries"].([]any)) != 3 || r.body["next_before"] == nil {
+		t.Fatalf("unexpected audit page: %v", r.body)
+	}
+	r = admin.expect(admin.do("GET", "/api/admin/audit/verify", nil), 200, "audit verify")
+	if r.body["valid"] != true {
+		t.Fatalf("audit chain invalid: %v", r.body)
+	}
+	broken, _, err := a.Store.VerifyAudit(context.Background())
+	if err != nil || broken != nil {
+		t.Fatalf("VerifyAudit: %v %v", broken, err)
+	}
+
+	// --- Problem details and security headers.
+	r = anon.expect(anon.do("GET", "/api/does-not-exist", nil), 404, "not found")
+	if str(r.body, "code") != "not_found" || r.header.Get("Cache-Control") != "no-store" ||
+		!strings.Contains(r.header.Get("Content-Type"), "problem+json") {
+		t.Fatalf("unexpected error response: %v %v", r.body, r.header)
+	}
+}

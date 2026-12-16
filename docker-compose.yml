@@ -29,6 +29,8 @@ x-server-env: &server-env
   HELIUM_DOMAIN: ${HELIUM_DOMAIN:?HELIUM_DOMAIN must be set in .env}
   HELIUM_PUBLIC_IP: ${HELIUM_PUBLIC_IP:?HELIUM_PUBLIC_IP must be set in .env}
   HELIUM_HTTP_ADDR: ":8080"
+  # Needed for the WebAuthn origin and OIDC redirect URL on non-standard ports.
+  HELIUM_HTTPS_PORT: ${HELIUM_HTTPS_PORT:-443}
   HELIUM_LOG_LEVEL: ${HELIUM_LOG_LEVEL:-info}
   HELIUM_TRUSTED_PROXIES: ${HELIUM_TRUSTED_PROXIES:-private}
   HELIUM_DATABASE_URL: postgres://helium_app:${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-helium}?sslmode=disable
