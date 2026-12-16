@@ -4,11 +4,12 @@
 lightweight feel and audio quality of classic voice servers with the comfort of
 modern chat apps: no client to install, one command to deploy, security first.
 
-> **Status:** early development (stage 1 of 5). The architecture, database
-> schema and deployment tooling are in place; the backend (stages 2-3) and the
-> web app (stages 4-5) are being implemented. The stack cannot be started until
-> `server/go.mod` and `web/package.json` exist. See
-> [docs/architecture.md](docs/architecture.md#14-implementation-stages).
+> **Status:** early development (stage 2 of 5). Architecture, database
+> schema, deployment tooling and the backend core (accounts, 2FA, passkeys,
+> SSO, roles, audit log, update checker; see [docs/api.md](docs/api.md)) are
+> in place. The real-time engine (stage 3) and the web app (stages 4-5) are
+> being implemented; the full stack starts once `web/package.json` exists.
+> See [docs/architecture.md](docs/architecture.md#14-implementation-stages).
 
 ## Features
 
@@ -193,6 +194,26 @@ Backups are stored in `/opt/helium/backups` (mode 0700). Copy them off the
 server regularly, for example with `rsync` or `restic`. The `env` file inside
 each backup contains all secrets: treat backups as sensitive data.
 
+## Administration CLI
+
+Run these from the installation directory (`/opt/helium` by default):
+
+```bash
+# Create a user (exit code 3 if the name is taken)
+printf '%s\n' 'a-long-password' | docker compose exec -T server helium admin create \
+  --username alice --role moderator --password-stdin
+
+# Reset a password (signs the user out everywhere)
+printf '%s\n' 'a-new-long-password' | docker compose exec -T server helium admin reset-password \
+  --username alice --password-stdin
+
+# Remove all second factors of a user who lost their devices
+docker compose exec server helium admin disable-mfa --username alice
+
+# Verify the tamper-evident audit log
+docker compose exec server helium audit verify
+```
+
 ## Security notes
 
 - Enable two-factor authentication for every administrator (enforced by
@@ -221,6 +242,7 @@ each backup contains all secrets: treat backups as sensitive data.
 ## Documentation
 
 - [Architecture and security design](docs/architecture.md)
+- [REST API reference](docs/api.md)
 - [Security policy](SECURITY.md)
 
 ## License

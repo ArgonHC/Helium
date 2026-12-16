@@ -18,6 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The repository uses SHA-256 object IDs: check out by ref name so
+          # actions/checkout does not try to fetch a 64-character SHA as a ref.
+          ref: ${{ github.ref }}
       - name: shellcheck
         run: |
           shellcheck --version
@@ -30,6 +34,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The repository uses SHA-256 object IDs: check out by ref name so
+          # actions/checkout does not try to fetch a 64-character SHA as a ref.
+          ref: ${{ github.ref }}
       - name: docker compose config
         run: |
           cp .env.example .env
@@ -69,15 +77,18 @@ jobs:
       PGDATABASE: helium
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The repository uses SHA-256 object IDs: check out by ref name so
+          # actions/checkout does not try to fetch a 64-character SHA as a ref.
+          ref: ${{ github.ref }}
       - name: Create runtime role
         run: POSTGRES_USER=helium POSTGRES_DB=helium POSTGRES_APP_PASSWORD=ci-app-password sh deploy/postgres/initdb/10-helium-app-role.sh
       - name: Up, down, up
         run: |
           set -e
-          run() { psql -v ON_ERROR_STOP=1 -q -f "server/migrations/$1.sql"; }
-          run 000001_init.up; run 000002_seed_defaults.up
-          run 000002_seed_defaults.down; run 000001_init.down
-          run 000001_init.up; run 000002_seed_defaults.up
+          up() { for f in $(ls server/migrations/*.up.sql | sort); do psql -v ON_ERROR_STOP=1 -q -f "$f"; done; }
+          down() { for f in $(ls server/migrations/*.down.sql | sort -r); do psql -v ON_ERROR_STOP=1 -q -f "$f"; done; }
+          up; down; up
       - name: Privilege and audit log checks
         env:
           APP: "postgresql://helium_app:ci-app-password@localhost:5432/helium"
@@ -90,3 +101,54 @@ jobs:
           if psql "$APP" -c "CREATE TABLE ci_should_fail (id int)" 2>/dev/null; then echo "helium_app must not create tables"; exit 1; fi
           if psql -c "UPDATE audit_log SET action = 'x.y'" 2>/dev/null; then echo "owner must not update audit_log"; exit 1; fi
           echo "all checks passed"
+
+  server:
+    name: Go server
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: helium
+          POSTGRES_USER: helium
+          POSTGRES_PASSWORD: ci-owner-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U helium -d helium"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The repository uses SHA-256 object IDs: check out by ref name so
+          # actions/checkout does not try to fetch a 64-character SHA as a ref.
+          ref: ${{ github.ref }}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Create runtime role
+        working-directory: .
+        run: |
+          PGHOST=localhost PGPASSWORD=ci-owner-password POSTGRES_USER=helium POSTGRES_DB=helium \
+            POSTGRES_APP_PASSWORD=ci-app-password sh deploy/postgres/initdb/10-helium-app-role.sh
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        env:
+          HELIUM_TEST_DATABASE_URL: postgres://helium:ci-owner-password@localhost:5432/helium?sslmode=disable
+          HELIUM_TEST_APP_DATABASE_URL: postgres://helium_app:ci-app-password@localhost:5432/helium?sslmode=disable
+          HELIUM_TEST_REDIS_URL: redis://localhost:6379/0
+        run: go test -race -count=1 ./...
+      - name: build
+        run: CGO_ENABLED=0 go build -trimpath -o /tmp/helium ./cmd/helium && /tmp/helium version

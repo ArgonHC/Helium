@@ -1,0 +1,280 @@
+// Package httpapi implements the REST API.
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/redis/go-redis/v9"
+
+	"github.com/ArgonHC/Helium/server/internal/apperr"
+	"github.com/ArgonHC/Helium/server/internal/audit"
+	"github.com/ArgonHC/Helium/server/internal/auth"
+	"github.com/ArgonHC/Helium/server/internal/config"
+	"github.com/ArgonHC/Helium/server/internal/oidc"
+	"github.com/ArgonHC/Helium/server/internal/passkeys"
+	"github.com/ArgonHC/Helium/server/internal/ratelimit"
+	"github.com/ArgonHC/Helium/server/internal/rbac"
+	"github.com/ArgonHC/Helium/server/internal/settings"
+	"github.com/ArgonHC/Helium/server/internal/store"
+	"github.com/ArgonHC/Helium/server/internal/updates"
+)
+
+// API holds the dependencies of all handlers.
+type API struct {
+	Config   *config.Config
+	Store    *store.Store
+	Redis    *redis.Client
+	Auth     *auth.Service
+	Passkeys *passkeys.Service
+	OIDC     *oidc.Service // nil when SSO is disabled
+	Settings *settings.Service
+	Audit    *audit.Logger
+	Updates  *updates.Checker
+	Limiter  *ratelimit.Limiter
+	Log      *slog.Logger
+	Started  time.Time
+}
+
+// Router builds the HTTP handler.
+func (a *API) Router() http.Handler {
+	r := chi.NewRouter()
+	r.Use(a.requestID, a.realIP, a.recoverer, a.baseHeaders, a.accessLog)
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) { writeError(w, r, a.Log, apperr.ErrNotFound) })
+	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, r, a.Log, apperr.New(http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed."))
+	})
+
+	r.Get("/api/health", a.health)
+
+	r.Route("/api/auth", func(r chi.Router) {
+		r.Use(a.anonymousRateLimit)
+		r.Get("/config", a.authConfig)
+		r.Post("/login", a.login)
+		r.Post("/mfa/verify", a.mfaVerify)
+		r.Post("/mfa/passkey/begin", a.mfaPasskeyBegin)
+		r.Post("/mfa/passkey/finish", a.mfaPasskeyFinish)
+		r.Post("/passkey/begin", a.passkeyLoginBegin)
+		r.Post("/passkey/finish", a.passkeyLoginFinish)
+		r.Post("/register", a.register)
+		r.Get("/invites/{code}", a.invitePreview)
+		r.With(a.cookieCSRF).Post("/refresh", a.refresh)
+		r.With(a.cookieCSRF).Post("/logout", a.logout)
+		r.Get("/oidc/start", a.oidcStart)
+		r.Get("/oidc/callback", a.oidcCallback)
+	})
+
+	r.Group(func(r chi.Router) {
+		r.Use(a.authenticate, a.mfaEnrollmentGate)
+
+		r.Route("/api/users/me", func(r chi.Router) {
+			r.Get("/", a.getMe)
+			r.Patch("/", a.updateMe)
+			r.Get("/permissions", a.myPermissions)
+			r.Post("/password", a.changePassword)
+			r.Get("/sessions", a.listSessions)
+			r.Post("/sessions/revoke-others", a.revokeOtherSessions)
+			r.Delete("/sessions/{id}", a.revokeSession)
+			r.Get("/mfa", a.mfaStatus)
+			r.Post("/mfa/totp/setup", a.totpSetup)
+			r.Post("/mfa/totp/enable", a.totpEnable)
+			r.Post("/mfa/totp/disable", a.totpDisable)
+			r.Post("/mfa/recovery-codes", a.regenerateRecoveryCodes)
+			r.Get("/passkeys", a.listPasskeys)
+			r.Post("/passkeys/begin", a.passkeyRegisterBegin)
+			r.Post("/passkeys/finish", a.passkeyRegisterFinish)
+			r.Patch("/passkeys/{id}", a.renamePasskey)
+			r.Delete("/passkeys/{id}", a.deletePasskey)
+			r.Get("/identities", a.listIdentities)
+			r.Post("/identities/link", a.linkIdentity)
+			r.Delete("/identities/{id}", a.unlinkIdentity)
+			r.Get("/settings", a.getUserSettings)
+			r.Put("/settings", a.putUserSettings)
+			r.Get("/volumes", a.listVolumes)
+			r.Put("/volumes/{userId}", a.putVolume)
+		})
+
+		r.Route("/api/admin", func(r chi.Router) {
+			r.With(a.require(rbac.ManageUsers)).Get("/users", a.adminListUsers)
+			r.With(a.require(rbac.ManageUsers)).Post("/users", a.adminCreateUser)
+			r.With(a.require(rbac.ManageUsers)).Get("/users/{id}", a.adminGetUser)
+			r.With(a.require(rbac.ManageUsers)).Patch("/users/{id}", a.adminUpdateUser)
+			r.With(a.require(rbac.ManageUsers)).Post("/users/{id}/approve", a.adminSetStatus(store.StatusActive, "user.approved", store.StatusPendingApproval))
+			r.With(a.require(rbac.ManageUsers)).Post("/users/{id}/enable", a.adminSetStatus(store.StatusActive, "user.enabled", store.StatusDisabled))
+			r.With(a.require(rbac.ManageUsers)).Post("/users/{id}/disable", a.adminSetStatus(store.StatusDisabled, "user.disabled", ""))
+			r.With(a.require(rbac.ManageUsers)).Post("/users/{id}/password", a.adminSetPassword)
+			r.With(a.require(rbac.ManageUsers)).Post("/users/{id}/revoke-sessions", a.adminRevokeSessions)
+			r.With(a.require(rbac.ManageUsers)).Delete("/users/{id}/mfa", a.adminResetMFA)
+			r.With(a.require(rbac.ManageUsers)).Put("/users/{id}/roles", a.adminSetRoles)
+			r.With(a.require(rbac.ManageUsers)).Delete("/users/{id}", a.adminDeleteUser)
+
+			r.With(a.requireAny(rbac.ManageRoles, rbac.ManageUsers, rbac.ManageInvites)).Get("/roles", a.adminListRoles)
+			r.With(a.require(rbac.ManageRoles)).Post("/roles", a.adminCreateRole)
+			r.With(a.require(rbac.ManageRoles)).Patch("/roles/{id}", a.adminUpdateRole)
+			r.With(a.require(rbac.ManageRoles)).Delete("/roles/{id}", a.adminDeleteRole)
+
+			r.With(a.require(rbac.ManageInvites)).Get("/invites", a.adminListInvites)
+			r.With(a.require(rbac.ManageInvites)).Post("/invites", a.adminCreateInvite)
+			r.With(a.require(rbac.ManageInvites)).Delete("/invites/{id}", a.adminRevokeInvite)
+
+			r.With(a.require(rbac.ManageServer)).Get("/settings", a.adminGetSettings)
+			r.With(a.require(rbac.ManageServer)).Patch("/settings", a.adminUpdateSettings)
+
+			r.With(a.require(rbac.ViewAuditLog)).Get("/audit", a.adminAudit)
+			r.With(a.require(rbac.ViewAuditLog)).Get("/audit/verify", a.adminAuditVerify)
+
+			r.With(a.require(rbac.ManageUpdates)).Get("/updates", a.adminUpdates)
+			r.With(a.require(rbac.ManageUpdates)).Post("/updates/check", a.adminUpdatesCheck)
+
+			r.With(a.requireAny(rbac.ManageServer, rbac.ManageUpdates)).Get("/system", a.adminSystem)
+		})
+	})
+	return r
+}
+
+// ---------------------------------------------------------------------------
+// JSON helpers
+// ---------------------------------------------------------------------------
+
+const defaultBodyLimit = 64 << 10
+
+func decode(w http.ResponseWriter, r *http.Request, dst any) error {
+	return decodeLimit(w, r, dst, defaultBodyLimit)
+}
+
+func decodeLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {
+	ct := r.Header.Get("Content-Type")
+	if ct != "" && !strings.HasPrefix(ct, "application/json") {
+		return apperr.New(http.StatusUnsupportedMediaType, "unsupported_media_type", "Expected application/json.")
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			return apperr.New(http.StatusRequestEntityTooLarge, "body_too_large", "The request body is too large.")
+		}
+		if errors.Is(err, io.EOF) {
+			return apperr.BadRequest("invalid_json", "The request body is empty.")
+		}
+		return apperr.BadRequest("invalid_json", "The request body is not valid JSON for this endpoint.")
+	}
+	if dec.More() {
+		return apperr.BadRequest("invalid_json", "The request body must contain a single JSON object.")
+	}
+	return nil
+}
+
+// readRaw reads a raw JSON body (used for WebAuthn responses).
+func readRaw(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		return nil, apperr.New(http.StatusRequestEntityTooLarge, "body_too_large", "The request body is too large.")
+	}
+	return b, nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if v != nil {
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(true)
+		_ = enc.Encode(v)
+	}
+}
+
+func noContent(w http.ResponseWriter) { w.WriteHeader(http.StatusNoContent) }
+
+// problem is an RFC 9457 problem details document.
+type problem struct {
+	Type       string `json:"type"`
+	Title      string `json:"title"`
+	Status     int    `json:"status"`
+	Code       string `json:"code"`
+	Detail     string `json:"detail,omitempty"`
+	Field      string `json:"field,omitempty"`
+	RequestID  string `json:"request_id,omitempty"`
+	RetryAfter int    `json:"retry_after,omitempty"`
+}
+
+func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
+	e, ok := apperr.As(err)
+	if !ok {
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			e = apperr.ErrNotFound
+		case errors.Is(err, store.ErrConflict):
+			e = apperr.Conflict("conflict", "The resource conflicts with an existing one.")
+		case errors.Is(err, store.ErrConstraint):
+			e = apperr.New(http.StatusUnprocessableEntity, "validation_failed", "The request contains invalid values.")
+		default:
+			var mbe *http.MaxBytesError
+			if errors.As(err, &mbe) {
+				e = apperr.New(http.StatusRequestEntityTooLarge, "body_too_large", "The request body is too large.")
+				break
+			}
+			log.Error("request failed", "error", err, "path", r.URL.Path, "request_id", requestIDFrom(r.Context()))
+			e = apperr.New(http.StatusInternalServerError, "internal_error", "An internal error occurred.")
+		}
+	}
+	p := problem{
+		Type: "about:blank", Title: http.StatusText(e.Status), Status: e.Status, Code: e.Code,
+		Detail: e.Message, Field: e.Field, RequestID: requestIDFrom(r.Context()),
+	}
+	if e.RetryAfter > 0 {
+		secs := int(math.Ceil(e.RetryAfter.Seconds()))
+		p.RetryAfter = secs
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(e.Status)
+	_ = json.NewEncoder(w).Encode(p)
+}
+
+func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
+	writeError(w, r, a.Log, err)
+}
+
+func queryInt(r *http.Request, key string, def, minV, maxV int) int {
+	v, err := strconv.Atoi(r.URL.Query().Get(key))
+	if err != nil {
+		return def
+	}
+	return max(minV, min(maxV, v))
+}
+
+func isUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, c := range s {
+		switch i {
+		case 8, 13, 18, 23:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func pathID(r *http.Request, name string) (string, error) {
+	id := strings.ToLower(chi.URLParam(r, name))
+	if !isUUID(id) {
+		return "", apperr.ErrNotFound
+	}
+	return id, nil
+}

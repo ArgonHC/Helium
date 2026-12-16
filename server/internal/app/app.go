@@ -1,0 +1,214 @@
+// Package app wires Helium's components together.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"runtime"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+
+	"github.com/ArgonHC/Helium/server/internal/audit"
+	"github.com/ArgonHC/Helium/server/internal/auth"
+	"github.com/ArgonHC/Helium/server/internal/config"
+	"github.com/ArgonHC/Helium/server/internal/db"
+	"github.com/ArgonHC/Helium/server/internal/httpapi"
+	"github.com/ArgonHC/Helium/server/internal/oidc"
+	"github.com/ArgonHC/Helium/server/internal/passkeys"
+	"github.com/ArgonHC/Helium/server/internal/ratelimit"
+	"github.com/ArgonHC/Helium/server/internal/rdb"
+	"github.com/ArgonHC/Helium/server/internal/settings"
+	"github.com/ArgonHC/Helium/server/internal/store"
+	"github.com/ArgonHC/Helium/server/internal/updates"
+	"github.com/ArgonHC/Helium/server/internal/version"
+	"github.com/ArgonHC/Helium/server/internal/workers"
+)
+
+// App holds the long-lived services.
+type App struct {
+	Config   *config.Config
+	Log      *slog.Logger
+	Pool     *pgxpool.Pool
+	Redis    *redis.Client
+	Store    *store.Store
+	Settings *settings.Service
+	Audit    *audit.Logger
+	Limiter  *ratelimit.Limiter
+	Auth     *auth.Service
+	Passkeys *passkeys.Service
+	OIDC     *oidc.Service
+	Updates  *updates.Checker
+}
+
+// New connects to PostgreSQL and Redis and creates all services.
+func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error) {
+	maxConns := int32(max(8, min(4*runtime.NumCPU(), 32)))
+	pool, err := db.Open(ctx, cfg.DatabaseURL, maxConns)
+	if err != nil {
+		return nil, err
+	}
+	rc, err := rdb.Open(ctx, cfg.RedisURL)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	a := &App{Config: cfg, Log: log, Pool: pool, Redis: rc}
+	a.Store = store.New(pool)
+	a.Settings = settings.New(a.Store, settings.Limits{MaxUploadBytes: int64(cfg.UploadMaxMB) << 20})
+	a.Audit = audit.New(a.Store, log)
+	a.Limiter = ratelimit.New(rc)
+
+	if err := a.bootstrapSettings(ctx); err != nil {
+		a.Close()
+		return nil, err
+	}
+
+	serverName := a.Settings.String(ctx, settings.ServerName, "Helium")
+	a.Passkeys, err = passkeys.New(a.Store, rc, cfg.Domain, cfg.PublicURL, serverName)
+	if err != nil {
+		a.Close()
+		return nil, err
+	}
+	if cfg.OIDC.Enabled {
+		a.OIDC = oidc.New(oidc.Config{
+			ProviderName: cfg.OIDC.ProviderName, IssuerURL: cfg.OIDC.IssuerURL, ClientID: cfg.OIDC.ClientID,
+			ClientSecret: cfg.OIDC.ClientSecret, RedirectURL: cfg.OIDCRedirectURL(),
+			AutoCreateUsers: cfg.OIDC.AutoCreateUsers, AdminGroup: cfg.OIDC.AdminGroup,
+		}, rc, a.Store)
+	}
+	tokens, err := auth.NewTokenIssuer(cfg.JWTSecret, cfg.PublicURL)
+	if err != nil {
+		a.Close()
+		return nil, err
+	}
+	a.Auth, err = auth.NewService(auth.Deps{
+		Store: a.Store, Redis: rc, Hasher: auth.NewHasher(auth.DefaultArgon2Params, max(2, runtime.NumCPU())),
+		Tokens: tokens, Settings: a.Settings, Audit: a.Audit, Limiter: a.Limiter, Passkeys: a.Passkeys,
+		EncryptionKey: cfg.EncryptionKey, Issuer: cfg.PublicURL, Log: log,
+	})
+	if err != nil {
+		a.Close()
+		return nil, err
+	}
+	a.Updates = updates.NewChecker(a.Settings, log, updates.Options{
+		Repository: cfg.UpdateRepository, Token: cfg.GitHubToken, CurrentVersion: version.Version,
+		Notify: func(ctx context.Context, current string, r updates.Release) {
+			a.Audit.Log(ctx, audit.Event{Action: "system.update.available", TargetType: "release", TargetID: r.Tag,
+				Metadata: map[string]any{"current": current, "latest": r.Tag, "published_at": r.PublishedAt, "url": r.HTMLURL}})
+			log.Info("update available", "current", current, "latest", r.Tag)
+		},
+	})
+	return a, nil
+}
+
+// bootstrapSettings copies installer choices from the environment into the
+// database on the very first start. Afterwards the admin UI is the source
+// of truth.
+func (a *App) bootstrapSettings(ctx context.Context) error {
+	applied, err := a.Settings.Bootstrap(ctx, map[string]any{
+		settings.RegistrationMode:          a.Config.RegistrationMode,
+		settings.UploadsMaxFileBytes:       int64(a.Config.UploadMaxMB) << 20,
+		settings.UploadsEncryptAtRest:      a.Config.EncryptUploads,
+		settings.UploadsVirusScan:          a.Config.ClamAVAddr != "",
+		settings.LinkPreviewsEnabled:       a.Config.LinkPreviews,
+		settings.UpdatesCheckEnabled:       a.Config.UpdateCheckEnabled,
+		settings.UpdatesCheckIntervalHours: max(1, int64(a.Config.UpdateCheckInterval/time.Hour)),
+	})
+	if err != nil {
+		return fmt.Errorf("bootstrap settings: %w", err)
+	}
+	if applied {
+		a.Log.Info("applied initial settings from environment")
+	}
+	return nil
+}
+
+// Close releases connections.
+func (a *App) Close() {
+	if a.Redis != nil {
+		_ = a.Redis.Close()
+	}
+	if a.Pool != nil {
+		a.Pool.Close()
+	}
+}
+
+// recordStart writes system.started and, after an upgrade,
+// system.update.completed to the audit log.
+func (a *App) recordStart(ctx context.Context) {
+	previous := a.Settings.String(ctx, settings.SystemVersion, "")
+	a.Audit.Log(ctx, audit.Event{Action: "system.started", Metadata: map[string]any{
+		"version": version.Version, "commit": version.Commit, "build_date": version.BuildDate,
+	}})
+	if previous != version.Version {
+		if previous != "" {
+			a.Audit.Log(ctx, audit.Event{Action: "system.update.completed",
+				Metadata: map[string]any{"from": previous, "to": version.Version}})
+		}
+		if err := a.Settings.SetInternal(ctx, settings.SystemVersion, version.Version); err != nil {
+			a.Log.Warn("failed to store version", "error", err)
+		}
+	}
+}
+
+// Handler returns the HTTP API handler.
+func (a *App) Handler(started time.Time) http.Handler {
+	api := &httpapi.API{
+		Config: a.Config, Store: a.Store, Redis: a.Redis, Auth: a.Auth, Passkeys: a.Passkeys, OIDC: a.OIDC,
+		Settings: a.Settings, Audit: a.Audit, Updates: a.Updates, Limiter: a.Limiter, Log: a.Log, Started: started,
+	}
+	return api.Router()
+}
+
+// Serve runs the HTTP server and background workers until ctx is done.
+func (a *App) Serve(ctx context.Context) error {
+	started := time.Now()
+	a.recordStart(ctx)
+
+	srv := &http.Server{
+		Addr:              a.Config.HTTPAddr,
+		Handler:           a.Handler(started),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    32 << 10,
+		ErrorLog:          slog.NewLogLogger(a.Log.Handler(), slog.LevelWarn),
+	}
+
+	wctx, stopWorkers := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	w := &workers.Workers{Store: a.Store, Auth: a.Auth, Updates: a.Updates, Log: a.Log, Audit: a.Audit,
+		UpdateInterval: a.Config.UpdateCheckInterval}
+	w.Start(wctx, &wg)
+
+	errCh := make(chan error, 1)
+	go func() {
+		a.Log.Info("http server listening", "addr", srv.Addr, "version", version.Version, "public_url", a.Config.PublicURL)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	var serveErr error
+	select {
+	case <-ctx.Done():
+	case serveErr = <-errCh:
+	}
+	a.Log.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		a.Log.Warn("graceful shutdown incomplete", "error", err)
+	}
+	stopWorkers()
+	wg.Wait()
+	return serveErr
+}
