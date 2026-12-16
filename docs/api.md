@@ -4,9 +4,6 @@ All endpoints live below `/api` on the instance domain and exchange JSON
 (`Content-Type: application/json`, UTF-8). Unknown JSON fields are rejected.
 Times are RFC 3339 strings in UTC, ids are UUIDs.
 
-The WebSocket protocol and the channel, chat and file endpoints are added in
-stage 3 and documented there.
-
 ## Conventions
 
 ### Authentication
@@ -220,6 +217,17 @@ log.
 | POST | `/updates/check` | MANAGE_UPDATES | Same, after checking GitHub now (max once per minute) |
 | GET | `/system` | MANAGE_SERVER or MANAGE_UPDATES | Build info, uptime, user count, PostgreSQL version, memory, DB pool |
 | GET | `/metrics` | MANAGE_SERVER | `{uptime_seconds, connections, online_users, media: {rooms, participants, video_tracks, bytes_in, bytes_out}, storage: {files_bytes, disk}, runtime, database}` |
+| GET | `/backups` | MANAGE_BACKUPS | `{backups: [{name, kind, created_at, version, commit, source: script\|admin-panel, includes_uploads, includes_config, database_bytes, total_bytes, complete}], job, available, disk: {free_bytes, total_bytes} \| null}`, newest first |
+| POST | `/backups` | MANAGE_BACKUPS | Starts a database backup in the background → `202 {job: {name, running, started_at, finished_at?, error?}}`; `409 backup_running`, `503 backup_unavailable` |
+| POST | `/backups/{name}/download` | MANAGE_BACKUPS | `{url, expires_at}`: signed link to the database dump, valid 5 minutes |
+| DELETE | `/backups/{name}` | MANAGE_BACKUPS | Deletes the backup directory |
+
+Backups made in the admin panel contain the database dump (`pg_dump`
+custom format, verified with `pg_restore --list`), `manifest.json` and
+`SHA256SUMS` in the same layout as `scripts/backup.sh`; restoring stays a
+CLI task (`scripts/restore.sh`). The signed dump link
+(`GET /api/backups/{name}/dump?exp=&sig=`) needs no bearer token, like file
+downloads.
 
 ### Server settings
 

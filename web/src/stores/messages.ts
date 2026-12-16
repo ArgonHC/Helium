@@ -35,10 +35,12 @@ export interface Thread {
   loading: boolean
   loaded: boolean
   hasMore: boolean
+  /** After jumping to an old message: newer messages are not loaded yet. */
+  hasNewer: boolean
   error: string | null
 }
 
-const EMPTY_THREAD: Thread = { items: [], loading: false, loaded: false, hasMore: true, error: null }
+const EMPTY_THREAD: Thread = { items: [], loading: false, loaded: false, hasMore: true, hasNewer: false, error: null }
 
 /** Message ids are UUIDv7, so string order is chronological order. */
 export function compareMessages(a: MessageView, b: MessageView): number {
@@ -73,6 +75,12 @@ interface MessagesState {
   focused: string | null
   load: (c: Conversation) => Promise<void>
   loadOlder: (c: Conversation) => Promise<void>
+  /** Loads the next page after the newest loaded message (after a jump). */
+  loadNewer: (c: Conversation) => Promise<void>
+  /** Replaces the loaded history with the messages around `messageId`. */
+  jumpTo: (c: Conversation, messageId: string) => Promise<void>
+  /** Leaves a jumped-to position and shows the latest messages again. */
+  jumpToPresent: (c: Conversation) => Promise<void>
   send: (c: Conversation, content: string, opts?: { replyTo?: string; attachments?: AttachmentView[] }) => Promise<void>
   retry: (c: Conversation, localId: string) => Promise<void>
   discard: (c: Conversation, localId: string) => void
@@ -160,8 +168,66 @@ export const useMessages = create<MessagesState>((set, get) => {
       }
     },
 
+    async loadNewer(c) {
+      const key = conversationKey(c)
+      const cur = get().threads[key]
+      if (!cur || cur.loading || !cur.hasNewer) return
+      const newest = [...cur.items].reverse().find((m) => !m.sendState)
+      if (!newest) return
+      patch(key, () => ({ loading: true }))
+      try {
+        const page = await listMessages(c, { limit: PAGE_SIZE, after: newest.id })
+        patch(key, (t) => {
+          const merged = mergePage(t.items, page)
+          const trimmed = merged.length > MAX_KEPT
+          return {
+            items: trimmed ? merged.slice(merged.length - MAX_KEPT) : merged,
+            loading: false,
+            hasNewer: page.length === PAGE_SIZE,
+            hasMore: t.hasMore || trimmed,
+          }
+        })
+      } catch (err) {
+        patch(key, () => ({ loading: false, error: isApiError(err) ? err.code : 'network_error' }))
+      }
+    },
+
+    async jumpTo(c, messageId) {
+      const key = conversationKey(c)
+      const cur = get().threads[key]
+      if (cur?.items.some((m) => m.id === messageId)) return
+      patch(key, () => ({ loading: true, error: null }))
+      try {
+        const page = await listMessages(c, { limit: PAGE_SIZE, around: messageId })
+        const latest = useRealtime.getState().readStates[key]?.last_message_id ?? null
+        const newest = page.reduce<string | null>((acc, m) => (acc === null || m.id > acc ? m.id : acc), null)
+        patch(key, (t) => ({
+          items: mergePage(
+            t.items.filter((m) => m.sendState),
+            page,
+          ),
+          loading: false,
+          loaded: true,
+          hasMore: true,
+          hasNewer: latest !== null && newest !== null && newest < latest,
+        }))
+      } catch (err) {
+        patch(key, () => ({ loading: false, error: isApiError(err) ? err.code : 'network_error' }))
+        throw err
+      }
+    },
+
+    async jumpToPresent(c) {
+      const key = conversationKey(c)
+      const cur = get().threads[key]
+      if (!cur?.hasNewer) return
+      set({ threads: { ...get().threads, [key]: { ...EMPTY_THREAD, items: cur.items.filter((m) => m.sendState) } } })
+      await get().load(c)
+    },
+
     async send(c, content, opts = {}) {
       const key = conversationKey(c)
+      if (get().threads[key]?.hasNewer) await get().jumpToPresent(c)
       const nonce = randomId(16)
       const selfId = useRealtime.getState().selfId
       const local: LocalMessage = {
@@ -219,7 +285,9 @@ export const useMessages = create<MessagesState>((set, get) => {
       const key = conversationKey(c)
       const rs = useRealtime.getState().readStates[key]
       const thread = get().threads[key]
-      const latest = [...(thread?.items ?? [])].reverse().find((m) => !m.sendState)?.id ?? rs?.last_message_id ?? null
+      const latest = thread?.hasNewer
+        ? (rs?.last_message_id ?? null)
+        : ([...(thread?.items ?? [])].reverse().find((m) => !m.sendState)?.id ?? rs?.last_message_id ?? null)
       if (!latest) return
       if (rs && rs.last_read_message_id === latest && rs.unread_count === 0 && rs.mention_count === 0) return
       useRealtime.getState().markRead(key, latest)
@@ -237,7 +305,9 @@ export const useMessages = create<MessagesState>((set, get) => {
       const key = keyOf(msg)
       if (!key) return
       const thread = get().threads[key]
-      if (thread?.loaded) {
+      // While an older part of the history is shown, new messages arrive
+      // with the next "load newer" request instead.
+      if (thread?.loaded && !thread.hasNewer) {
         const { items, trimmed } = trim(upsertMessage(thread.items, msg))
         patch(key, (t) => ({ items, hasMore: t.hasMore || trimmed }))
       }

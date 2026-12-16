@@ -1,13 +1,20 @@
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, Outlet, useParams } from 'react-router'
+import { Link, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { Permission, hasPermission } from '../../api/permissions'
-import { Alert, Button, Spinner } from '../../components/ui'
+import { Icon } from '../../components/icons'
+import { SidebarToggle } from '../../components/SidebarToggle'
+import { Alert, IconButton, Spinner } from '../../components/ui'
+import { Sidebar } from '../../features/channels/Sidebar'
+import { ConversationView } from '../../features/chat/ConversationView'
+import { GlobalModals } from '../../features/GlobalModals'
+import { SettingsDialog } from '../../features/settings/SettingsDialog'
+import { UserAvatar } from '../../features/users/UserAvatar'
+import { VoiceStage } from '../../features/voice/VoiceStage'
 import { useCalls } from '../../stores/calls'
 import { displayName, useRealtime } from '../../stores/realtime'
+import { useUi } from '../../stores/ui'
 import { CallLayer } from './CallLayer'
-import { ConversationView } from './ConversationView'
-import { Sidebar } from './Sidebar'
-import { VoiceView } from './VoiceView'
 
 function ConnectionBanner() {
   const { t } = useTranslation()
@@ -26,8 +33,11 @@ function UpdateNotice() {
   const notice = useRealtime((s) => s.updateNotice)
   if (!notice) return null
   return (
-    <div role="status" className="flex items-center justify-center gap-3 bg-accent/15 px-4 py-1.5 text-sm">
+    <div role="status" className="flex flex-wrap items-center justify-center gap-3 bg-accent/15 px-4 py-1.5 text-sm">
       <span>{t('admin.updateAvailable', { latest: notice.latest, current: notice.current })}</span>
+      <Link to="/admin/updates" className="text-accent hover:underline">
+        {t('admin.updates.details')}
+      </Link>
       <a href={notice.url} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
         {t('admin.releaseNotes')}
       </a>
@@ -41,6 +51,14 @@ function UpdateNotice() {
 export function AppShell() {
   const { t } = useTranslation()
   const ready = useRealtime((s) => s.ready)
+  const sidebarOpen = useUi((s) => s.sidebarOpen)
+  const location = useLocation()
+
+  // Navigation closes the sidebar overlay on small screens.
+  useEffect(() => {
+    useUi.getState().setSidebarOpen(false)
+  }, [location.pathname])
+
   if (!ready) {
     return (
       <div className="flex h-full items-center justify-center text-muted">
@@ -51,13 +69,20 @@ export function AppShell() {
   }
   return (
     <div className="flex h-full">
-      <Sidebar />
+      <div className={`fixed inset-y-0 left-0 z-30 md:static md:z-auto md:flex ${sidebarOpen ? 'flex' : 'hidden'}`}>
+        <Sidebar />
+      </div>
+      {sidebarOpen && (
+        <button type="button" aria-label={t('app.closeNavigation')} className="fixed inset-0 z-20 bg-black/50 md:hidden" onClick={() => useUi.getState().setSidebarOpen(false)} />
+      )}
       <main className="flex min-w-0 flex-1 flex-col">
         <ConnectionBanner />
         <UpdateNotice />
         <CallLayer />
         <Outlet />
       </main>
+      <GlobalModals />
+      <SettingsDialog />
     </div>
   )
 }
@@ -66,9 +91,15 @@ export function HomeView() {
   const { t } = useTranslation()
   const server = useRealtime((s) => s.server)
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-      <h1 className="text-xl font-semibold">{t('app.welcome', { server: server?.name ?? 'Helium' })}</h1>
-      <p className="max-w-md text-sm text-muted">{server?.description || t('app.pickChannel')}</p>
+    <div className="flex flex-1 flex-col">
+      <header className="flex h-12 shrink-0 items-center border-b border-border px-4 md:hidden">
+        <SidebarToggle />
+      </header>
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+        <Icon name="home" size={40} className="text-faint" />
+        <h1 className="text-xl font-semibold">{t('app.welcome', { server: server?.name ?? 'Helium' })}</h1>
+        <p className="max-w-md text-sm text-muted">{server?.description || t('app.pickChannel')}</p>
+      </div>
     </div>
   )
 }
@@ -85,8 +116,15 @@ export function ChannelRoute() {
     )
   }
   if (channel.kind === 'category') return <Navigate to="/" replace />
-  if (channel.kind === 'voice') return <VoiceView key={channel.id} channel={channel} />
-  return <ConversationView key={channel.id} conversation={{ kind: 'channel', id: channel.id }} title={`# ${channel.name}`} topic={channel.topic} />
+  if (channel.kind === 'voice') return <VoiceStage key={channel.id} channel={channel} />
+  return (
+    <ConversationView
+      key={channel.id}
+      conversation={{ kind: 'channel', id: channel.id }}
+      title={`# ${channel.name}`}
+      topic={channel.topic}
+    />
+  )
 }
 
 export function DmRoute() {
@@ -103,20 +141,20 @@ export function DmRoute() {
       </div>
     )
   }
-  const canCall = hasPermission(permissions, Permission.P2PCalls) && user && user.presence !== 'offline' && !inCall
+  const canCall = hasPermission(permissions, Permission.P2PCalls) && !!user && user.presence !== 'offline' && !inCall
+  const actions = canCall ? (
+    <>
+      <IconButton icon="phone" label={t('call.start')} onClick={() => void useCalls.getState().startCall(dm.user_id, false)} />
+      <IconButton icon="camera" label={t('call.startVideo')} onClick={() => void useCalls.getState().startCall(dm.user_id, true)} />
+    </>
+  ) : null
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {canCall && (
-        <div className="flex justify-end gap-2 border-b border-border px-4 py-2">
-          <Button variant="secondary" className="px-3 py-1 text-xs" onClick={() => void useCalls.getState().startCall(dm.user_id, false)}>
-            {t('call.start')}
-          </Button>
-          <Button variant="secondary" className="px-3 py-1 text-xs" onClick={() => void useCalls.getState().startCall(dm.user_id, true)}>
-            {t('call.startVideo')}
-          </Button>
-        </div>
-      )}
-      <ConversationView key={dm.id} conversation={{ kind: 'dm', id: dm.id }} title={displayName(user)} />
-    </div>
+    <ConversationView
+      key={dm.id}
+      conversation={{ kind: 'dm', id: dm.id }}
+      title={displayName(user)}
+      icon={<UserAvatar name={displayName(user)} url={user?.avatar_url} size={24} presence={user?.presence} />}
+      actions={actions}
+    />
   )
 }

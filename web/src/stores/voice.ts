@@ -115,6 +115,8 @@ function reportActivity(): void {
 
 /** A direct call owns the microphone while no voice channel is joined. */
 let callAudio: { muted: boolean } | null = null
+/** The microphone test in the settings runs outside of voice and calls. */
+let micTest = false
 
 /** Lets the call store drive the gate (mute, push-to-talk) during a call. */
 export function setCallAudio(state: { muted: boolean } | null): void {
@@ -126,9 +128,9 @@ export function setCallAudio(state: { muted: boolean } | null): void {
 function applyGate(): void {
   const s = useVoice.getState()
   const prefs = usePrefs.getState().synced
-  if (!s.channelId && callAudio) {
+  if (!s.channelId && (callAudio || micTest)) {
     const mode = prefs.inputMode === 'ptt' ? 'ptt' : 'vad'
-    audioEngine.setGate({ mode, thresholdDb: prefs.vadThresholdDb, holdMs: prefs.vadHoldMs, muted: callAudio.muted })
+    audioEngine.setGate({ mode, thresholdDb: prefs.vadThresholdDb, holdMs: prefs.vadHoldMs, muted: callAudio ? callAudio.muted : false })
     if (mode === 'ptt') {
       ptt.configure(parseBinding(prefs.pttKey), prefs.pttReleaseMs)
       ptt.attach()
@@ -154,6 +156,26 @@ function applyGate(): void {
   } else {
     ptt.dispose()
   }
+}
+
+/**
+ * Opens the microphone for the level meter and loopback test in the settings.
+ * In a voice channel or call the running capture is reused.
+ */
+export async function startMicTest(): Promise<void> {
+  micTest = true
+  await audioEngine.ensureContext()
+  if (!audioEngine.inputActive) await audioEngine.startInput(inputSettings())
+  applyGate()
+}
+
+/** Ends the microphone test; the microphone closes unless voice or a call uses it. */
+export function stopMicTest(): void {
+  if (!micTest) return
+  micTest = false
+  audioEngine.setLoopback(false)
+  if (!useVoice.getState().channelId && !callAudio) audioEngine.stopInput()
+  applyGate()
 }
 
 export function inputSettings() {
@@ -629,7 +651,7 @@ usePrefs.subscribe((p, prev) => {
     audioEngine.sounds.configure(p.synced.soundPack, p.synced.soundVolume)
     audioEngine.setOutputVolume(p.synced.outputVolume)
     if (p.device.outputDeviceId !== prev.device.outputDeviceId) void audioEngine.setOutputDevice(p.device.outputDeviceId)
-    if (useVoice.getState().channelId || callAudio) {
+    if (useVoice.getState().channelId || callAudio || micTest) {
       void audioEngine.updateInput(inputSettings()).catch((err: unknown) => toast(mediaErrorKey(err), 'error'))
       applyGate()
     }

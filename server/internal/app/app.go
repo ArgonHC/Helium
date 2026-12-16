@@ -16,6 +16,7 @@ import (
 
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
+	"github.com/ArgonHC/Helium/server/internal/backups"
 	"github.com/ArgonHC/Helium/server/internal/channels"
 	"github.com/ArgonHC/Helium/server/internal/chat"
 	"github.com/ArgonHC/Helium/server/internal/config"
@@ -52,6 +53,7 @@ type App struct {
 	Passkeys *passkeys.Service
 	OIDC     *oidc.Service
 	Updates  *updates.Checker
+	Backups  *backups.Manager
 
 	// Real-time services, created by InitRealtime.
 	Channels *channels.Service
@@ -117,6 +119,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		a.Close()
 		return nil, err
 	}
+	a.Backups = backups.New(backups.Options{
+		Dir: cfg.BackupDir, DatabaseURL: cfg.DatabaseURL, RootKey: cfg.EncryptionKey,
+		Version: version.Version, Commit: version.Commit, Log: log,
+	})
 	a.Updates = updates.NewChecker(a.Settings, log, updates.Options{
 		Repository: cfg.UpdateRepository, Token: cfg.GitHubToken, CurrentVersion: version.Version,
 		Notify: func(ctx context.Context, current string, r updates.Release) {
@@ -189,6 +195,7 @@ func (a *App) api() *httpapi.API {
 			Config: a.Config, Store: a.Store, Redis: a.Redis, Auth: a.Auth, Passkeys: a.Passkeys, OIDC: a.OIDC,
 			Settings: a.Settings, Audit: a.Audit, Updates: a.Updates, Limiter: a.Limiter, Log: a.Log, Started: time.Now(),
 			Channels: a.Channels, Chat: a.Chat, Files: a.Files, Hub: a.Hub, Push: a.Push, SFU: a.SFU, TURN: a.TURN,
+			Backups: a.Backups,
 		}
 	})
 	return a.apiInst
