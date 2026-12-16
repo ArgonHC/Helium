@@ -259,7 +259,7 @@ services:
     logging: *default-logging
 
   coturn:
-    image: coturn/coturn:4.9-alpine
+    image: coturn/coturn:4.19-alpine
     restart: unless-stopped
     # Host networking avoids one docker-proxy process per relay port and keeps
     # the real client addresses, which TURN needs.
