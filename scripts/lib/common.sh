@@ -152,6 +152,22 @@ compose() {
 	(cd "$HELIUM_ROOT" && docker compose "$@")
 }
 
+# Files that are bind-mounted into containers whose processes do not run as
+# root (postgres, coturn) must be readable by everyone. The scripts run with
+# a restrictive umask, which git applies to the files it checks out.
+fix_mount_permissions() {
+	local root="$1"
+	chmod 0755 "${root}/deploy" "${root}/deploy/postgres" "${root}/deploy/postgres/initdb" "${root}/deploy/coturn"
+	find "${root}/deploy/postgres/initdb" -type f -name '*.sh' -exec chmod 0755 {} +
+	chmod 0644 "${root}/deploy/coturn/turnserver.conf" "${root}/Caddyfile"
+}
+
+# Builds one image at a time: building the web app and the Go server in
+# parallel needs more memory than small servers have.
+build_images() {
+	compose build --pull server && compose build --pull caddy
+}
+
 container_id() {
 	compose ps -a -q "$1" 2>/dev/null | awk 'NR == 1'
 }
