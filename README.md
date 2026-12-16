@@ -4,13 +4,16 @@
 lightweight feel and audio quality of classic voice servers with the comfort of
 modern chat apps: no client to install, one command to deploy, security first.
 
-> **Status:** early development (stage 3 of 5). Architecture, database
+> **Status:** early development (stage 4 of 5). Architecture, database
 > schema, deployment tooling, the backend core (accounts, 2FA, passkeys,
-> SSO, roles, audit log, update checker) and the real-time engine (WebSocket
+> SSO, roles, audit log, update checker), the real-time engine (WebSocket
 > signaling, SFU with active-speaker routing, TURN, chat, DMs, uploads,
-> moderation, P2P call signaling; see [docs/api.md](docs/api.md)) are in
-> place. The web app (stages 4-5) is being implemented; the full stack starts
-> once `web/package.json` exists.
+> moderation, P2P call signaling; see [docs/api.md](docs/api.md)) and the web
+> app core (sign-in with 2FA and passkeys, real-time state, audio engine with
+> VAD, push-to-talk, RNNoise and per-user volume, SFU and P2P sessions,
+> optional end-to-end encryption, English and German UI, installable PWA with
+> Web Push) are in place. The full user interface and the admin dashboard
+> follow in stage 5.
 > See [docs/architecture.md](docs/architecture.md#14-implementation-stages).
 
 ## Features
@@ -245,6 +248,7 @@ docker compose exec server helium audit verify
 
 - [Architecture and security design](docs/architecture.md)
 - [REST API reference](docs/api.md)
+- [Development and tests](docs/development.md)
 - [Security policy](SECURITY.md)
 
 ## License

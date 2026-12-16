@@ -1,0 +1,230 @@
+import { describe, expect, it } from 'vitest'
+import type { ChannelView, MessageView, ReadyPayload, UserView, VoiceState } from '../api/types'
+import {
+  TYPING_TTL_MS,
+  applyReady,
+  channelTree,
+  channelVoiceStates,
+  displayName,
+  initialRealtime,
+  pruneTyping,
+  readStateForMessage,
+  reduceEvent,
+  type RealtimeData,
+} from './realtime'
+
+function channel(id: string, over: Partial<ChannelView> = {}): ChannelView {
+  return {
+    id,
+    parent_id: null,
+    kind: 'text',
+    name: id,
+    topic: null,
+    position: 0,
+    is_temporary: false,
+    owner_id: null,
+    is_afk: false,
+    max_participants: null,
+    has_password: false,
+    audio_bitrate: 64000,
+    audio_stereo: false,
+    audio_music_mode: false,
+    video_enabled: true,
+    e2ee_enabled: false,
+    force_push_to_talk: false,
+    slowmode_seconds: 0,
+    retention_days: null,
+    permissions: 0,
+    ...over,
+  }
+}
+
+function user(id: string, over: Partial<UserView> = {}): UserView {
+  return { id, username: id, display_name: null, avatar_url: null, status_text: null, is_guest: false, role_ids: [], presence: 'online', ...over }
+}
+
+function voice(userId: string, channelId: string, joinedAt = '2026-01-01T00:00:00Z'): VoiceState {
+  return {
+    user_id: userId,
+    channel_id: channelId,
+    self_mute: false,
+    self_deaf: false,
+    server_mute: false,
+    server_deaf: false,
+    suppressed: false,
+    video: false,
+    screen: false,
+    priority_speaker: false,
+    joined_at: joinedAt,
+  }
+}
+
+function message(id: string, over: Partial<MessageView> = {}): MessageView {
+  return {
+    id,
+    channel_id: 'c1',
+    author_id: 'u2',
+    kind: 'default',
+    content: 'hi',
+    reply_to_id: null,
+    mentions_everyone: false,
+    mentions: [],
+    attachments: [],
+    embeds: [],
+    created_at: '2026-01-01T00:00:00Z',
+    edited_at: null,
+    ...over,
+  }
+}
+
+function readyState(): RealtimeData {
+  const ready: ReadyPayload = {
+    user_id: 'u1',
+    session_id: 's1',
+    heartbeat_interval_ms: 25000,
+    permissions: 7,
+    server: { name: 'Helium', description: '', default_locale: 'en', version: '1.0.0' },
+    limits: {
+      max_message_length: 4000,
+      max_attachments: 10,
+      uploads_enabled: true,
+      max_upload_bytes: 1 << 20,
+      link_previews: false,
+      temp_channels: true,
+    },
+    channels: [channel('c1'), channel('v1', { kind: 'voice' })],
+    roles: [],
+    users: [user('u1'), user('u2')],
+    voice_states: [voice('u2', 'v1')],
+    read_states: [{ channel_id: 'c1', last_read_message_id: 'm0', last_message_id: 'm0', unread_count: 0, mention_count: 0 }],
+    dms: [{ id: 'd1', user_id: 'u2', last_message_at: null }],
+  }
+  return { ...initialRealtime, ...applyReady(ready) }
+}
+
+describe('applyReady', () => {
+  it('indexes the snapshot', () => {
+    const s = readyState()
+    expect(s.ready).toBe(true)
+    expect(s.selfId).toBe('u1')
+    expect(Object.keys(s.channels)).toEqual(['c1', 'v1'])
+    expect(s.voice.u2.channel_id).toBe('v1')
+    expect(s.readStates['c:c1'].last_read_message_id).toBe('m0')
+    expect(s.dms.d1.user_id).toBe('u2')
+  })
+})
+
+describe('reduceEvent', () => {
+  it('updates presence and ignores unknown users', () => {
+    const s = readyState()
+    expect(reduceEvent(s, 'presence.update', { user_id: 'u2', presence: 'idle' })?.users?.u2.presence).toBe('idle')
+    expect(reduceEvent(s, 'presence.update', { user_id: 'zz', presence: 'idle' })).toBeNull()
+    expect(reduceEvent(s, 'presence.update', { user_id: 'u2', presence: 'online' })).toBeNull()
+  })
+
+  it('tracks voice joins and leaves', () => {
+    let s = readyState()
+    s = { ...s, ...reduceEvent(s, 'voice.state', voice('u1', 'v1')) }
+    expect(channelVoiceStates(s.voice, 'v1').map((v) => v.user_id)).toEqual(['u1', 'u2'])
+    // A stale leave for another channel is ignored.
+    expect(reduceEvent(s, 'voice.left', { user_id: 'u1', channel_id: 'other', reason: 'left' })).toBeNull()
+    s = { ...s, ...reduceEvent(s, 'voice.left', { user_id: 'u1', channel_id: 'v1', reason: 'left' }) }
+    expect(s.voice.u1).toBeUndefined()
+  })
+
+  it('drops voice states of channels that disappear', () => {
+    const s = readyState()
+    const next = reduceEvent(s, 'channels.update', { channels: [channel('c1')], permissions: 3 })
+    expect(next?.voice).toEqual({})
+    expect(next?.permissions).toBe(3)
+  })
+
+  it('removes deleted users from voice', () => {
+    const s = readyState()
+    const next = reduceEvent(s, 'user.deleted', { id: 'u2' })
+    expect(next?.users?.u2).toBeUndefined()
+    expect(next?.voice?.u2).toBeUndefined()
+  })
+
+  it('records typing of others only and clears it on a message', () => {
+    let s = readyState()
+    expect(reduceEvent(s, 'typing.start', { user_id: 'u1', channel_id: 'c1' })).toBeNull()
+    s = { ...s, ...reduceEvent(s, 'typing.start', { user_id: 'u2', channel_id: 'c1' }) }
+    expect(s.typing['c:c1'].u2).toBeGreaterThan(Date.now())
+    s = { ...s, ...reduceEvent(s, 'message.created', message('m1')) }
+    expect(s.typing['c:c1'].u2).toBeUndefined()
+  })
+
+  it('updates DM activity on new messages', () => {
+    const s = readyState()
+    const next = reduceEvent(s, 'message.created', message('m1', { channel_id: undefined, dm_id: 'd1', created_at: '2026-02-02T00:00:00Z' }))
+    expect(next?.dms?.d1.last_message_at).toBe('2026-02-02T00:00:00Z')
+    expect(next?.readStates?.['d:d1'].mention_count).toBe(1)
+  })
+
+  it('applies read state updates', () => {
+    let s = readyState()
+    s = { ...s, ...reduceEvent(s, 'message.created', message('m5')) }
+    expect(s.readStates['c:c1'].unread_count).toBe(1)
+    s = { ...s, ...reduceEvent(s, 'read_state.updated', { channel_id: 'c1', last_read_message_id: 'm5', mention_count: 0 }) }
+    expect(s.readStates['c:c1']).toMatchObject({ last_read_message_id: 'm5', last_message_id: 'm5', unread_count: 0 })
+  })
+
+  it('ignores unknown events', () => {
+    expect(reduceEvent(readyState(), 'something.else', {})).toBeNull()
+  })
+})
+
+describe('readStateForMessage', () => {
+  it('counts unread messages and mentions from others', () => {
+    let s = readyState()
+    s = { ...s, readStates: readStateForMessage(s, message('m1', { mentions: ['u1'] }))! }
+    s = { ...s, readStates: readStateForMessage(s, message('m2', { mentions_everyone: true }))! }
+    s = { ...s, readStates: readStateForMessage(s, message('m3'))! }
+    expect(s.readStates['c:c1']).toMatchObject({ unread_count: 3, mention_count: 2, last_message_id: 'm3', last_read_message_id: 'm0' })
+  })
+
+  it('treats own messages as read', () => {
+    let s = readyState()
+    s = { ...s, readStates: readStateForMessage(s, message('m1'))! }
+    s = { ...s, readStates: readStateForMessage(s, message('m2', { author_id: 'u1' }))! }
+    expect(s.readStates['c:c1']).toMatchObject({ unread_count: 0, mention_count: 0, last_read_message_id: 'm2' })
+  })
+
+  it('caps the unread counter', () => {
+    let s = readyState()
+    for (let i = 0; i < 150; i++) s = { ...s, readStates: readStateForMessage(s, message(`m${i}`))! }
+    expect(s.readStates['c:c1'].unread_count).toBe(100)
+  })
+})
+
+describe('pruneTyping', () => {
+  it('removes expired entries and empty conversations', () => {
+    const now = 1_000_000
+    const typing = { 'c:a': { u1: now + TYPING_TTL_MS, u2: now - 1 }, 'c:b': { u3: now - 5 } }
+    expect(pruneTyping(typing, now)).toEqual({ 'c:a': { u1: now + TYPING_TTL_MS } })
+    expect(pruneTyping({ 'c:a': { u1: now + 1 } }, now)).toBeNull()
+  })
+})
+
+describe('channelTree', () => {
+  it('nests and sorts channels', () => {
+    const tree = channelTree({
+      b: channel('b', { kind: 'category', position: 1, name: 'B' }),
+      a: channel('a', { kind: 'category', position: 0, name: 'A' }),
+      x: channel('x', { parent_id: 'b', position: 2, name: 'x' }),
+      y: channel('y', { parent_id: 'b', position: 1, name: 'y' }),
+      z: channel('z', { parent_id: 'missing', position: 5, name: 'z' }),
+    })
+    expect(tree.map((n) => n.channel.id)).toEqual(['a', 'b', 'z'])
+    expect(tree[1].children.map((n) => n.channel.id)).toEqual(['y', 'x'])
+  })
+})
+
+describe('displayName', () => {
+  it('prefers a non-empty display name', () => {
+    expect(displayName(user('u', { display_name: '  ' }))).toBe('u')
+    expect(displayName(user('u', { display_name: 'Ulla' }))).toBe('Ulla')
+    expect(displayName(null)).toBe('?')
+  })
+})

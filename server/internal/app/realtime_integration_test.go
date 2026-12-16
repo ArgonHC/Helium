@@ -207,8 +207,9 @@ func TestRealtime(t *testing.T) {
 	}
 	mod.expect(mod.do("POST", "/api/channels", map[string]any{"kind": "text", "name": "x", "max_participants": 3}), 422, "voice option on text")
 	r = ulla.expect(ulla.do("GET", "/api/channels", nil), 200, "list channels")
-	if n := len(r.body["channels"].([]any)); n != 3 {
-		t.Fatalf("expected 3 visible channels, got %d", n)
+	// The two default channels of migration 000004 plus the three above.
+	if n := len(r.body["channels"].([]any)); n != 5 {
+		t.Fatalf("expected 5 visible channels, got %d", n)
 	}
 
 	// --- Temporary channels are limited per user.

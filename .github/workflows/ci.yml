@@ -192,3 +192,159 @@ jobs:
         run: go test -race -count=1 ./...
       - name: build
         run: CGO_ENABLED=0 go build -trimpath -o /tmp/helium ./cmd/helium && /tmp/helium version
+
+  web:
+    name: Web app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      # The repository uses SHA-256 object IDs, which actions/checkout does
+      # not support (it initialises a SHA-1 repository), so check out with git.
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 origin "+${REF}:refs/remotes/origin/ci"
+          git checkout -q --detach refs/remotes/origin/ci
+          git log -1 --format='Checked out %H'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: npm ci
+        run: npm ci
+      - name: lint
+        run: npm run lint
+      - name: typecheck
+        run: npm run typecheck
+      - name: unit tests
+        run: npm test
+      - name: build
+        run: npm run build
+
+  e2e:
+    name: End-to-end tests
+    runs-on: ubuntu-latest
+    needs: [web, server]
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: helium
+          POSTGRES_USER: helium
+          POSTGRES_PASSWORD: ci-owner-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U helium -d helium"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # Server (see .env.example); secrets are generated when it starts.
+      HELIUM_DATABASE_URL: postgres://helium_app:ci-app-password@localhost:5432/helium?sslmode=disable
+      HELIUM_REDIS_URL: redis://localhost:6379/0
+      HELIUM_DOMAIN: localhost
+      HELIUM_PUBLIC_URL: https://localhost:4173
+      HELIUM_PUBLIC_IP: 127.0.0.1
+      HELIUM_HTTP_ADDR: 127.0.0.1:8080
+      HELIUM_REGISTRATION_MODE: open
+      HELIUM_UPDATE_CHECK_ENABLED: "false"
+      HELIUM_DATA_DIR: /tmp/helium/data
+      HELIUM_BACKUP_DIR: /tmp/helium/backups
+      HELIUM_TRUSTED_PROXIES: none
+      # Web app preview (vite preview over TLS, proxying to the server).
+      HELIUM_DEV_BACKEND: http://127.0.0.1:8080
+      HELIUM_DEV_TLS_CERT: /tmp/helium/tls/cert.pem
+      HELIUM_DEV_TLS_KEY: /tmp/helium/tls/key.pem
+      HELIUM_E2E_PASSWORD: ci-e2e-Password-1
+    steps:
+      # The repository uses SHA-256 object IDs, which actions/checkout does
+      # not support (it initialises a SHA-1 repository), so check out with git.
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 origin "+${REF}:refs/remotes/origin/ci"
+          git checkout -q --detach refs/remotes/origin/ci
+          git log -1 --format='Checked out %H'
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Create runtime role
+        run: |
+          PGHOST=localhost PGPASSWORD=ci-owner-password POSTGRES_USER=helium POSTGRES_DB=helium \
+            POSTGRES_APP_PASSWORD=ci-app-password sh deploy/postgres/initdb/10-helium-app-role.sh
+      - name: Build server and migrate
+        working-directory: server
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o /tmp/helium/bin/helium ./cmd/helium
+          HELIUM_DATABASE_URL="postgres://helium:ci-owner-password@localhost:5432/helium?sslmode=disable" \
+            /tmp/helium/bin/helium migrate up
+      - name: Start server
+        run: |
+          set -e
+          mkdir -p "$HELIUM_DATA_DIR" "$HELIUM_BACKUP_DIR" "$(dirname "$HELIUM_DEV_TLS_CERT")"
+          export HELIUM_JWT_SECRET="$(openssl rand -base64 48 | tr -d '\n')"
+          export HELIUM_TURN_SECRET="$(openssl rand -base64 32 | tr -d '\n')"
+          export HELIUM_ENCRYPTION_KEY="$(openssl rand -base64 32 | tr -d '\n')"
+          printf '%s\n' "$HELIUM_E2E_PASSWORD" | /tmp/helium/bin/helium admin create --username admin --role Administrator --password-stdin
+          printf '%s\n' "$HELIUM_E2E_PASSWORD" | /tmp/helium/bin/helium admin create --username bob --password-stdin
+          nohup /tmp/helium/bin/helium serve > /tmp/helium/server.log 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8080/api/health && exit 0
+            sleep 1
+          done
+          cat /tmp/helium/server.log
+          exit 1
+      - name: TLS certificate for the preview
+        run: |
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
+            -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+            -keyout "$HELIUM_DEV_TLS_KEY" -out "$HELIUM_DEV_TLS_CERT"
+      - name: npm ci
+        working-directory: web
+        run: npm ci
+      - name: Install Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: build
+        working-directory: web
+        run: npm run build
+      - name: Playwright
+        working-directory: web
+        run: npx playwright test
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            web/playwright-report/
+            web/test-results/
+            /tmp/helium/server.log
+          retention-days: 7

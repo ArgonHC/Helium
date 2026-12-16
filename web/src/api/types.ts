@@ -1,0 +1,372 @@
+// Wire types of the Helium REST API and WebSocket protocol (docs/api.md).
+
+export type UUID = string
+export type ISODate = string
+
+export type Presence = 'online' | 'idle' | 'dnd' | 'offline'
+export type PresencePreference = 'online' | 'away' | 'dnd' | 'invisible'
+export type Locale = 'en' | 'de'
+export type RegistrationMode = 'closed' | 'invite' | 'open'
+export type MfaMethod = 'totp' | 'passkey' | 'recovery_code'
+
+/** The signed-in user's own account (GET /api/users/me). */
+export interface SelfUser {
+  id: UUID
+  username: string
+  display_name: string | null
+  email?: string
+  account_status: string
+  is_guest: boolean
+  guest_expires_at?: ISODate
+  presence: PresencePreference
+  status_text: string | null
+  avatar_file_id: string | null
+  locale: Locale
+  totp_enabled: boolean
+  mfa_required: boolean
+  has_password: boolean
+  server_muted: boolean
+  server_deafened: boolean
+  last_login_at: ISODate | null
+  last_seen_at: ISODate | null
+  created_at: ISODate
+  role_ids?: UUID[]
+}
+
+/** Public view of any user (directory, WebSocket events). */
+export interface UserView {
+  id: UUID
+  username: string
+  display_name: string | null
+  avatar_url: string | null
+  status_text: string | null
+  is_guest: boolean
+  role_ids: UUID[]
+  presence: Presence
+}
+
+export interface RoleView {
+  id: UUID
+  name: string
+  color: number | null
+  position: number
+  hoist: boolean
+  mentionable: boolean
+}
+
+export interface AuthConfig {
+  server_name: string
+  server_description: string
+  default_locale: Locale
+  registration_mode: RegistrationMode
+  requires_approval: boolean
+  passkeys_enabled: boolean
+  password_min_length: number
+  oidc: { name: string; auto_create: boolean } | null
+}
+
+export interface SessionResponse {
+  status: 'ok'
+  access_token: string
+  expires_at: ISODate
+  mfa_enrollment_required: boolean
+  user: SelfUser
+}
+
+export interface MfaChallengeResponse {
+  status: 'mfa_required'
+  challenge: string
+  methods: MfaMethod[]
+}
+
+export type LoginResponse = SessionResponse | MfaChallengeResponse
+
+export interface PendingApprovalResponse {
+  status: 'pending_approval'
+}
+
+export interface InviteInfo {
+  server_name: string
+  role: string | null
+  creates_guest: boolean
+  expires_at: ISODate | null
+}
+
+export interface MeResponse {
+  user: SelfUser
+  permissions: number
+  permission_names: string[]
+  mfa_enrollment_required: boolean
+}
+
+export interface MfaStatus {
+  required: boolean
+  totp_enabled: boolean
+  recovery_codes_remaining: number
+  passkeys: number
+  has_password: boolean
+}
+
+export interface TotpSetup {
+  secret: string
+  otpauth_uri: string
+}
+
+export interface Reauth {
+  password?: string
+  code?: string
+}
+
+export type ChannelKind = 'category' | 'text' | 'voice'
+
+export interface ChannelView {
+  id: UUID
+  parent_id: UUID | null
+  kind: ChannelKind
+  name: string
+  topic: string | null
+  position: number
+  is_temporary: boolean
+  owner_id: UUID | null
+  is_afk: boolean
+  max_participants: number | null
+  has_password: boolean
+  audio_bitrate: number
+  audio_stereo: boolean
+  audio_music_mode: boolean
+  video_enabled: boolean
+  e2ee_enabled: boolean
+  force_push_to_talk: boolean
+  slowmode_seconds: number
+  retention_days: number | null
+  permissions: number
+}
+
+export interface AttachmentView {
+  id: UUID
+  name: string
+  mime_type: string
+  size: number
+  width?: number
+  height?: number
+  url: string
+}
+
+export interface EmbedView {
+  url: string
+  title: string | null
+  description: string | null
+  site_name: string | null
+  image_url: string | null
+}
+
+export type MessageKind = 'default' | 'system' | 'call'
+
+export interface MessageView {
+  id: UUID
+  channel_id?: UUID
+  dm_id?: UUID
+  author_id: UUID | null
+  kind: MessageKind
+  content: string
+  reply_to_id: UUID | null
+  mentions_everyone: boolean
+  mentions: UUID[]
+  attachments: AttachmentView[]
+  embeds: EmbedView[]
+  created_at: ISODate
+  edited_at: ISODate | null
+  nonce?: string
+}
+
+export interface ReadState {
+  channel_id?: UUID
+  dm_id?: UUID
+  last_read_message_id: UUID | null
+  last_message_id: UUID | null
+  unread_count: number
+  mention_count: number
+}
+
+export interface DMView {
+  id: UUID
+  user_id: UUID
+  last_message_at: ISODate | null
+}
+
+export interface UploadedFile {
+  id: UUID
+  name: string
+  mime_type: string
+  size: number
+  width?: number
+  height?: number
+  url: string
+  expires_at: ISODate
+}
+
+export interface VoiceState {
+  user_id: UUID
+  channel_id: UUID
+  self_mute: boolean
+  self_deaf: boolean
+  server_mute: boolean
+  server_deaf: boolean
+  suppressed: boolean
+  video: boolean
+  screen: boolean
+  priority_speaker: boolean
+  joined_at: ISODate
+}
+
+export interface IceServer {
+  urls: string[]
+  username?: string
+  credential?: string
+}
+
+export interface SlotMapping {
+  slot: number
+  track_id: string
+  user_id: UUID | null
+}
+
+export type VideoQuality = 'low' | 'medium' | 'high'
+export type PublishKind = 'mic' | 'camera' | 'screen' | 'screen_audio'
+export type VideoKind = 'camera' | 'screen'
+
+export interface VoiceJoinReply {
+  channel_id: UUID
+  ice_servers: IceServer[]
+  ice_expires_at: ISODate
+  slots: number
+  slot_map: SlotMapping[]
+  audio: { bitrate: number; stereo: boolean; music_mode: boolean }
+  video_enabled: boolean
+  e2ee: boolean
+  force_push_to_talk: boolean
+  can_speak: boolean
+  can_video: boolean
+  can_screen: boolean
+  participants: VoiceState[]
+  video_quality_levels: VideoQuality[]
+}
+
+export interface ServerInfo {
+  name: string
+  description: string
+  default_locale: Locale
+  version: string
+}
+
+export interface Limits {
+  max_message_length: number
+  max_attachments: number
+  uploads_enabled: boolean
+  max_upload_bytes: number
+  link_previews: boolean
+  temp_channels: boolean
+}
+
+export interface ReadyPayload {
+  user_id: UUID
+  session_id: UUID
+  heartbeat_interval_ms: number
+  permissions: number
+  server: ServerInfo
+  limits: Limits
+  channels: ChannelView[]
+  roles: RoleView[]
+  users: UserView[]
+  voice_states: VoiceState[]
+  read_states: ReadState[]
+  dms: DMView[]
+}
+
+export interface CallIncoming {
+  call_id: UUID
+  from: UUID
+  dm_id: UUID
+  video: boolean
+  ice_servers: IceServer[]
+  expires_in_ms: number
+}
+
+export interface CallInviteReply {
+  call_id: UUID
+  dm_id: UUID
+  ice_servers: IceServer[]
+}
+
+/** Server → client events and their payloads. */
+export interface ServerEvents {
+  ready: ReadyPayload
+  'presence.update': { user_id: UUID; presence: Presence }
+  'typing.start': { user_id: UUID; channel_id?: UUID; dm_id?: UUID }
+  'message.created': MessageView
+  'message.updated': MessageView
+  'message.deleted': { id: UUID; channel_id?: UUID; dm_id?: UUID }
+  'read_state.updated': { channel_id?: UUID; dm_id?: UUID; last_read_message_id: UUID; mention_count: number }
+  'dm.created': DMView
+  'channels.update': { channels: ChannelView[]; permissions: number }
+  'roles.update': { roles: RoleView[] }
+  'user.updated': UserView
+  'user.deleted': { id: UUID }
+  'voice.state': VoiceState
+  'voice.left': { user_id: UUID; channel_id: UUID; reason: string }
+  'voice.levels': { channel_id: UUID; levels: { user_id: UUID; level: number }[] }
+  'voice.slots': { slots: SlotMapping[] }
+  'voice.priority': { channel_id: UUID; user_id: UUID; active: boolean }
+  'voice.tracks': { channel_id: UUID; user_id: UUID; kinds: PublishKind[] }
+  'voice.move': { channel_id: UUID; from_channel_id: UUID }
+  'voice.kicked': { reason: string; channel_id?: UUID }
+  'rtc.offer': { sdp: string }
+  'rtc.candidate': { target: 'pub' | 'sub'; candidate: RTCIceCandidateInit }
+  'rtc.failed': { channel_id: UUID }
+  'e2ee.relay': { from: UUID; channel_id: UUID; data: unknown }
+  'call.incoming': CallIncoming
+  'call.accepted': { call_id: UUID }
+  'call.signal': { call_id: UUID; from: UUID; data: unknown }
+  'call.ended': { call_id: UUID; reason: string; status: string }
+  'session.revoked': { reason: string }
+  'admin.update_available': { current: string; latest: string; url: string; published_at: ISODate }
+}
+
+export type ServerEventType = keyof ServerEvents
+
+/** Client → server requests: payload and acknowledgement types. */
+export interface ClientRequests {
+  ping: { req: undefined; res: { ts: number } }
+  'auth.refresh': { req: { token: string }; res: { expires_at: ISODate } }
+  'presence.idle': { req: { idle: boolean }; res: undefined }
+  typing: { req: { channel_id: UUID } | { dm_id: UUID }; res: undefined }
+  'voice.join': {
+    req: { channel_id: UUID; password?: string; self_mute?: boolean; self_deaf?: boolean }
+    res: VoiceJoinReply
+  }
+  'voice.leave': { req: undefined; res: undefined }
+  'voice.state': { req: { self_mute: boolean; self_deaf: boolean }; res: undefined }
+  'voice.activity': { req: undefined; res: undefined }
+  'rtc.publish': { req: { sdp: string; mids: Record<string, PublishKind> }; res: { sdp: string } }
+  'rtc.answer': { req: { sdp: string }; res: undefined }
+  'rtc.candidate': { req: { target: 'pub' | 'sub'; candidate: RTCIceCandidateInit }; res: undefined }
+  'video.subscribe': { req: { user_id: UUID; kind: VideoKind; quality: VideoQuality }; res: undefined }
+  'video.unsubscribe': { req: { user_id: UUID; kind: VideoKind }; res: undefined }
+  'e2ee.relay': { req: { to?: UUID; data: unknown }; res: undefined }
+  'call.invite': { req: { user_id: UUID; video: boolean }; res: CallInviteReply }
+  'call.accept': { req: { call_id: UUID }; res: undefined }
+  'call.decline': { req: { call_id: UUID }; res: undefined }
+  'call.hangup': { req: { call_id: UUID; transport?: 'p2p' | 'relay' }; res: undefined }
+  'call.signal': { req: { call_id: UUID; data: unknown }; res: undefined }
+}
+
+export type ClientRequestType = keyof ClientRequests
+
+/** Push notification payload sent by the server (see server/internal/push). */
+export interface PushPayload {
+  title: string
+  body: string
+  url: string
+  tag: string
+  kind: 'dm' | 'mention' | 'missed_call'
+}

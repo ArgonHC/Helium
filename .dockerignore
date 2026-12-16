@@ -11,3 +11,6 @@ docs
 **/coverage
 **/*.log
 **/.DS_Store
+web/test-results
+web/playwright-report
+web/e2e/.tmp
