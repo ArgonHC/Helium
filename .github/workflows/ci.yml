@@ -17,11 +17,21 @@ jobs:
     name: Shell scripts
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-        with:
-          # The repository uses SHA-256 object IDs: check out by ref name so
-          # actions/checkout does not try to fetch a 64-character SHA as a ref.
-          ref: ${{ github.ref }}
+      # The repository uses SHA-256 object IDs, which actions/checkout does
+      # not support (it initialises a SHA-1 repository), so check out with git.
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 origin "+${REF}:refs/remotes/origin/ci"
+          git checkout -q --detach refs/remotes/origin/ci
+          git log -1 --format='Checked out %H'
       - name: shellcheck
         run: |
           shellcheck --version
@@ -33,11 +43,21 @@ jobs:
     name: Compose and Caddy configuration
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-        with:
-          # The repository uses SHA-256 object IDs: check out by ref name so
-          # actions/checkout does not try to fetch a 64-character SHA as a ref.
-          ref: ${{ github.ref }}
+      # The repository uses SHA-256 object IDs, which actions/checkout does
+      # not support (it initialises a SHA-1 repository), so check out with git.
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 origin "+${REF}:refs/remotes/origin/ci"
+          git checkout -q --detach refs/remotes/origin/ci
+          git log -1 --format='Checked out %H'
       - name: docker compose config
         run: |
           cp .env.example .env
@@ -76,11 +96,21 @@ jobs:
       PGPASSWORD: ci-owner-password
       PGDATABASE: helium
     steps:
-      - uses: actions/checkout@v5
-        with:
-          # The repository uses SHA-256 object IDs: check out by ref name so
-          # actions/checkout does not try to fetch a 64-character SHA as a ref.
-          ref: ${{ github.ref }}
+      # The repository uses SHA-256 object IDs, which actions/checkout does
+      # not support (it initialises a SHA-1 repository), so check out with git.
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 origin "+${REF}:refs/remotes/origin/ci"
+          git checkout -q --detach refs/remotes/origin/ci
+          git log -1 --format='Checked out %H'
       - name: Create runtime role
         run: POSTGRES_USER=helium POSTGRES_DB=helium POSTGRES_APP_PASSWORD=ci-app-password sh deploy/postgres/initdb/10-helium-app-role.sh
       - name: Up, down, up
@@ -126,11 +156,21 @@ jobs:
       run:
         working-directory: server
     steps:
-      - uses: actions/checkout@v5
-        with:
-          # The repository uses SHA-256 object IDs: check out by ref name so
-          # actions/checkout does not try to fetch a 64-character SHA as a ref.
-          ref: ${{ github.ref }}
+      # The repository uses SHA-256 object IDs, which actions/checkout does
+      # not support (it initialises a SHA-1 repository), so check out with git.
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 origin "+${REF}:refs/remotes/origin/ci"
+          git checkout -q --detach refs/remotes/origin/ci
+          git log -1 --format='Checked out %H'
       - uses: actions/setup-go@v6
         with:
           go-version-file: server/go.mod
