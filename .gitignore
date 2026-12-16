@@ -20,3 +20,8 @@ coverage/
 .vscode/
 *.swp
 .DS_Store
+
+# Web test output
+web/test-results/
+web/playwright-report/
+web/e2e/.tmp/

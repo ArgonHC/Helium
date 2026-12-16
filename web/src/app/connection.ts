@@ -1,0 +1,103 @@
+// Connects the WebSocket while signed in and feeds its events into the
+// stores. Voice and call events are handled by their own stores.
+
+import { socket } from '../api/socket'
+import { useMessages } from '../stores/messages'
+import { usePrefs } from '../stores/prefs'
+import { useRealtime } from '../stores/realtime'
+import { onSessionTeardown, useSession } from '../stores/session'
+import { toast } from '../stores/toasts'
+
+const STATE_EVENTS = [
+  'ready',
+  'presence.update',
+  'user.updated',
+  'user.deleted',
+  'channels.update',
+  'roles.update',
+  'voice.state',
+  'voice.left',
+  'typing.start',
+  'message.created',
+  'read_state.updated',
+  'dm.created',
+  'admin.update_available',
+] as const
+
+let started = false
+let typingTimer: ReturnType<typeof setInterval> | undefined
+let readyCount = 0
+
+for (const type of STATE_EVENTS) {
+  socket.events.on(type, (payload) => useRealtime.getState().apply(type, payload))
+}
+
+socket.events.on('ready', () => {
+  readyCount++
+  // Events may have been missed while disconnected: reload visible history.
+  if (readyCount > 1) useMessages.getState().invalidate()
+})
+socket.events.on('message.created', (m) => useMessages.getState().applyCreated(m))
+socket.events.on('message.updated', (m) => useMessages.getState().applyUpdated(m))
+socket.events.on('message.deleted', (d) => useMessages.getState().applyDeleted(d))
+socket.events.on('status', (s) => useRealtime.getState().setStatus(s))
+socket.events.on('session.revoked', () => toast('session.revoked', 'warning'))
+
+/** Starts the realtime connection for the signed-in user. */
+export function startRealtime(): void {
+  if (started) return
+  started = true
+  readyCount = 0
+  socket.start()
+  typingTimer = setInterval(() => useRealtime.getState().tickTyping(), 2000)
+  usePrefs
+    .getState()
+    .load()
+    .catch((err: unknown) => console.warn('loading preferences failed', err))
+}
+
+/** Stops the connection and clears all per-user state. */
+export function stopRealtime(): void {
+  if (!started) return
+  started = false
+  clearInterval(typingTimer)
+  socket.stop()
+  useRealtime.getState().reset()
+  useMessages.getState().reset()
+  usePrefs.getState().reset()
+}
+
+onSessionTeardown(stopRealtime)
+
+/** Reports idle presence after 10 minutes without input. */
+const IDLE_AFTER_MS = 10 * 60_000
+let idle = false
+let idleTimer: ReturnType<typeof setTimeout> | undefined
+
+function markActive(): void {
+  if (idle && started) socket.send('presence.idle', { idle: false })
+  idle = false
+  clearTimeout(idleTimer)
+  idleTimer = setTimeout(() => {
+    idle = true
+    if (started) socket.send('presence.idle', { idle: true })
+  }, IDLE_AFTER_MS)
+}
+
+if (typeof window !== 'undefined') {
+  for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const) {
+    window.addEventListener(ev, markActive, { passive: true })
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') markActive()
+  })
+  markActive()
+}
+
+/** Keeps the connection in step with the session. */
+useSession.subscribe((s, prev) => {
+  const active = s.status === 'authenticated' && !s.mfaEnrollmentRequired
+  const wasActive = prev.status === 'authenticated' && !prev.mfaEnrollmentRequired
+  if (active && !wasActive) startRealtime()
+  else if (!active && wasActive) stopRealtime()
+})

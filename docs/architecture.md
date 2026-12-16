@@ -395,6 +395,21 @@ per-user volume and works with E2EE.
   member leaves and every 10 minutes.
 - Members can compare a short **safety code** (derived from all public keys)
   to detect a malicious server injecting keys.
+- Key exchange details (`web/src/rtc/e2ee`): the pairwise wrapping key is
+  derived with HKDF-SHA-256 from the ECDH secret (salt
+  `helium-e2ee:<channel id>`, info `helium-e2ee-wrap:<both user ids, sorted>`)
+  and wraps the media key with AES-GCM (AAD `key:<index>`). The key holder is
+  the member who joined first; it rotates the key when members join or leave,
+  when it takes over from a previous holder, and every 10 minutes. Senders
+  switch to a new key one second after it was distributed so that receivers
+  have it in time; receivers keep the last four keys.
+- Frame format: `header | ciphertext and tag | IV (12 bytes) | key index
+  (1 byte)`. The header stays in clear text so that the SFU and the
+  depacketizer keep working (Opus: 1 byte, VP8 key frame: 10 bytes, VP8 delta
+  frame: 3 bytes) and is authenticated as AES-GCM additional data. Without a
+  key, outgoing frames are dropped instead of being sent unencrypted.
+- The safety code is 6 groups of 5 digits taken from SHA-256 over the sorted
+  `user id:public key` lines of all members.
 - Limitations, shown in the UI: browsers without Encoded Transform cannot join
   an E2EE channel; the server still sees metadata (who talks when, audio
   levels).
@@ -505,8 +520,38 @@ Messages are JSON envelopes:
 
 - **Stack:** React, TypeScript, Vite, Tailwind CSS, Zustand stores,
   TanStack Query for REST, React Router, i18next (English and German),
-  `vite-plugin-pwa` (Workbox) for the service worker.
-- **Audio engine (per tab, one `AudioContext`):**
+  `vite-plugin-pwa` (Workbox, `injectManifest`) for the service worker.
+- **Layers (`web/src`):**
+
+| Directory | Content |
+|---|---|
+| `api/` | REST client (`http.ts`), WebSocket client (`ws.ts`), typed wire format (`types.ts`), WebAuthn conversion, permission bits |
+| `stores/` | Zustand stores: session, real-time state (pure reducer over server events), message history with optimistic sends, voice, calls, preferences, toasts |
+| `audio/` | Audio engine, gate (VAD/PTT) worklet, RNNoise, devices, push-to-talk, companion client, interface sounds, mixer math |
+| `rtc/` | SFU session, P2P call session, connection statistics, quality governor, SDP helpers, E2EE worker and key management |
+| `app/` | Router with route guards, connection wiring between the socket and the stores |
+| `pages/`, `components/` | Sign-in, registration, MFA enrollment, application shell; stage 5 adds the full UI |
+| `i18n/` | English and German texts; German is type-checked against the English keys |
+| `pwa/` | Service worker (precache, navigation fallback, Web Push), registration and update prompt |
+
+- **Session:** the access token lives in memory only. On start the app calls
+  `/api/auth/refresh` (HttpOnly cookie, header `X-Helium-Request: 1`); a
+  token is renewed 60 s before it expires, and a request that fails with
+  `401 unauthenticated` is refreshed and retried once. Refreshes are
+  serialised across tabs with the Web Locks API because refresh tokens rotate
+  and a reused one revokes the session. Session-ending errors
+  (`session_invalid`, `account_disabled`, `banned`, ...) sign the tab out.
+  OIDC results arrive as URL fragments (`/#sso=1`, `/login#mfa=...`,
+  `/login#error=...`) and are removed from the address bar immediately.
+- **WebSocket:** one connection per tab (`helium.v1`). The client sends the
+  token as first frame, correlates requests with `ack`/`error` by id, pings
+  every 30 s, and reconnects with full-jitter backoff (1 s base, 30 s cap;
+  at least 10 s after close code 4008 and 1 s after 4010). Close codes 4001
+  and 4004 refresh the token before reconnecting, 4003 signs the tab out. A
+  new `ready` replaces the whole real-time state; loaded message histories
+  are marked stale and reloaded. Voice sessions are rejoined automatically
+  after a reconnect.
+- **Audio engine (per tab, one 48 kHz `AudioContext`):**
 
 ```
 getUserMedia (echoCancellation, autoGainControl, noiseSuppression*)
@@ -514,26 +559,66 @@ getUserMedia (echoCancellation, autoGainControl, noiseSuppression*)
    ▼
 MediaStreamSource ─▶ RNNoise AudioWorklet (WASM, optional) ─▶ GainNode (mic gain)
    │                                                               │
-   │                                    AnalyserNode (meter, VAD) ◀┤
    │                                                               ▼
-   │                         VAD gate / PTT gate ─▶ MediaStreamDestination ─▶ RTCRtpSender (Opus)
+   │                  gate AudioWorklet (level meter, VAD / PTT / mute) ─▶ MediaStreamDestination ─▶ RTCRtpSender (Opus)
    ▼
 loopback self-test (local only)
 
-RTCRtpReceiver slot k ─▶ GainNode (per-user volume 0-200 %, ducking) ─▶ master GainNode (deafen) ─▶ setSinkId(output device)
+RTCRtpReceiver slot k ─▶ GainNode (per-user volume 0-200 %, ducking) ─▶ master GainNode (output volume, deafen) ─▶ destination (setSinkId)
 ```
 
   `*` browser noise suppression is disabled when RNNoise is active, so the two
   do not fight each other.
-- **Push-to-talk:** a configurable key in the focused tab, plus an optional
-  local companion (`ws://127.0.0.1:47321`, token-paired, origin-checked) that
-  forwards global hotkeys because browsers cannot capture keys in the
-  background.
+  - The gate runs in an AudioWorklet so that background tabs are not
+    throttled. Voice activity uses the RMS level with a threshold (default
+    -50 dBFS), 6 dB hysteresis and a hold time (default 300 ms); the gain
+    ramps with 5 ms attack and 60 ms release to avoid clicks.
+  - The send track of the `MediaStreamDestination` survives device changes,
+    so switching microphones needs no renegotiation.
+  - Remote audio is routed through Web Audio; Chromium additionally needs the
+    stream attached to a muted media element before Web Audio receives it.
+  - Per-user volume and mute are stored on the server
+    (`/api/users/me/volumes`). While a priority speaker talks, everybody else
+    is ducked by 12 dB (100 ms down, 400 ms up).
+  - Interface sounds (join, leave, mute, message, call) are synthesised with
+    Web Audio; packs: classic, soft, off.
+- **Voice (SFU) session:** two `RTCPeerConnection`s per channel as described
+  in section 5. The subscriber offer comes from the server after
+  `voice.join`; the client maps its audio slots to users through the
+  `voice.slots` events and `a=msid` lines, asks for `stereo=1` in its answer
+  and publishes microphone, camera (simulcast `q`/`h`/`f`) and screen through
+  the publisher connection. Codec order prefers VP8 (VP8 only with E2EE). A
+  quality governor lowers the requested video layer when packet loss exceeds
+  8 % or the available bandwidth per video falls below 300 kbit/s, and raises
+  it again after 10 good seconds.
+- **Calls:** 1:1 calls use "perfect negotiation" (the callee is the polite
+  peer) over `call.signal`; the caller restarts ICE once if the connection
+  fails. Starting or accepting a call leaves the voice channel.
+- **Push-to-talk:** a configurable key or mouse button in the focused tab
+  (ignored while typing in text fields), with a configurable release delay,
+  plus an optional local companion that forwards global hotkeys because
+  browsers cannot capture keys in the background. Companion protocol
+  (WebSocket `ws://127.0.0.1:47321`, subprotocol `helium-companion.v1`): the
+  app sends `{"t":"hello","token":"<pairing token>"}`; the companion checks
+  the token and the `Origin` header and answers `{"t":"ok"}` (or closes with
+  4001), then sends `{"t":"ptt","active":true|false}` and
+  `{"t":"action","action":"toggle_mute"|"toggle_deafen"}`.
+- **Preferences:** account-wide audio settings are stored on the server
+  (`/api/users/me/settings`, key `audio`) and cached in `localStorage`;
+  device choices and the companion token stay on the device. Stored values
+  are validated against the schema before use.
 - **Connection HUD:** `RTCPeerConnection.getStats()` every second: RTT,
-  jitter, packet loss, codec, candidate type (host/srflx/relay).
+  jitter, packet loss, bitrate, codec, candidate type (host/srflx/relay).
+- **PWA:** the service worker precaches the build (including the RNNoise
+  WASM files), serves the app shell for navigations except `/api` and `/ws`,
+  shows Web Push notifications (only same-origin paths are opened on click)
+  and re-registers expired push subscriptions. New versions are announced in
+  the app and activated on request.
 - **Security:** access token kept in memory only; refresh via HttpOnly
-  cookie; no `dangerouslySetInnerHTML` (Markdown rendered to React elements
-  with an allow-list); all assets self-hosted (no CDNs, no external fonts).
+  cookie; no `dangerouslySetInnerHTML` (enforced by ESLint; Markdown is
+  rendered to React elements with an allow-list); no inline scripts; all
+  assets self-hosted (no CDNs, no external fonts). The end-to-end tests run
+  under the production Content Security Policy.
 
 ## 8. Security architecture
 
@@ -699,7 +784,8 @@ use `inet` containment (`<<=`) on CIDR ranges.
 
 Set by Caddy for every response: `Strict-Transport-Security`,
 `Content-Security-Policy` (`default-src 'self'`, no inline scripts, `wasm-unsafe-eval`
-only for RNNoise, `frame-ancestors 'none'`, `connect-src 'self' wss://<host>`),
+only for RNNoise, `frame-ancestors 'none'`, `connect-src 'self' wss://<host> ws://127.0.0.1:47321`
+(the loopback address is the optional push-to-talk companion)),
 `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`,
 `Cross-Origin-Resource-Policy: same-origin` and a `Permissions-Policy` that
@@ -914,13 +1000,13 @@ that.
 
 ## 13. Repository structure
 
-Legend: ✅ delivered in stage 1, 🔜 later stage (number).
+Legend: ✅ delivered (stages 1-4), 🔜 later stage (number).
 
 ```
 Helium/
 ├── .github/
 │   ├── workflows/
-│   │   ├── ci.yml                       ✅ shellcheck, compose/Caddyfile validation, migration test (Go/web jobs added in 2/4)
+│   │   ├── ci.yml                       ✅ shellcheck, compose/Caddyfile validation, migrations, Go server, web app, end-to-end tests
 │   │   └── release.yml                  🔜 2  build check + GitHub release from tag
 │   ├── ISSUE_TEMPLATE/                  🔜 2
 │   ├── PULL_REQUEST_TEMPLATE.md         🔜 2
@@ -936,8 +1022,9 @@ Helium/
 │           └── 10-helium-app-role.sh    ✅ least-privileged runtime role
 ├── docs/
 │   ├── architecture.md                  ✅ this document
+│   ├── development.md                   ✅ local setup, checks, end-to-end tests
 │   ├── operations.md                    🔜 2  monitoring, key rotation, troubleshooting
-│   └── api.md                           ✅ REST reference (stage 2), WebSocket in stage 3
+│   └── api.md                           ✅ REST and WebSocket reference
 ├── scripts/
 │   ├── install.sh                       ✅ cross-distro installer
 │   ├── update.sh                        ✅ updater with backup and rollback
@@ -952,26 +1039,29 @@ Helium/
 │   │   ├── 000001_init.{up,down}.sql            ✅
 │   │   ├── 000002_seed_defaults.{up,down}.sql   ✅
 │   │   ├── 000003_auth_refinements.{up,down}.sql ✅ passkey records, revocation reasons
+│   │   ├── 000004_default_channels.{up,down}.sql ✅ "general" and "Lounge" on fresh installs
 │   │   └── embed.go                     ✅
 │   └── internal/
 │       ├── app/ config/ version/ db/ store/ httpapi/        ✅
 │       ├── auth/ keys/ mfa/ passkeys/ oidc/ rbac/ audit/    ✅
 │       ├── ratelimit/ settings/ updates/ workers/ apperr/   ✅
-│       ├── realtime/ sfu/ turn/ chat/ files/                🔜 3
-│       ├── channels/ moderation/ linkpreview/ push/ metrics/ 🔜 3
+│       ├── realtime/ sfu/ turn/ chat/ files/                ✅
+│       ├── channels/ linkpreview/ push/ netguard/ rdb/      ✅
 ├── web/                                 React + TypeScript + Vite + Tailwind
-│   ├── package.json / package-lock.json 🔜 4
-│   ├── vite.config.ts / tailwind config 🔜 4
-│   ├── index.html                       🔜 4
-│   ├── public/ (icons, sounds, rnnoise wasm, manifest) 🔜 4
+│   ├── package.json / package-lock.json ✅
+│   ├── vite.config.ts, tsconfig*.json, eslint.config.js ✅ (Tailwind 4 is configured in src/index.css)
+│   ├── index.html                       ✅
+│   ├── playwright.config.ts, e2e/      ✅ end-to-end tests
+│   ├── public/icons/                    ✅ (sounds are synthesised; RNNoise WASM is bundled from npm)
 │   └── src/
-│       ├── app/ (router, providers)     🔜 4
-│       ├── api/ (REST client, WS client)🔜 4
-│       ├── stores/                      🔜 4
-│       ├── audio/ (engine, VAD, PTT, RNNoise worklet, ducking) 🔜 4
-│       ├── rtc/ (SFU + P2P sessions, E2EE worker, stats)       🔜 4
-│       ├── i18n/ (en, de)               🔜 4
-│       ├── pwa/ (service worker, push)  🔜 4
+│       ├── app/ (router, providers)     ✅
+│       ├── api/ (REST client, WS client)✅
+│       ├── stores/                      ✅
+│       ├── audio/ (engine, VAD, PTT, RNNoise worklet, ducking) ✅
+│       ├── rtc/ (SFU + P2P sessions, E2EE worker, stats)       ✅
+│       ├── i18n/ (en, de)               ✅
+│       ├── pwa/ (service worker, push)  ✅
+│       ├── pages/ (auth flows, app shell) ✅
 │       └── components/ features/        🔜 5  sidebar, voice stage, video grid, chat, settings, admin
 ├── .dockerignore                        ✅
 ├── .env.example                         ✅
@@ -994,6 +1084,6 @@ Helium/
 | 4 | Frontend core: routing, auth/MFA flows, state, WebRTC/audio engine (VAD, PTT, per-user volume, RNNoise), i18n, PWA |
 | 5 | UI: channel sidebar, voice stage with speaking indicators, video/screen grid, chat and uploader, user settings, admin dashboard (metrics, updates, audit log, backups) |
 
-The stack is not runnable end to end until stages 2 and 4 provide
-`server/go.mod` and `web/package.json`; the deployment files in stage 1 are
-final and do not change shape in later stages.
+Since stage 4 the stack runs end to end (`server/go.mod` and
+`web/package.json` exist); the deployment files of stage 1 did not change
+shape.

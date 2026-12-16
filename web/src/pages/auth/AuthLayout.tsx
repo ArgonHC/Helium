@@ -1,0 +1,35 @@
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { LanguageSwitcher } from '../../components/LanguageSwitcher'
+import { Logo } from '../../components/ui'
+import { useAuthConfig } from './useAuthConfig'
+
+export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
+  const { t } = useTranslation()
+  const config = useAuthConfig()
+  const serverName = config.data?.server_name ?? 'Helium'
+  return (
+    <div className="flex min-h-full flex-col items-center justify-center px-4 py-10">
+      <main className="w-full max-w-sm">
+        <div className="mb-6 flex flex-col items-center gap-3 text-center">
+          <Logo size={48} />
+          <div>
+            <p className="text-sm text-muted">{serverName}</p>
+            <h1 className="text-2xl font-semibold">{title}</h1>
+            {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+          </div>
+        </div>
+        <div className="rounded-xl border border-border bg-surface p-6 shadow-xl shadow-black/20">{children}</div>
+        {config.data?.server_description && (
+          <p className="mt-4 text-center text-xs text-muted">{config.data.server_description}</p>
+        )}
+      </main>
+      <footer className="mt-8 flex items-center gap-4 text-xs text-faint">
+        <LanguageSwitcher />
+        <span>
+          {t('app.poweredBy')} · v{__HELIUM_VERSION__}
+        </span>
+      </footer>
+    </div>
+  )
+}
