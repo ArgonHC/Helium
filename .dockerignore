@@ -1,0 +1,13 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+backups
+docs
+**/node_modules
+**/dist
+**/.vite
+**/coverage
+**/*.log
+**/.DS_Store

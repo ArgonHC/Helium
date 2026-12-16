@@ -1,0 +1,22 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+docker-compose.override.yml
+
+# Runtime data
+backups/
+*.log
+
+# Build output
+server/bin/
+web/node_modules/
+web/dist/
+web/.vite/
+coverage/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store

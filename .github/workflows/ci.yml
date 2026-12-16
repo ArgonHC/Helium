@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shell:
+    name: Shell scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          shellcheck -x -P SCRIPTDIR scripts/*.sh scripts/lib/*.sh deploy/caddy/entrypoint.sh deploy/postgres/initdb/*.sh
+      - name: bash syntax
+        run: for f in scripts/*.sh scripts/lib/*.sh; do bash -n "$f"; done
+
+  deploy-config:
+    name: Compose and Caddy configuration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: docker compose config
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          COMPOSE_PROFILES=clamav docker compose config --services
+      - name: caddy validate (Let's Encrypt mode)
+        run: |
+          docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -e HELIUM_DOMAIN=chat.example.com -e HELIUM_UPLOAD_MAX_MB=100 \
+            -e HELIUM_CADDY_ACME_OPTIONS="email admin@example.com" -e HELIUM_CADDY_TLS="" \
+            caddy:2.11-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: caddy validate (internal CA mode)
+        run: |
+          docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -e HELIUM_DOMAIN=localhost -e HELIUM_UPLOAD_MAX_MB=100 \
+            -e HELIUM_CADDY_ACME_OPTIONS="local_certs" -e HELIUM_CADDY_TLS="tls internal" \
+            caddy:2.11-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+  migrations:
+    name: Database migrations
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: helium
+          POSTGRES_USER: helium
+          POSTGRES_PASSWORD: ci-owner-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U helium -d helium"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: helium
+      PGPASSWORD: ci-owner-password
+      PGDATABASE: helium
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create runtime role
+        run: POSTGRES_USER=helium POSTGRES_DB=helium POSTGRES_APP_PASSWORD=ci-app-password sh deploy/postgres/initdb/10-helium-app-role.sh
+      - name: Up, down, up
+        run: |
+          set -e
+          run() { psql -v ON_ERROR_STOP=1 -q -f "server/migrations/$1.sql"; }
+          run 000001_init.up; run 000002_seed_defaults.up
+          run 000002_seed_defaults.down; run 000001_init.down
+          run 000001_init.up; run 000002_seed_defaults.up
+      - name: Privilege and audit log checks
+        env:
+          APP: "postgresql://helium_app:ci-app-password@localhost:5432/helium"
+        run: |
+          set -e
+          psql "$APP" -v ON_ERROR_STOP=1 -c "INSERT INTO audit_log (action) VALUES ('system.ci.test')"
+          test "$(psql "$APP" -tAc "SELECT count(*) FROM roles WHERE system_key IS NOT NULL")" = "4"
+          test -z "$(psql "$APP" -tAc "SELECT helium_audit_verify()")"
+          if psql "$APP" -c "DELETE FROM audit_log" 2>/dev/null; then echo "audit_log must be append-only"; exit 1; fi
+          if psql "$APP" -c "CREATE TABLE ci_should_fail (id int)" 2>/dev/null; then echo "helium_app must not create tables"; exit 1; fi
+          if psql -c "UPDATE audit_log SET action = 'x.y'" 2>/dev/null; then echo "owner must not update audit_log"; exit 1; fi
+          echo "all checks passed"
