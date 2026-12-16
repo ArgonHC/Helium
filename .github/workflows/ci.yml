@@ -17,7 +17,7 @@ jobs:
     name: Shell scripts
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: shellcheck
         run: |
           shellcheck --version
@@ -29,7 +29,7 @@ jobs:
     name: Compose and Caddy configuration
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: docker compose config
         run: |
           cp .env.example .env
@@ -68,7 +68,7 @@ jobs:
       PGPASSWORD: ci-owner-password
       PGDATABASE: helium
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Create runtime role
         run: POSTGRES_USER=helium POSTGRES_DB=helium POSTGRES_APP_PASSWORD=ci-app-password sh deploy/postgres/initdb/10-helium-app-role.sh
       - name: Up, down, up
