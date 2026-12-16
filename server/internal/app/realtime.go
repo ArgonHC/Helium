@@ -1,0 +1,89 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+
+	"github.com/ArgonHC/Helium/server/internal/channels"
+	"github.com/ArgonHC/Helium/server/internal/chat"
+	"github.com/ArgonHC/Helium/server/internal/files"
+	"github.com/ArgonHC/Helium/server/internal/linkpreview"
+	"github.com/ArgonHC/Helium/server/internal/push"
+	"github.com/ArgonHC/Helium/server/internal/realtime"
+	"github.com/ArgonHC/Helium/server/internal/sfu"
+	"github.com/ArgonHC/Helium/server/internal/turn"
+	"github.com/ArgonHC/Helium/server/internal/version"
+)
+
+// InitRealtime creates the messaging, file and media services and opens the
+// SFU's UDP port. It is not needed by the administrative CLI commands.
+func (a *App) InitRealtime(ctx context.Context) error {
+	if a.Hub != nil {
+		return nil
+	}
+	cfg := a.Config
+	a.Channels = channels.New(a.Store)
+	if err := a.Channels.Reload(ctx); err != nil {
+		return fmt.Errorf("load channels: %w", err)
+	}
+	var err error
+	a.Files, err = files.New(a.Store, a.Settings, files.Options{
+		DataDir: cfg.DataDir, RootKey: cfg.EncryptionKey, ClamAVAddr: cfg.ClamAVAddr, Log: a.Log,
+	})
+	if err != nil {
+		return err
+	}
+	a.Push, err = push.New(a.Store, cfg.EncryptionKey, cfg.PublicURL, a.Log)
+	if err != nil {
+		return err
+	}
+	a.Previews = linkpreview.New(a.Store, a.Files, a.Settings, a.Limiter, a.Log)
+	a.TURN = turn.New(cfg.TURNSecret, cfg.Domain, cfg.TURNPort, cfg.TURNTTL)
+	a.Chat = &chat.Service{
+		Store: a.Store, Channels: a.Channels, Files: a.Files, Settings: a.Settings, Limiter: a.Limiter,
+		Audit: a.Audit, Notifier: a.Push, Previewer: a.Previews, Roles: a.Auth, Log: a.Log,
+	}
+	origin := cfg.PublicURL
+	if u, err := url.Parse(cfg.PublicURL); err == nil {
+		origin = u.Host
+	}
+	a.Hub = realtime.New(realtime.Deps{
+		Store: a.Store, Auth: a.Auth, Channels: a.Channels, Chat: a.Chat, Files: a.Files, TURN: a.TURN,
+		Settings: a.Settings, Limiter: a.Limiter, Audit: a.Audit, Notifier: a.Push, Origins: []string{origin},
+		ServerVer: version.Version, Log: a.Log, ClientIP: a.clientIP,
+	})
+	a.Chat.Publisher = a.Hub
+	a.SFU, err = sfu.New(sfu.Config{UDPPort: cfg.SFUUDPPort, PublicIP: cfg.PublicIP, Log: a.Log}, a.Hub)
+	if err != nil {
+		a.Files.Close()
+		a.Hub = nil
+		return err
+	}
+	a.Hub.SetSFU(a.SFU)
+	if err := a.Store.FailDanglingCalls(ctx); err != nil {
+		a.Log.Warn("close dangling calls", "error", err)
+	}
+	a.Hub.Start()
+	return nil
+}
+
+// closeRealtime stops the hub and releases the media port.
+func (a *App) closeRealtime() {
+	if a.Hub != nil {
+		a.Hub.Shutdown()
+	}
+	if a.SFU != nil {
+		a.SFU.Close()
+	}
+	if a.Files != nil {
+		_ = a.Files.Close()
+	}
+}
+
+// clientIP returns the address of the client as determined by the API's
+// trusted proxy handling.
+func (a *App) clientIP(r *http.Request) string {
+	return a.api().ClientIP(r)
+}

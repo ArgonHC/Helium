@@ -298,3 +298,11 @@ func (a *API) requireAny(perms ...rbac.Permissions) func(http.Handler) http.Hand
 		})
 	}
 }
+
+// ClientIP returns the client address determined by the realIP middleware.
+func (a *API) ClientIP(r *http.Request) string {
+	if ip := clientIPFrom(r.Context()); ip != nil {
+		return ip.String()
+	}
+	return peerAddr(r.RemoteAddr).String()
+}

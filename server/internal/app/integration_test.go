@@ -134,7 +134,7 @@ func setup(t *testing.T) (*app.App, string) {
 		DatabaseURL: appURL, RedisURL: redisURL,
 		JWTSecret: keys.RandomBytes(32), EncryptionKey: keys.RandomBytes(32), TURNSecret: keys.RandomToken(24),
 		UploadMaxMB: 25, RegistrationMode: "open", UpdateCheckInterval: 24 * time.Hour,
-		UpdateRepository: "ArgonHC/Helium",
+		UpdateRepository: "ArgonHC/Helium", DataDir: t.TempDir(), TURNPort: 3478, TURNTTL: time.Hour,
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ctx := context.Background()
@@ -152,6 +152,9 @@ func setup(t *testing.T) (*app.App, string) {
 	}
 	if _, err := a.Auth.CreateUser(ctx, auth.CreateUserInput{Username: "admin", Password: adminPassword, RoleIDs: []string{role.ID}}); err != nil {
 		t.Fatal(err)
+	}
+	if err := a.InitRealtime(ctx); err != nil {
+		t.Fatalf("realtime: %v", err)
 	}
 	srv := httptest.NewServer(a.Handler(time.Now()))
 	t.Cleanup(srv.Close)

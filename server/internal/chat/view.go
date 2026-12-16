@@ -1,0 +1,83 @@
+package chat
+
+import (
+	"time"
+
+	"github.com/ArgonHC/Helium/server/internal/store"
+)
+
+// View is the client representation of a message.
+type View struct {
+	ID               string           `json:"id"`
+	ChannelID        *string          `json:"channel_id,omitempty"`
+	DMID             *string          `json:"dm_id,omitempty"`
+	AuthorID         *string          `json:"author_id"`
+	Kind             string           `json:"kind"`
+	Content          string           `json:"content"`
+	ReplyToID        *string          `json:"reply_to_id"`
+	MentionsEveryone bool             `json:"mentions_everyone"`
+	Mentions         []string         `json:"mentions"`
+	Attachments      []AttachmentView `json:"attachments"`
+	Embeds           []EmbedView      `json:"embeds"`
+	CreatedAt        time.Time        `json:"created_at"`
+	EditedAt         *time.Time       `json:"edited_at"`
+	Nonce            string           `json:"nonce,omitempty"`
+}
+
+// AttachmentView is a file attached to a message.
+type AttachmentView struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	MimeType string `json:"mime_type"`
+	Size     int64  `json:"size"`
+	Width    *int   `json:"width,omitempty"`
+	Height   *int   `json:"height,omitempty"`
+	URL      string `json:"url"`
+}
+
+// EmbedView is a link preview.
+type EmbedView struct {
+	URL         string  `json:"url"`
+	Title       *string `json:"title"`
+	Description *string `json:"description"`
+	SiteName    *string `json:"site_name"`
+	ImageURL    *string `json:"image_url"`
+}
+
+// View converts a stored message.
+func (s *Service) View(m *store.Message) View {
+	v := View{
+		ID: m.ID, ChannelID: m.ChannelID, DMID: m.DMID, AuthorID: m.AuthorID, Kind: m.Kind,
+		Content: m.Content, ReplyToID: m.ReplyToID, MentionsEveryone: m.MentionsEveryone,
+		Mentions: m.Mentions, CreatedAt: m.CreatedAt, EditedAt: m.EditedAt,
+		Attachments: make([]AttachmentView, 0, len(m.Attachments)),
+		Embeds:      make([]EmbedView, 0, len(m.LinkPreviews)),
+	}
+	if v.Mentions == nil {
+		v.Mentions = []string{}
+	}
+	for _, f := range m.Attachments {
+		v.Attachments = append(v.Attachments, AttachmentView{
+			ID: f.ID, Name: f.OriginalName, MimeType: f.MimeType, Size: f.SizeBytes,
+			Width: f.Width, Height: f.Height, URL: s.Files.URL(f.ID),
+		})
+	}
+	for _, p := range m.LinkPreviews {
+		e := EmbedView{URL: p.URL, Title: p.Title, Description: p.Description, SiteName: p.SiteName}
+		if p.ImageFileID != nil {
+			u := s.Files.URL(*p.ImageFileID)
+			e.ImageURL = &u
+		}
+		v.Embeds = append(v.Embeds, e)
+	}
+	return v
+}
+
+// Views converts a list of messages.
+func (s *Service) Views(msgs []*store.Message) []View {
+	out := make([]View, len(msgs))
+	for i, m := range msgs {
+		out[i] = s.View(m)
+	}
+	return out
+}

@@ -247,6 +247,7 @@ func (a *API) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	a.Hub.UserChanged(ctx, u.ID)
 	v, err := a.userWithRoles(ctx, u)
 	if err != nil {
 		a.fail(w, r, err)
@@ -309,6 +310,7 @@ func (a *API) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.Audit.Log(ctx, audit.Event{Action: "user.updated", TargetType: "user", TargetID: u.ID, Metadata: changed})
+	a.Hub.UserChanged(ctx, u.ID)
 	v, err := a.userWithRoles(ctx, u)
 	if err != nil {
 		a.fail(w, r, err)
@@ -352,6 +354,11 @@ func (a *API) adminSetStatus(status, action, from string) http.HandlerFunc {
 		}
 		a.Audit.Log(ctx, audit.Event{Action: action, TargetType: "user", TargetID: u.ID,
 			Metadata: map[string]any{"username": u.Username, "previous_status": target.AccountStatus}})
+		if status == store.StatusDisabled {
+			a.Hub.DisconnectUser(u.ID, "account_disabled")
+		} else {
+			a.Hub.UserChanged(ctx, u.ID)
+		}
 		v, err := a.userWithRoles(ctx, u)
 		if err != nil {
 			a.fail(w, r, err)
@@ -381,6 +388,7 @@ func (a *API) adminSetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	a.Audit.Log(ctx, audit.Event{Action: "user.password.reset", TargetType: "user", TargetID: target.ID,
 		Metadata: map[string]any{"username": target.Username}})
+	a.Hub.DisconnectUser(target.ID, "password_reset")
 	noContent(w)
 }
 
@@ -398,6 +406,7 @@ func (a *API) adminRevokeSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	a.Audit.Log(ctx, audit.Event{Action: "auth.session.revoked_all", TargetType: "user", TargetID: target.ID,
 		Metadata: map[string]any{"count": n, "by_admin": true}})
+	a.Hub.DisconnectUser(target.ID, "sessions_revoked")
 	writeJSON(w, http.StatusOK, map[string]any{"revoked": n})
 }
 
@@ -411,6 +420,7 @@ func (a *API) adminResetMFA(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	a.Hub.DisconnectUser(target.ID, "mfa_reset")
 	noContent(w)
 }
 
@@ -493,6 +503,7 @@ func (a *API) adminSetRoles(w http.ResponseWriter, r *http.Request) {
 	}
 	a.Audit.Log(ctx, audit.Event{Action: "user.roles.changed", TargetType: "user", TargetID: target.ID,
 		Metadata: map[string]any{"added": added, "removed": removed}})
+	a.Hub.UserChanged(ctx, target.ID)
 	v, err := a.userWithRoles(ctx, target)
 	if err != nil {
 		a.fail(w, r, err)
@@ -523,6 +534,7 @@ func (a *API) adminDeleteUser(w http.ResponseWriter, r *http.Request) {
 	a.Auth.InvalidateUser(ctx, target.ID)
 	a.Audit.Log(ctx, audit.Event{Action: "user.deleted", TargetType: "user", TargetID: target.ID,
 		Metadata: map[string]any{"username": target.Username}})
+	a.Hub.UserDeleted(target.ID)
 	noContent(w)
 }
 
@@ -698,6 +710,7 @@ func (a *API) adminUpdateRole(w http.ResponseWriter, r *http.Request) {
 			"name": role.Name, "permissions_before": old.Permissions, "permissions": role.Permissions,
 			"position_before": old.Position, "position": role.Position,
 		}})
+	a.Hub.RolesChanged(ctx)
 	writeJSON(w, http.StatusOK, map[string]any{"role": viewRole(role)})
 }
 
@@ -750,6 +763,7 @@ func (a *API) adminDeleteRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.Audit.Log(ctx, audit.Event{Action: "role.deleted", TargetType: "role", TargetID: id, Metadata: map[string]any{"name": role.Name}})
+	a.Hub.RolesChanged(ctx)
 	noContent(w)
 }
 

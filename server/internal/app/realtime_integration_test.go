@@ -1,0 +1,379 @@
+package app_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/ArgonHC/Helium/server/internal/app"
+	"github.com/ArgonHC/Helium/server/internal/auth"
+	"github.com/ArgonHC/Helium/server/internal/store"
+)
+
+type wsClient struct {
+	t    *testing.T
+	conn *websocket.Conn
+	ctx  context.Context
+}
+
+type frame struct {
+	T  string         `json:"t"`
+	ID string         `json:"id"`
+	D  map[string]any `json:"d"`
+}
+
+func dialWS(t *testing.T, base, token string) (*wsClient, frame) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	t.Cleanup(cancel)
+	u := "ws" + strings.TrimPrefix(base, "http") + "/ws"
+	conn, _, err := websocket.Dial(ctx, u, &websocket.DialOptions{
+		Subprotocols: []string{"helium.v1"},
+		HTTPHeader:   http.Header{"Origin": []string{"https://localhost"}},
+	})
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	conn.SetReadLimit(4 << 20)
+	t.Cleanup(func() { conn.CloseNow() })
+	c := &wsClient{t: t, conn: conn, ctx: ctx}
+	c.send("auth", "", map[string]string{"token": token})
+	ready := c.waitFor("ready")
+	return c, ready
+}
+
+func (c *wsClient) send(typ, id string, data any) {
+	c.t.Helper()
+	b, _ := json.Marshal(map[string]any{"t": typ, "id": id, "d": data})
+	if err := c.conn.Write(c.ctx, websocket.MessageText, b); err != nil {
+		c.t.Fatalf("ws write: %v", err)
+	}
+}
+
+// waitFor reads frames until one of the given type (or an ack/error for
+// id) arrives.
+func (c *wsClient) waitFor(typ string) frame {
+	c.t.Helper()
+	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
+	defer cancel()
+	for {
+		_, data, err := c.conn.Read(ctx)
+		if err != nil {
+			c.t.Fatalf("waiting for %s: %v", typ, err)
+		}
+		var f frame
+		if err := json.Unmarshal(data, &f); err != nil {
+			c.t.Fatalf("invalid frame %s", data)
+		}
+		if f.T == typ {
+			return f
+		}
+	}
+}
+
+func (c *wsClient) request(typ, id string, data any) frame {
+	c.t.Helper()
+	c.send(typ, id, data)
+	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
+	defer cancel()
+	for {
+		_, raw, err := c.conn.Read(ctx)
+		if err != nil {
+			c.t.Fatalf("waiting for reply to %s: %v", typ, err)
+		}
+		var f frame
+		_ = json.Unmarshal(raw, &f)
+		if (f.T == "ack" || f.T == "error") && f.ID == id {
+			return f
+		}
+	}
+}
+
+func createUser(t *testing.T, a *app.App, name, roleKey string) {
+	t.Helper()
+	ctx := context.Background()
+	role, err := a.Store.GetRoleBySystemKey(ctx, roleKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Auth.CreateUser(ctx, auth.CreateUserInput{Username: name, Password: adminPassword, RoleIDs: []string{role.ID}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func login(t *testing.T, base, name string) (*client, string) {
+	c := &client{t: t, base: base}
+	r := c.expect(c.do("POST", "/api/auth/login", map[string]string{"login": name, "password": adminPassword}), 200, name+" login")
+	if r.body["mfa_enrollment_required"] == true {
+		t.Fatalf("%s must not need MFA enrolment", name)
+	}
+	c.token = str(r.body, "access_token")
+	r = c.expect(c.do("GET", "/api/users/me", nil), 200, "me")
+	return c, str(r.body["user"].(map[string]any), "id")
+}
+
+// pngWithText builds a PNG that carries a tEXt chunk with secret.
+func pngWithText(t *testing.T, secret string) []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	for i := range 16 {
+		img.Set(i, i, color.RGBA{255, 0, 0, 255})
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	b := buf.Bytes()
+	data := []byte("Comment\x00" + secret)
+	chunk := binary.BigEndian.AppendUint32(nil, uint32(len(data)))
+	body := append([]byte("tEXt"), data...)
+	chunk = append(chunk, body...)
+	chunk = binary.BigEndian.AppendUint32(chunk, crc32.ChecksumIEEE(body))
+	at := 8 + 25 // after the signature and IHDR
+	out := append([]byte{}, b[:at]...)
+	out = append(out, chunk...)
+	return append(out, b[at:]...)
+}
+
+func (c *client) upload(path, name string, content []byte) resp {
+	c.t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	fw, _ := mw.CreateFormFile("file", name)
+	_, _ = fw.Write(content)
+	_ = mw.Close()
+	req, _ := http.NewRequest("POST", c.base+path, &body)
+	if strings.HasSuffix(path, "/avatar") {
+		req.Method = "PUT"
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	out := resp{status: res.StatusCode, header: res.Header}
+	raw, _ := io.ReadAll(res.Body)
+	_ = json.Unmarshal(raw, &out.body)
+	return out
+}
+
+func TestRealtime(t *testing.T) {
+	a, base := setup(t)
+	createUser(t, a, "mod", "moderator")
+	createUser(t, a, "ulla", "user")
+	createUser(t, a, "uwe", "user")
+	ctx := context.Background()
+	mgr, err := a.Store.CreateRole(ctx, store.RoleInput{Name: "Channel Manager", Permissions: 1 << 3, Position: 400})
+	if err != nil {
+		t.Fatal(err)
+	}
+	modUser, err := a.Store.GetUserByLogin(ctx, "mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store.AddUserRole(ctx, modUser.ID, mgr.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	mod, _ := login(t, base, "mod")
+	ulla, ullaID := login(t, base, "ulla")
+	uwe, uweID := login(t, base, "uwe")
+
+	// --- Channels: moderators manage, members cannot.
+	ulla.expect(ulla.do("POST", "/api/channels", map[string]any{"kind": "text", "name": "nope"}), 403, "member creates channel")
+	r := mod.expect(mod.do("POST", "/api/channels", map[string]any{"kind": "category", "name": "Lobby"}), 201, "category")
+	catID := str(r.body, "id")
+	r = mod.expect(mod.do("POST", "/api/channels", map[string]any{"kind": "text", "name": "general", "parent_id": catID}), 201, "text channel")
+	textID := str(r.body, "id")
+	r = mod.expect(mod.do("POST", "/api/channels", map[string]any{
+		"kind": "voice", "name": "Talk", "parent_id": catID, "password": "secret-pw", "audio_bitrate": 96000,
+	}), 201, "voice channel")
+	voiceID := str(r.body, "id")
+	if r.body["has_password"] != true {
+		t.Fatalf("password not reported: %v", r.body)
+	}
+	mod.expect(mod.do("POST", "/api/channels", map[string]any{"kind": "text", "name": "x", "max_participants": 3}), 422, "voice option on text")
+	r = ulla.expect(ulla.do("GET", "/api/channels", nil), 200, "list channels")
+	if n := len(r.body["channels"].([]any)); n != 3 {
+		t.Fatalf("expected 3 visible channels, got %d", n)
+	}
+
+	// --- Temporary channels are limited per user.
+	uwe.expect(uwe.do("POST", "/api/channels", map[string]any{"kind": "voice", "name": "Uwe's room", "temporary": true, "parent_id": catID}), 201, "temp channel")
+	uwe.expect(uwe.do("POST", "/api/channels", map[string]any{"kind": "voice", "name": "Second", "temporary": true, "parent_id": catID}), 403, "temp channel limit")
+
+	// --- WebSocket: ready payload and live message delivery.
+	ws, ready := dialWS(t, base, ulla.token)
+	if ready.D["user_id"] != ullaID || len(ready.D["channels"].([]any)) < 3 {
+		t.Fatalf("unexpected ready payload: %v", ready.D)
+	}
+	r = uwe.expect(uwe.do("POST", "/api/channels/"+textID+"/messages", map[string]any{
+		"content": "hello <@" + ullaID + "> see https://example.invalid/page", "nonce": "n1",
+	}), 201, "send message")
+	msgID := str(r.body, "id")
+	if r.body["nonce"] != "n1" {
+		t.Fatalf("nonce not echoed: %v", r.body)
+	}
+	ev := ws.waitFor("message.created")
+	if ev.D["id"] != msgID {
+		t.Fatalf("unexpected event: %v", ev.D)
+	}
+	if m, _ := ev.D["mentions"].([]any); len(m) != 1 || m[0] != ullaID {
+		t.Fatalf("mention not parsed: %v", ev.D["mentions"])
+	}
+	r = ulla.expect(ulla.do("GET", "/api/read-states", nil), 200, "read states")
+	mentions := -1.0
+	for _, s := range r.body["read_states"].([]any) {
+		m := s.(map[string]any)
+		if m["channel_id"] == textID {
+			mentions, _ = m["mention_count"].(float64)
+		}
+	}
+	if mentions != 1 {
+		t.Fatalf("mention count = %v, want 1", mentions)
+	}
+	ulla.expect(ulla.do("POST", "/api/channels/"+textID+"/ack", map[string]string{"message_id": msgID}), 204, "ack")
+	ws.waitFor("read_state.updated")
+
+	r = ulla.expect(ulla.do("GET", "/api/channels/"+textID+"/messages?limit=10", nil), 200, "history")
+	if len(r.body["messages"].([]any)) != 1 {
+		t.Fatalf("history: %v", r.body)
+	}
+	r = ulla.expect(ulla.do("GET", "/api/search?q=hello", nil), 200, "search")
+	if len(r.body["messages"].([]any)) != 1 {
+		t.Fatalf("search: %v", r.body)
+	}
+	ulla.expect(ulla.do("PATCH", "/api/messages/"+msgID, map[string]string{"content": "hijack"}), 403, "edit foreign message")
+	uwe.expect(uwe.do("PATCH", "/api/messages/"+msgID, map[string]string{"content": "hello again"}), 200, "edit own message")
+	ws.waitFor("message.updated")
+	ulla.expect(ulla.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"content": "   "}), 422, "empty message")
+	ulla.expect(ulla.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"content": strings.Repeat("a", 4001)}), 422, "too long")
+
+	// --- Uploads: metadata is stripped, links are signed.
+	r = uwe.upload("/api/files", "../../photo.png", pngWithText(t, "GPS-SECRET"))
+	uwe.expect(r, 201, "upload")
+	fileID, fileURL := str(r.body, "id"), str(r.body, "url")
+	if str(r.body, "name") != "photo.png" || str(r.body, "mime_type") != "image/png" {
+		t.Fatalf("unexpected file view: %v", r.body)
+	}
+	res, err := http.Get(base + fileURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || bytes.Contains(content, []byte("GPS-SECRET")) || res.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("download: status %d, metadata stripped=%v", res.StatusCode, !bytes.Contains(content, []byte("GPS-SECRET")))
+	}
+	if _, err := png.Decode(bytes.NewReader(content)); err != nil {
+		t.Fatalf("downloaded PNG is invalid: %v", err)
+	}
+	res, _ = http.Get(base + strings.Replace(fileURL, "sig=", "sig=x", 1))
+	res.Body.Close()
+	if res.StatusCode != 403 {
+		t.Fatalf("tampered signature: status %d", res.StatusCode)
+	}
+	r = uwe.upload("/api/files", "evil.html", []byte("<!DOCTYPE html><html><script>alert(1)</script></html>"))
+	uwe.expect(r, 415, "blocked type")
+	uwe.expect(uwe.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"attachment_ids": []string{fileID}}), 201, "message with attachment")
+	ws.waitFor("message.created")
+	uwe.expect(uwe.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"attachment_ids": []string{fileID}}), 422, "attachment reuse")
+	r = uwe.upload("/api/users/me/avatar", "me.png", pngWithText(t, "x"))
+	uwe.expect(r, 200, "avatar")
+
+	// --- Moderation of messages.
+	mod.expect(mod.do("DELETE", "/api/messages/"+msgID, nil), 204, "moderator deletes message")
+	ev = ws.waitFor("message.deleted")
+	if ev.D["id"] != msgID {
+		t.Fatalf("unexpected delete event: %v", ev.D)
+	}
+
+	// --- Direct messages.
+	r = ulla.expect(ulla.do("POST", "/api/dms", map[string]string{"user_id": uweID}), 201, "open DM")
+	dmID := str(r.body, "id")
+	ulla.expect(ulla.do("POST", "/api/dms", map[string]string{"user_id": uweID}), 200, "open DM again")
+	uwe.expect(uwe.do("POST", "/api/dms/"+dmID+"/messages", map[string]any{"content": "psst"}), 201, "send DM")
+	ev = ws.waitFor("message.created")
+	if ev.D["dm_id"] != dmID {
+		t.Fatalf("unexpected DM event: %v", ev.D)
+	}
+	mod.expect(mod.do("GET", "/api/dms/"+dmID+"/messages", nil), 404, "foreign DM")
+
+	// --- Voice: password, join reply, SFU offer, moderation kick.
+	f := ws.request("voice.join", "j1", map[string]any{"channel_id": voiceID})
+	if f.T != "error" || f.D["code"] != "wrong_password" {
+		t.Fatalf("join without password: %v", f)
+	}
+	f = ws.request("voice.join", "j2", map[string]any{"channel_id": voiceID, "password": "secret-pw"})
+	if f.T != "ack" || f.D["channel_id"] != voiceID || len(f.D["ice_servers"].([]any)) == 0 {
+		t.Fatalf("join: %v", f)
+	}
+	if audio := f.D["audio"].(map[string]any); audio["bitrate"].(float64) != 96000 {
+		t.Fatalf("audio config: %v", audio)
+	}
+	offer := ws.waitFor("rtc.offer")
+	if !strings.Contains(offer.D["sdp"].(string), "opus") {
+		t.Fatal("subscriber offer has no Opus")
+	}
+	r = mod.expect(mod.do("GET", "/api/channels/"+voiceID+"/voice", nil), 200, "voice states")
+	if len(r.body["voice_states"].([]any)) != 1 {
+		t.Fatalf("voice states: %v", r.body)
+	}
+	mod.expect(mod.do("PUT", "/api/moderation/users/"+ullaID+"/voice", map[string]bool{"server_mute": true}), 200, "server mute")
+	mod.expect(mod.do("POST", "/api/moderation/users/"+ullaID+"/voice-kick", nil), 204, "voice kick")
+	ws.waitFor("voice.kicked")
+	ulla.expect(ulla.do("PUT", "/api/moderation/users/"+uweID+"/voice", map[string]bool{"server_mute": true}), 403, "member mutes member")
+
+	// --- Peer-to-peer calls: ring, accept, relay signaling, hang up.
+	ws2, _ := dialWS(t, base, uwe.token)
+	f = ws.request("call.invite", "c1", map[string]any{"user_id": uweID, "video": false})
+	if f.T != "ack" {
+		t.Fatalf("call invite: %v", f)
+	}
+	callID := f.D["call_id"]
+	in := ws2.waitFor("call.incoming")
+	if in.D["call_id"] != callID || in.D["from"] != ullaID {
+		t.Fatalf("incoming call: %v", in.D)
+	}
+	if f = ws2.request("call.accept", "c2", map[string]any{"call_id": callID}); f.T != "ack" {
+		t.Fatalf("accept: %v", f)
+	}
+	ws.waitFor("call.accepted")
+	ws.send("call.signal", "", map[string]any{"call_id": callID, "data": map[string]string{"type": "offer", "sdp": "v=0"}})
+	sig := ws2.waitFor("call.signal")
+	if d, _ := sig.D["data"].(map[string]any); d["type"] != "offer" {
+		t.Fatalf("relayed signal: %v", sig.D)
+	}
+	if f = ws.request("call.hangup", "c3", map[string]any{"call_id": callID, "transport": "p2p"}); f.T != "ack" {
+		t.Fatalf("hangup: %v", f)
+	}
+	ws2.waitFor("call.ended")
+	notice := ws2.waitFor("message.created")
+	if notice.D["kind"] != "call" || notice.D["dm_id"] != dmID {
+		t.Fatalf("call notice: %v", notice.D)
+	}
+
+	// --- Bans end sessions and connections.
+	mod.expect(mod.do("POST", "/api/moderation/users/"+ullaID+"/ban", map[string]any{"reason": "test", "duration_hours": 1}), 201, "ban")
+	ws.waitFor("session.revoked")
+	ulla.expect(ulla.do("GET", "/api/users/me", nil), 401, "banned token")
+	relogin := &client{t: t, base: base}
+	relogin.expect(relogin.do("POST", "/api/auth/login", map[string]string{"login": "ulla", "password": adminPassword}), 403, "banned login")
+	r = mod.expect(mod.do("GET", "/api/moderation/bans", nil), 200, "list bans")
+	if len(r.body["bans"].([]any)) == 0 {
+		t.Fatal("ban not listed")
+	}
+}

@@ -39,8 +39,8 @@ Principles:
    workers, migrations, admin CLI), one PostgreSQL, one Redis, Caddy and
    coturn, all in Docker Compose. No Kubernetes, no cloud services.
 2. **PostgreSQL is the source of truth.** Redis holds only ephemeral state
-   (presence, rate limits, pub/sub, signaling state) and may be flushed at any
-   time.
+   (rate limits, MFA challenges, revocation and permission caches) and may be
+   flushed at any time; presence and voice state live in the server process.
 3. **Defense in depth.** Every boundary validates its input: Caddy (sizes,
    headers), backend (schemas, permissions), database (constraints, privileges,
    append-only triggers).
@@ -125,7 +125,7 @@ The same picture as ASCII, for terminals:
 | `server` | `helium/server:local` (built: Go binary on Alpine) | API, signaling, SFU, workers | 50000/udp (media) |
 | `migrate` | `helium/server:local` | One-shot `helium migrate up` before `server` starts | none |
 | `postgres` | `postgres:18-alpine` | Persistent data | internal network only |
-| `redis` | `redis:8-alpine` | Ephemeral state, pub/sub | internal network only |
+| `redis` | `redis:8-alpine` | Ephemeral state (rate limits, caches, MFA challenges) | internal network only |
 | `coturn` | `coturn/coturn:4.9-alpine` | STUN/TURN with time-limited credentials | 3478/tcp+udp, 50001-50200/udp |
 | `clamav` | `clamav/clamav:stable` (profile `clamav`) | Virus scanning of uploads | internal network only |
 
@@ -213,17 +213,19 @@ sequenceDiagram
     participant F as SFU room
     participant T as coturn
     B->>W: voice.join {channel_id, password?}
-    W->>P: CONNECT, channel limits, bans, password (Argon2id)
+    W->>P: VIEW_CHANNEL + CONNECT, participant limit, password (Argon2id)
     P-->>W: ok + effective permissions (SPEAK, VIDEO, PRIORITY_SPEAKER, USE_VOICE_ACTIVITY)
     W->>F: create participant (publisher + subscriber peer connection)
-    W-->>B: voice.joined {participants, ice_servers (TURN credentials), audio config}
-    F-->>B: rtc.offer (SDP: 1 send audio, N recv audio slots, video/screen transceivers)
+    W-->>B: ack {participants, slot_map, ice_servers (TURN credentials), audio config}
+    F-->>B: rtc.offer (subscriber: N send-only audio slots)
     B->>F: rtc.answer
-    B->>F: ICE candidates (trickle via WS)
+    B->>F: rtc.publish {sdp offer, mids → kind}
+    F-->>B: ack {sdp answer} (publisher)
+    B->>F: rtc.candidate {target: pub|sub} (trickle ICE in both directions)
     Note over B,F: UDP to :50000, else TURN over UDP/TCP 3478
     B-->>F: DTLS handshake, then SRTP (Opus + RFC 6464 audio level)
-    F-->>W: speaking / active speaker updates
-    W-->>B: voice.state (speaking, mute, deafen, moved, kicked)
+    F-->>B: voice.levels, voice.slots, voice.priority, voice.tracks
+    W-->>B: voice.state / voice.left / voice.move / voice.kicked
 ```
 
 ### 4.4 Direct (P2P) calls
@@ -251,8 +253,8 @@ flowchart LR
     C -->|ok| D[stream to temp file<br/>SHA-256 on the fly]
     D --> E[magic-byte detection<br/>MIME allow/deny list<br/>extension ignored]
     E --> F{image?}
-    F -->|yes| G[decode + re-encode<br/>drops EXIF/GPS/XMP/ICC metadata<br/>size limits against decompression bombs]
-    F -->|no| H[media: duration probe<br/>others: stored as is]
+    F -->|yes| G[strip EXIF/GPS/XMP/comments losslessly<br/>re-encode only for EXIF rotation<br/>pixel limits against decompression bombs]
+    F -->|no| H[stored as is]
     G --> I{ClamAV enabled?}
     H --> I
     I -->|yes| J[INSTREAM scan]
@@ -262,15 +264,18 @@ flowchart LR
     L --> M[return file id]
     M --> N[POST message with attachment ids]
     N --> O[insert message, mentions, read states]
-    O --> P[Redis pub/sub fan-out]
-    P --> Q[WS: message.created to channel members]
+    O --> P[in-process hub fan-out]
+    P --> Q[WS: message.created to users who can view the channel]
 ```
 
-Downloads go through `GET /api/files/{id}` with permission checks, always with
-`Content-Disposition: attachment` (images, audio and video are allowed inline),
-`X-Content-Type-Options: nosniff` and a restrictive per-response CSP
-(`sandbox`). Storage paths are derived from the UUID only, so user-supplied
-names never reach the filesystem.
+Downloads go through `GET /api/files/{id}?exp=…&sig=…`. The server only hands
+out these signed links (HMAC over file id and expiry, valid 1-2 hours and
+stable within an hour so browsers can cache them) inside message and profile
+payloads of users who may see them, which lets `<img>` and `<video>` tags load
+files without a bearer token. Responses use `Content-Disposition: attachment`
+(images, audio and video inline), `X-Content-Type-Options: nosniff` and a
+`sandbox` CSP. Storage paths are derived from the UUID only (`xx/yy/<uuid>`
+below an `os.Root`), so user-supplied names never reach the filesystem.
 
 ### 4.6 Update check
 
@@ -297,8 +302,18 @@ sequenceDiagram
 
 The SFU is built on **Pion WebRTC v4** and runs in the server process. Each
 voice channel with at least one participant is a `Room`; each participant has
-one publisher and one subscriber `PeerConnection` (or one bundled connection
-with separate transceivers, negotiated by the server as the offerer).
+two `PeerConnection`s:
+
+- **publisher**: the browser is the offerer (`rtc.publish`) and tells the
+  server which transceiver `mid` carries which kind (`mic`, `camera`,
+  `screen`, `screen_audio`). Publishing a camera or screen share is a normal
+  browser-side renegotiation.
+- **subscriber**: the server is the offerer (`rtc.offer`). It carries the N
+  audio slots plus the video tracks the client subscribed to, and is
+  renegotiated by the server when subscriptions change.
+
+All participants share one UDP port through Pion's ICE UDP mux; the
+configured public IP is announced as host candidate.
 
 ### 5.1 Active-speaker routing
 
@@ -321,9 +336,12 @@ loudest speakers.
    renegotiation is needed.
 5. A subscriber never receives its own audio. A participant with
    `PRIORITY_SPEAKER` who is speaking always holds a slot.
-6. Speaking indicators for **all** participants (not only the forwarded ones)
-   are sent over WebSocket as compact level updates (max 10 per second), so
-   the UI shows who is talking even beyond the forwarded set.
+6. Speaking indicators for **all** speaking participants (not only the
+   forwarded ones) are sent to the room's participants over WebSocket as
+   compact level updates (`voice.levels`, max 10 per second), so the UI shows
+   who is talking even beyond the forwarded set.
+7. The slot → user mapping is sent as `voice.slots`, so clients can apply
+   per-user volume and mute to the slot that currently carries a user.
 
 ### 5.2 Audio quality
 
@@ -341,11 +359,17 @@ and `usedtx` into the SDP fmtp line; clients additionally set
 
 ### 5.3 Video and screen sharing
 
-- Cameras publish **simulcast** (3 layers, VP8 or H.264; AV1/VP9 SVC when
-  supported). Screen shares publish one high-resolution layer at up to
-  `video.screen_share_max_fps` with `contentHint: "detail"` (or `"motion"`).
-- The SFU selects a layer per subscriber from transport-wide congestion
-  control (TWCC) bandwidth estimates and the tile size the client reports.
+- Cameras publish **simulcast** (up to 3 layers, rids `q`/`h`/`f` or
+  `l`/`m`/`h`, VP8 or H.264). Screen shares publish one high-resolution layer
+  at up to `video.screen_share_max_fps` with `contentHint: "detail"` (or
+  `"motion"`).
+- Each subscriber requests a quality (`low`, `medium`, `high`) per tile with
+  `video.subscribe`, derived from the tile size and its own bandwidth
+  estimate. The SFU switches layers on the next keyframe (requesting one with
+  a rate-limited PLI) and rewrites sequence numbers and timestamps so the
+  decoder sees one continuous stream. Automatic server-side layer selection
+  from TWCC estimates is not implemented; clients downgrade on
+  `qualitylimitationreason` / packet loss instead.
 - Video is forwarded only to subscribers that have the tile visible
   (`video.subscribe` / `video.unsubscribe`), keeping large rooms cheap.
 - Tab/system audio from screen sharing is a second audio track routed outside
@@ -425,21 +449,22 @@ abused to scan internal networks.
 | `oidc` | OpenID Connect login via `coreos/go-oidc` + `x/oauth2` (PKCE) |
 | `rbac` | Permission bits, effective permission calculation, role hierarchy |
 | `audit` | Audit log writer and query API |
-| `users`, `channels`, `invites`, `moderation` | Domain services |
-| `chat` | Messages, mentions, read states, Markdown sanitisation rules |
-| `files` | Upload pipeline, storage, quotas, EXIF stripping, ClamAV client, encryption |
-| `linkpreview` | SSRF-safe OpenGraph fetcher |
-| `realtime` | WebSocket hub, protocol, presence, typing indicators, Redis pub/sub bridge |
-| `sfu` | Pion rooms, active-speaker routing, simulcast layer selection, E2EE key relay |
+| `channels` | In-memory channel tree, effective permissions per channel (overwrites), client views |
+| `chat` | Messages, mentions, slow mode, read states, DMs, search, push and preview triggers |
+| `files` | Upload pipeline, storage below `os.Root`, quotas, metadata stripping, avatars (WebP), ClamAV client, chunked AES-256-GCM encryption, signed URLs |
+| `linkpreview` | OpenGraph fetcher, preview images re-hosted as files |
+| `netguard` | HTTP client that refuses non-public addresses at connect time (SSRF protection) |
+| `realtime` | WebSocket hub: authentication, presence, typing, event fan-out, voice signaling, moves, AFK mover, temporary channel cleanup, P2P call signaling, E2EE key relay |
+| `sfu` | Pion rooms, active-speaker routing, simulcast layer switching |
 | `turn` | TURN credential issuing |
-| `push` | Web Push (VAPID) |
+| `push` | Web Push (VAPID key derived from `ENCRYPTION_KEY`) |
 | `updates` | GitHub release checker |
-| `metrics` | CPU, RAM, disk, streams, bandwidth for the admin dashboard |
-| `workers` | Retention, guest expiry, temporary channel cleanup, AFK mover, session cleanup, backups |
+| `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup |
 
 ### 6.3 WebSocket protocol
 
 One WebSocket per browser tab at `wss://<domain>/ws`, subprotocol `helium.v1`.
+The full message catalogue is in [`docs/api.md`](api.md#websocket-ws).
 Messages are JSON envelopes:
 
 ```json
@@ -449,12 +474,19 @@ Messages are JSON envelopes:
 - `t` type, `id` optional client correlation id (answered by `ack` / `error`
   with the same id), `d` payload. Server events carry a monotonically
   increasing `seq` per connection so clients can detect gaps and resync.
-- Heartbeat: server ping every 20 s, connection closed after 60 s silence.
-- Back-pressure: bounded send queue per connection (256 messages); slow
-  consumers are disconnected with close code 4008 rather than stalling the hub.
-- Message families: `presence.*`, `typing.*`, `message.*`, `channel.*`,
-  `voice.*`, `rtc.*` (SDP/ICE with the SFU), `call.*` (P2P), `e2ee.*`,
-  `moderation.*`, `admin.*`.
+- Authentication: the first frame must be `auth` with the access token
+  (within 10 s); tokens never appear in URLs. Clients renew with
+  `auth.refresh` before the token expires; the connection is closed 60 s
+  after expiry otherwise.
+- Heartbeat: WebSocket ping every 25 s.
+- Back-pressure: bounded send queue per connection (512 frames); slow
+  consumers are disconnected with close code 4005 rather than stalling the hub.
+- Message families: `presence.*`, `typing.*`, `message.*`, `channels.*`,
+  `voice.*`, `rtc.*` (SDP/ICE with the SFU), `video.*`, `call.*` (P2P),
+  `e2ee.*`, `user.*`, `session.*`, `admin.*`.
+- Single node: the hub holds presence and voice state in memory and fans out
+  events in-process. Redis is used for rate limits, caches and short-lived
+  authentication state, not for event distribution.
 
 ### 6.4 REST API (overview)
 
@@ -676,16 +708,24 @@ responses add `Cache-Control: no-store`.
 
 ### 8.7 Uploads, link previews and SSRF
 
-- Uploads: see [4.5](#45-chat-messages-and-file-uploads). Images are decoded
-  with dimension limits (max 50 megapixels) and re-encoded, which removes all
-  metadata (EXIF, GPS, XMP, IPTC, ICC except sRGB); avatars are center-cropped
-  to 512×512 and converted to WebP. SVG and HTML are never served inline.
-- Link previews (off by default): only `http`/`https` on ports 80/443; DNS is
-  resolved once and the connection is pinned to the resolved address;
-  private, loopback, link-local, CGNAT and multicast ranges are refused (also
-  after redirects, max 3); 5 s timeout, 1 MiB body limit, HTML only; preview
-  images are downloaded through the same pipeline and served from Helium, so
-  clients never contact the linked site.
+- Uploads: see [4.5](#45-chat-messages-and-file-uploads). The type is
+  detected from the content (magic bytes) and checked against
+  `uploads.blocked_mime_types` including parent types. JPEG, PNG, GIF and
+  WebP are checked for dimension limits (max 50 megapixels, 20,000 px per
+  side) and their metadata is removed without re-encoding: JPEG APP1-APP15
+  segments (EXIF, XMP, IPTC) and comments (ICC profiles are kept), PNG
+  `tEXt`/`zTXt`/`iTXt`/`eXIf`/`tIME`, GIF comments and application
+  extensions, WebP `EXIF`/`XMP ` chunks. JPEGs with an EXIF orientation are
+  rotated and re-encoded. Avatars are center-cropped to 256×256 and encoded
+  as WebP. SVG and HTML are blocked by default and never served inline.
+  Metadata in audio, video and documents is not modified.
+- Link previews (off by default): only `http`/`https` on ports 80/443; every
+  connection (including redirects, max 3) is checked at dial time, so
+  private, loopback, link-local, CGNAT, documentation and multicast ranges
+  are refused even after DNS rebinding; no proxy is used; 8 s timeout, 1 MiB
+  HTML limit; preview images (JPEG/PNG/GIF/WebP, max 5 MiB) go through the
+  upload pipeline and are served from Helium, so clients never contact the
+  linked site. Web Push endpoints use the same client (HTTPS on 443 only).
 
 ### 8.8 Encryption at rest and key management
 
@@ -697,7 +737,8 @@ derived with HKDF-SHA-256:
 | `helium/v1/totp` | AES-256-GCM encryption of TOTP secrets |
 | `helium/v1/recovery-hmac` | HMAC key for recovery codes |
 | `helium/v1/files-kek` | Wraps per-file data keys (AES-256-GCM) when upload encryption is on |
-| `helium/v1/vapid` | Encrypts the Web Push VAPID private key (generated on first start) |
+| `helium/v1/vapid` | Seed of the Web Push VAPID P-256 key pair |
+| `helium/v1/token-hmac` | Signatures of file download links |
 | `helium/v1/jwt` (from `JWT_SECRET`) | Access token signatures |
 
 Ciphertexts carry a key version byte so keys can be rotated with
@@ -747,7 +788,8 @@ data checksums.
 
 - No analytics, no external fonts or CDNs, STUN/TURN only on the own server.
 - Retention policies (`retention.message_days`, `retention.file_days`, per
-  channel `retention_days`) delete old messages and files daily.
+  channel `retention_days`) delete old messages hourly and old attachments
+  every 10 minutes; unattached uploads expire after 24 hours.
 - Guests and deleted accounts: messages are kept as "deleted user" unless an
   admin purges them; files are deleted with the account.
 - Users can choose relay-only P2P calls so peers never learn their IP.
@@ -822,11 +864,13 @@ Opus 64 kbit/s + ~16 kbit/s RTP/UDP/IP overhead):**
 2 vCPU, 2-4 GB RAM, 100 Mbit/s uplink. Video and screen sharing dominate
 bandwidth: budget 1-2.5 Mbit/s per forwarded video layer and viewer.
 
-**Process model:** one goroutine pair per WebSocket, one goroutine per RTP
-track reader, lock-free slot switching (atomic pointers), pooled RTP buffers.
-The WebSocket hub publishes channel events through Redis pub/sub, so a future
-multi-instance deployment (sticky voice rooms per instance) needs no protocol
-change.
+**Process model:** one reader, one writer and one heartbeat goroutine per
+WebSocket, one goroutine per RTP track reader, one 50 ms evaluation loop per
+room, lock-free route lookup (atomic pointers). Helium is a single-node
+design: presence, voice state and event fan-out live in the server process.
+Scaling beyond one host would add a pub/sub bridge between hubs and sticky
+voice rooms per instance; the WebSocket protocol does not need to change for
+that.
 
 ## 11. Versioning, update checker and updates
 

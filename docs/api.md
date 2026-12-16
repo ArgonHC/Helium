@@ -178,6 +178,8 @@ never removed automatically).
 | POST | `/identities/link` | `{reauth}` | `{url}`: navigate the browser there (one-time, 5 minutes) |
 | DELETE | `/identities/{id}` | `{reauth}` | 204 |
 | GET / PUT | `/settings` | `{settings: {…}}` (JSON object, max 16 KiB) | Client preferences (audio devices, PTT key, VAD threshold, sound pack, …) |
+| PUT | `/avatar` | multipart, field `file` (max 10 MiB, JPEG/PNG/GIF/WebP) | `{avatar_file_id, avatar_url}`; center-cropped to 256×256 WebP |
+| DELETE | `/avatar` | – | 204 |
 | GET | `/volumes` | – | `{volumes: [{user_id, volume, muted}]}` |
 | PUT | `/volumes/{userId}` | `{volume: 0-200, muted}` | 204 (100 and unmuted removes the override) |
 
@@ -217,6 +219,7 @@ log.
 | GET | `/updates` | MANAGE_UPDATES | `{current_version, latest_version, update_available, release: {tag, name, published_at, html_url, notes}, checked_at, error, check_enabled, update_command, repository}` |
 | POST | `/updates/check` | MANAGE_UPDATES | Same, after checking GitHub now (max once per minute) |
 | GET | `/system` | MANAGE_SERVER or MANAGE_UPDATES | Build info, uptime, user count, PostgreSQL version, memory, DB pool |
+| GET | `/metrics` | MANAGE_SERVER | `{uptime_seconds, connections, online_users, media: {rooms, participants, video_tracks, bytes_in, bytes_out}, storage: {files_bytes, disk}, runtime, database}` |
 
 ### Server settings
 
@@ -238,3 +241,201 @@ log.
 Values from `.env` (registration mode, upload limit, encryption, ClamAV,
 link previews, update checks) are copied into the database on the first
 start only; afterwards the admin UI is authoritative.
+
+## Users
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/api/users` | `{users: [UserView]}`: all active users |
+| GET | `/api/users/{id}` | `{user: UserView, voice_channel_id}` (`voice_channel_id` only if the viewer can see that channel) |
+
+`UserView` = `{id, username, display_name, avatar_url, status_text, is_guest,
+role_ids, presence: online|idle|dnd|offline}`. Users with the `invisible`
+preference appear `offline`.
+
+## Channels (`/api/channels`)
+
+Channels are `category`, `text` or `voice`. Categories are top level; other
+channels can be nested below a category or another channel (sub-channels,
+depth ≤ 8). A channel is visible if the user has VIEW_CHANNEL in it and in
+all its parents. Every channel view carries the viewer's effective
+`permissions` in that channel.
+
+| Method | Path | Permission | Body / Response |
+|---|---|---|---|
+| GET | `/api/channels` | – | `{channels: [ChannelView]}` (visible tree) |
+| POST | `/api/channels` | MANAGE_CHANNELS (in the parent, or server-wide for top level); temporary: CREATE_TEMP_CHANNELS | ChannelRequest → `201 ChannelView` |
+| GET | `/api/channels/{id}` | visible | ChannelView |
+| PATCH | `/api/channels/{id}` | MANAGE_CHANNELS, or owner of a temporary channel | ChannelRequest (all optional) → ChannelView |
+| DELETE | `/api/channels/{id}` | MANAGE_CHANNELS, or owner of a temporary channel | 204; sub-channels are deleted too |
+| PUT | `/api/channels/positions` | MANAGE_CHANNELS | `{items: [{id, parent_id, position}]}` (drag and drop) → 204 |
+| GET | `/api/channels/{id}/overwrites` | MANAGE_CHANNELS in the channel | `{overwrites: [{role_id \| user_id, allow, deny}]}` |
+| PUT | `/api/channels/{id}/overwrites` | MANAGE_CHANNELS in the channel and MANAGE_ROLES | Same shape, replaces all overwrites (max 100). Server-management bits are rejected; nobody can allow bits they do not have |
+| GET | `/api/channels/{id}/voice` | visible | `{voice_states: [VoiceState]}` |
+
+ChannelRequest: `{kind, name, parent_id?, topic?, position?, temporary?,
+is_afk?, max_participants? (1-1000), password? ("" removes it), audio_bitrate?
+(16000-voice.max_bitrate), audio_stereo?, audio_music_mode?, video_enabled?,
+e2ee_enabled?, force_push_to_talk?, slowmode_seconds? (0-21600),
+retention_days?, clear_parent?, clear_max_participants?,
+clear_retention_days?}`. Voice options are only valid for voice channels.
+Channel passwords are stored as Argon2id hashes; ChannelView only reports
+`has_password`.
+
+Temporary channels are voice channels created by members with
+CREATE_TEMP_CHANNELS (`voice.temp_channels_enabled`, at most
+`voice.max_temp_channels_per_user` per user). They are deleted 60 seconds
+after the last participant left (or 60 seconds after creation if nobody
+joined).
+
+## Messages
+
+| Method | Path | Body / Response |
+|---|---|---|
+| GET | `/api/channels/{id}/messages?before=&after=&around=&limit=` | `{messages: [MessageView]}`, newest first (max 100) |
+| POST | `/api/channels/{id}/messages` | `{content, reply_to_id?, attachment_ids?, nonce?}` → `201 MessageView` |
+| POST | `/api/channels/{id}/ack` | `{message_id}` → 204 (marks read, resets mentions) |
+| GET | `/api/messages/{id}` | MessageView |
+| PATCH | `/api/messages/{id}` | `{content}` (author only) → MessageView |
+| DELETE | `/api/messages/{id}` | 204 (author, or MANAGE_MESSAGES in the channel; audited) |
+| GET | `/api/search?q=&channel_id=&author_id=&before=&limit=` | `{messages}`: full-text search over visible channels and own DMs |
+| GET | `/api/read-states` | `{read_states: [{channel_id \| dm_id, last_read_message_id, last_message_id, unread_count (≤100), mention_count}]}` |
+| GET | `/api/dms` | `{dms: [{id, user_id, last_message_at}]}` |
+| POST | `/api/dms` | `{user_id}` → `201` (created) or `200 {id, user_id, last_message_at}` (needs DIRECT_MESSAGES) |
+| GET / POST | `/api/dms/{id}/messages` | Same as channel messages |
+| POST | `/api/dms/{id}/ack` | `{message_id}` → 204 |
+
+MessageView: `{id, channel_id | dm_id, author_id, kind: default|system|call,
+content, reply_to_id, mentions_everyone, mentions: [user_id], attachments:
+[{id, name, mime_type, size, width?, height?, url}], embeds: [{url, title,
+description, site_name, image_url}], created_at, edited_at, nonce?}`.
+
+Content rules: up to 4000 characters of Markdown (rendered and sanitised by
+the client), control characters are removed. Mentions are written as
+`<@user-id>`; `@everyone` requires MENTION_EVERYONE. Mentions inside code
+spans or blocks are ignored. Sending needs SEND_MESSAGES (and ATTACH_FILES for
+attachments); slow mode applies unless the sender has MANAGE_MESSAGES
+(`429 slowmode` with `retry_after`). Messages are rate limited per user.
+Link previews are added asynchronously (`message.updated`) when
+`link_previews.enabled` is on and the sender has EMBED_LINKS; URLs in angle
+brackets (`<https://…>`) are not previewed. Offline recipients of DMs and
+mentions receive a Web Push notification.
+
+## Files
+
+| Method | Path | Body / Response |
+|---|---|---|
+| POST | `/api/files` | multipart, field `file` → `201 {id, name, mime_type, size, width?, height?, url, expires_at}` (needs ATTACH_FILES) |
+| GET | `/api/files/{id}?exp=&sig=` | File content (no bearer token; the signed URL is the capability). Supports range requests |
+
+An upload must be attached to a message within 24 hours, otherwise it is
+deleted. Errors: `413 file_too_large`, `413 quota_exceeded`,
+`507 server_quota_exceeded`, `415 file_type_blocked`, `422 invalid_image`,
+`422 file_infected`, `503 scan_unavailable` (ClamAV enabled but unreachable:
+uploads fail closed).
+
+## Voice and push
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/api/voice/ice-servers` | `{ice_servers, expires_at}`: STUN/TURN with fresh credentials (for P2P calls) |
+| GET | `/api/push/key` | `{public_key}`: VAPID application server key |
+| POST | `/api/push/subscriptions` | Browser `PushSubscription` JSON `{endpoint, keys: {p256dh, auth}}` → 204 |
+| DELETE | `/api/push/subscriptions` | `{endpoint}` → 204 |
+
+Push payloads are JSON `{title, body, url, tag, kind: dm|mention|missed_call}`.
+
+## Moderation (`/api/moderation`)
+
+Actions on users need a strictly higher role than the target (administrators
+may act on everyone) and are written to the audit log.
+
+| Method | Path | Permission | Body / Effect |
+|---|---|---|---|
+| POST | `/users/{id}/voice-kick` | KICK_MEMBERS in the target's voice channel | Disconnects from voice |
+| POST | `/users/{id}/move` | MOVE_MEMBERS in source and destination | `{channel_id}`; the client re-joins automatically (password and limit bypassed) |
+| PUT | `/users/{id}/voice` | MUTE_MEMBERS / DEAFEN_MEMBERS (server-wide or in the target's channel) | `{server_mute?, server_deaf?}`; persists across reconnects |
+| POST | `/users/{id}/kick` | KICK_MEMBERS | `{reason?}`; signs the user out everywhere |
+| POST | `/users/{id}/ban` | BAN_MEMBERS | `{reason?, duration_hours?, ban_ip?}` (default for `ban_ip`: `security.ban_ip_on_ban`; IPv4 /32 and IPv6 /64 of the user's active sessions) |
+| POST | `/bans/ip` | BAN_MEMBERS | `{ip_range, reason?, duration_hours?}` (at most /16 for IPv4, /32 for IPv6; your own address is refused) |
+| GET | `/bans[?all=true]` | BAN_MEMBERS | `{bans}` |
+| DELETE | `/bans/{id}` | BAN_MEMBERS | Lift a ban |
+
+## WebSocket (`/ws`)
+
+Connect to `wss://<domain>/ws` with subprotocol `helium.v1`. The first frame
+must authenticate within 10 seconds:
+
+```json
+{"t": "auth", "d": {"token": "<access token>"}}
+```
+
+The server answers with `ready` (or closes with 4001/4002). Frames are JSON
+`{t, id?, d?}`. A request with an `id` is answered with `{"t": "ack", "id",
+"d"}` or `{"t": "error", "id", "d": {code, message, retry_after?}}`. Server
+events carry an increasing `seq`. Renew the token with `auth.refresh` before
+it expires (connections are closed 60 s after expiry).
+
+Close codes: 4001 authentication failed, 4002 authentication timeout, 4003
+session revoked, 4004 token expired, 4005 too slow, 4008 rate limited, 4009
+protocol error, 4010 server shutdown.
+
+### Client → server
+
+| Type | Payload | Reply |
+|---|---|---|
+| `ping` | – | `{ts}` |
+| `auth.refresh` | `{token}` (same session) | `{expires_at}` |
+| `presence.idle` | `{idle}` | – |
+| `typing` | `{channel_id}` or `{dm_id}` | – (throttled to one event per 3 s) |
+| `voice.join` | `{channel_id, password?, self_mute?, self_deaf?}` | `{channel_id, ice_servers, ice_expires_at, slots, slot_map, audio: {bitrate, stereo, music_mode}, video_enabled, e2ee, force_push_to_talk, can_speak, can_video, can_screen, participants}`; followed by `rtc.offer` |
+| `voice.leave` | – | – |
+| `voice.state` | `{self_mute, self_deaf}` | – |
+| `voice.activity` | – | – (user input; resets the AFK timer) |
+| `rtc.publish` | `{sdp, mids: {mid: mic\|camera\|screen\|screen_audio}}` | `{sdp}` (answer) |
+| `rtc.answer` | `{sdp}` (answer to `rtc.offer`) | – |
+| `rtc.candidate` | `{target: pub\|sub, candidate}` | – |
+| `video.subscribe` | `{user_id, kind: camera\|screen, quality: low\|medium\|high}` | – (server renegotiates) |
+| `video.unsubscribe` | `{user_id, kind}` | – |
+| `e2ee.relay` | `{to?, data}` (opaque, ≤ 8 KiB) | – |
+| `call.invite` | `{user_id, video}` | `{call_id, dm_id, ice_servers}`; `410 user_offline` records a missed call |
+| `call.accept` / `call.decline` | `{call_id}` | – |
+| `call.hangup` | `{call_id, transport?: p2p\|relay}` | – |
+| `call.signal` | `{call_id, data}` (SDP/ICE, ≤ 64 KiB) | – |
+
+### Server → client
+
+| Type | Payload |
+|---|---|
+| `ready` | `{user_id, session_id, heartbeat_interval_ms, permissions, server, limits, channels, roles, users, voice_states, read_states, dms}` |
+| `presence.update` | `{user_id, presence}` |
+| `typing.start` | `{user_id, channel_id \| dm_id}` |
+| `message.created` / `message.updated` | MessageView |
+| `message.deleted` | `{id, channel_id \| dm_id}` |
+| `read_state.updated` | `{channel_id \| dm_id, last_read_message_id, mention_count}` (other tabs of the same user) |
+| `dm.created` | `{id, user_id, last_message_at}` |
+| `channels.update` | `{channels, permissions}`: complete visible tree after any change |
+| `roles.update` | `{roles}` |
+| `user.updated` / `user.deleted` | UserView / `{id}` |
+| `voice.state` | VoiceState `{user_id, channel_id, self_mute, self_deaf, server_mute, server_deaf, suppressed, video, screen, priority_speaker, joined_at}` |
+| `voice.left` | `{user_id, channel_id, reason}` |
+| `voice.levels` | `{channel_id, levels: [{user_id, level 1-100}]}` (room participants, ≤ 10/s) |
+| `voice.slots` | `{slots: [{slot, track_id, user_id}]}`: which user each audio slot (`slot-N` track) carries |
+| `voice.priority` | `{channel_id, user_id, active}`: duck other speakers while active |
+| `voice.tracks` | `{channel_id, user_id, kinds}`: published camera/screen tracks |
+| `voice.move` | `{channel_id, from_channel_id}`: join this channel now |
+| `voice.kicked` | `{reason, channel_id?}` |
+| `rtc.offer` | `{sdp}` (subscriber connection) |
+| `rtc.candidate` | `{target, candidate}` |
+| `rtc.failed` | `{channel_id}`: media connection failed, re-join |
+| `e2ee.relay` | `{from, channel_id, data}` |
+| `call.incoming` | `{call_id, from, dm_id, video, ice_servers, expires_in_ms}` |
+| `call.accepted` | `{call_id}` |
+| `call.signal` | `{call_id, from, data}` |
+| `call.ended` | `{call_id, reason, status}` |
+| `session.revoked` | `{reason}` (followed by close 4003) |
+| `admin.update_available` | `{current, latest, url, published_at}` (MANAGE_UPDATES only) |
+
+Received audio arrives on the subscriber connection as tracks `slot-0` …
+`slot-N` (stream `helium-slots`); video tracks use the publisher's user id as
+stream id and the kind (`camera`, `screen`, `screen_audio`) as track id.
