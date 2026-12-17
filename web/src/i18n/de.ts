@@ -868,11 +868,16 @@ const de: Messages = {
     more: 'Mehr laden',
   },
   members: {
-    toggle: 'Mitgliederliste anzeigen',
     title: 'Mitglieder',
+    open: 'Mitglieder anzeigen',
+    close: 'Mitgliederliste schließen',
+    compact: 'Nur Profilbilder zeigen',
+    expand: 'Namen zeigen',
+    summary: '{{online}} von {{total}} online',
     online: 'Online',
     offline: 'Offline',
     group: '{{name}} — {{count}}',
+    inVoice: 'In {{channel}}',
   },
   settings: {
     title: 'Einstellungen',
@@ -881,6 +886,7 @@ const de: Messages = {
     tabs: {
       account: 'Mein Konto',
       security: 'Sicherheit',
+      appearance: 'Darstellung',
       audio: 'Sprache und Audio',
       video: 'Video',
       notifications: 'Benachrichtigungen',
@@ -1041,6 +1047,22 @@ const de: Messages = {
         connected: 'Verbunden',
         unauthorized: 'Falsches Token',
         unavailable: 'Läuft nicht',
+      },
+    },
+    appearance: {
+      theme: 'Farbschema',
+      themeHint: 'Gilt für dieses Gerät.',
+      themes: {
+        system: 'Wie das System',
+        dark: 'Dunkel',
+        light: 'Hell',
+      },
+      members: 'Mitgliederliste',
+      membersHint: 'Auf großen Bildschirmen steht die Mitgliederliste immer am rechten Rand.',
+      membersLayout: 'Ansicht',
+      membersLayouts: {
+        full: 'Namen, Rang und Status',
+        compact: 'Nur Profilbilder',
       },
     },
     video: {

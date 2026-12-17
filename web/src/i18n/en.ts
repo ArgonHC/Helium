@@ -866,11 +866,16 @@ const en = {
     more: 'Load more',
   },
   members: {
-    toggle: 'Show member list',
     title: 'Members',
+    open: 'Show members',
+    close: 'Close member list',
+    compact: 'Show avatars only',
+    expand: 'Show names',
+    summary: '{{online}} of {{total}} online',
     online: 'Online',
     offline: 'Offline',
     group: '{{name}} — {{count}}',
+    inVoice: 'In {{channel}}',
   },
   settings: {
     title: 'Settings',
@@ -879,6 +884,7 @@ const en = {
     tabs: {
       account: 'My account',
       security: 'Security',
+      appearance: 'Appearance',
       audio: 'Voice and audio',
       video: 'Video',
       notifications: 'Notifications',
@@ -1039,6 +1045,22 @@ const en = {
         connected: 'Connected',
         unauthorized: 'Wrong token',
         unavailable: 'Not running',
+      },
+    },
+    appearance: {
+      theme: 'Theme',
+      themeHint: 'Applies to this device.',
+      themes: {
+        system: 'Like the system',
+        dark: 'Dark',
+        light: 'Light',
+      },
+      members: 'Member list',
+      membersHint: 'On large screens the member list is always shown at the right edge.',
+      membersLayout: 'Layout',
+      membersLayouts: {
+        full: 'Names, rank and status',
+        compact: 'Avatars only',
       },
     },
     video: {

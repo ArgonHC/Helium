@@ -8,7 +8,9 @@ docker-compose.override.yml
 /backups/
 *.log
 
-# Build output
+# Build output (docs/development.md builds to /bin and keeps dev files in /.dev)
+/bin/
+/.dev/
 server/bin/
 web/node_modules/
 web/dist/

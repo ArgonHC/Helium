@@ -16,6 +16,7 @@ import { apiErrorText } from '../../i18n'
 import { channelVoiceStates, displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import { useUi } from '../../stores/ui'
+import { MembersToggle } from '../../components/MembersToggle'
 import { SidebarToggle } from '../../components/SidebarToggle'
 import { useVoice } from '../../stores/voice'
 import { UserMenu } from '../users/UserMenu'
@@ -108,6 +109,7 @@ export function VoiceStage({ channel }: { channel: ChannelView }) {
         <h1 className="truncate font-semibold">{channel.name}</h1>
         {channel.topic && <p className="hidden truncate text-sm text-muted md:block">{channel.topic}</p>}
         <span className="ml-auto text-xs text-muted">{t('voice.participants', { count: members.length })}</span>
+        <MembersToggle />
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
         {members.length === 0 && (

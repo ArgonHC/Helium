@@ -9,6 +9,7 @@ import { clampVolume, type UserVolume } from '../audio/mixer'
 import type { SoundPack } from '../audio/sounds'
 
 export type InputMode = 'vad' | 'ptt'
+export type Theme = 'system' | 'dark' | 'light'
 
 export interface SyncedPrefs {
   inputMode: InputMode
@@ -33,6 +34,7 @@ export interface DevicePrefs {
   cameraDeviceId: string
   companionEnabled: boolean
   companionToken: string
+  theme: Theme
 }
 
 export const DEFAULT_SYNCED: SyncedPrefs = {
@@ -58,6 +60,7 @@ export const DEFAULT_DEVICE: DevicePrefs = {
   cameraDeviceId: 'default',
   companionEnabled: false,
   companionToken: '',
+  theme: 'system',
 }
 
 const SYNCED_KEY = 'helium.prefs'
@@ -106,6 +109,7 @@ export function sanitizeDevice(raw: unknown): DevicePrefs {
     cameraDeviceId: id(r.cameraDeviceId),
     companionEnabled: bool(r.companionEnabled, false),
     companionToken: typeof r.companionToken === 'string' && r.companionToken.length <= 128 ? r.companionToken : '',
+    theme: oneOf(r.theme, ['system', 'dark', 'light'] as const, 'system'),
   }
 }
 

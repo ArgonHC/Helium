@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 
-/* Design tokens. Dark is the default; light follows the system setting. */
+/* Design tokens. Dark is the default; light follows the system setting
+   unless a theme was chosen in the settings (data-theme on <html>). */
 @theme {
   --color-bg: #0b0d12;
   --color-surface: #12151c;
@@ -21,7 +22,7 @@
 }
 
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme='dark']) {
     --color-bg: #f4f6fa;
     --color-surface: #ffffff;
     --color-surface-2: #f0f2f7;
@@ -31,6 +32,22 @@
     --color-muted: #566074;
     --color-faint: #7b8496;
   }
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-bg: #f4f6fa;
+  --color-surface: #ffffff;
+  --color-surface-2: #f0f2f7;
+  --color-surface-3: #e5e9f1;
+  --color-border: #d5dae5;
+  --color-text: #161a22;
+  --color-muted: #566074;
+  --color-faint: #7b8496;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
 @layer base {

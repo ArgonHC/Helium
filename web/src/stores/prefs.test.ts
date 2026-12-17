@@ -57,6 +57,11 @@ describe('sanitizeDevice', () => {
       outputDeviceId: 'abc',
     })
   })
+
+  it('accepts only known themes', () => {
+    expect(sanitizeDevice({ theme: 'light' }).theme).toBe('light')
+    expect(sanitizeDevice({ theme: 'neon' }).theme).toBe('system')
+  })
 })
 
 describe('usePrefs.load', () => {

@@ -424,7 +424,7 @@ protocol error, 4010 server shutdown.
 | `dm.created` | `{id, user_id, last_message_at}` |
 | `channels.update` | `{channels, permissions}`: complete visible tree after any change |
 | `roles.update` | `{roles}` |
-| `user.updated` / `user.deleted` | UserView / `{id}` |
+| `user.updated` / `user.deleted` | UserView (profile, roles, new accounts) / `{id}`: the account left the directory (deleted, disabled or expired guest) |
 | `voice.state` | VoiceState `{user_id, channel_id, self_mute, self_deaf, server_mute, server_deaf, suppressed, video, screen, priority_speaker, joined_at}` |
 | `voice.left` | `{user_id, channel_id, reason}` |
 | `voice.levels` | `{channel_id, levels: [{user_id, level 1-100}]}` (room participants, ≤ 10/s) |
