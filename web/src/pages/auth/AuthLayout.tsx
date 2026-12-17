@@ -12,7 +12,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
     <div className="flex min-h-full flex-col items-center justify-center px-4 py-10">
       <main className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center gap-3 text-center">
-          <Logo size={48} />
+          <Logo size={64} className="drop-shadow-lg drop-shadow-accent/40" />
           <div>
             <p className="text-sm text-muted">{serverName}</p>
             <h1 className="text-2xl font-semibold">{title}</h1>
@@ -26,7 +26,8 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
       </main>
       <footer className="mt-8 flex items-center gap-4 text-xs text-faint">
         <LanguageSwitcher />
-        <span>
+        <span className="inline-flex items-center gap-1.5">
+          <Logo size={14} />
           {t('app.poweredBy')} · v{__HELIUM_VERSION__}
         </span>
       </footer>

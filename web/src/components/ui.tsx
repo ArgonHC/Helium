@@ -98,17 +98,32 @@ export function Alert({ tone = 'error', children }: { tone?: 'error' | 'info' | 
   )
 }
 
-export function Logo({ size = 32 }: { size?: number }) {
+/** The Helium mark (a balloon that doubles as a speech bubble with a voice level); source in docs/brand. */
+export function Logo({ size = 32, className }: { size?: number; className?: string }) {
+  const gradient = useId()
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false" className={className}>
       <defs>
-        <linearGradient id="helium-logo" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#7aa2ff" />
-          <stop offset="1" stopColor="#4374f0" />
+        <linearGradient id={gradient} x1="0.15" y1="0" x2="0.85" y2="1">
+          <stop offset="0" stopColor="#67e8f9" />
+          <stop offset="0.5" stopColor="#5b8cff" />
+          <stop offset="1" stopColor="#a26bfa" />
         </linearGradient>
       </defs>
-      <circle cx="32" cy="32" r="30" fill="url(#helium-logo)" />
-      <path d="M22 18v28M42 18v28M22 32h20" stroke="#fff" strokeWidth="6" strokeLinecap="round" fill="none" />
+      <g transform="translate(-0.9 1)">
+        <g transform="rotate(12 32 31)">
+          <path
+            fill={`url(#${gradient})`}
+            d="M32 5C44.4 5 54 14.6 54 26.8C54 38.6 44.3 47.4 33.2 50.3L34.6 54.4Q35 55.6 33.8 55.6H30.2Q29 55.6 29.4 54.4L30.8 50.3C19.7 47.4 10 38.6 10 26.8C10 14.6 19.6 5 32 5Z"
+          />
+          {size >= 40 && <path d="M17.5 21A16 16 0 0 1 26 12" fill="none" stroke="#fff" strokeOpacity="0.5" strokeWidth="3" strokeLinecap="round" />}
+        </g>
+        {size >= 40 ? (
+          <path d="M25.5 25v6M33 19v18M40.5 23v10" fill="none" stroke="#fff" strokeWidth="4.5" strokeLinecap="round" />
+        ) : (
+          <path d="M24.6 24.5v7M33 18.5v19M41.4 22.5v11" fill="none" stroke="#fff" strokeWidth="5.4" strokeLinecap="round" />
+        )}
+      </g>
     </svg>
   )
 }

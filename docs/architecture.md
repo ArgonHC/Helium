@@ -1010,8 +1010,9 @@ Helium/
 │   ├── workflows/
 │   │   ├── ci.yml                       ✅ shellcheck, compose/Caddyfile validation, migrations, Go server, web app, end-to-end tests
 │   │   └── release.yml                  🔜 2  build check + GitHub release from tag
-│   ├── ISSUE_TEMPLATE/                  🔜 2
-│   ├── PULL_REQUEST_TEMPLATE.md         🔜 2
+│   ├── ISSUE_TEMPLATE/                  ✅ bug report and feature request forms
+│   ├── pull_request_template.md         ✅
+│   ├── release.yml                      ✅ categories for generated release notes
 │   └── dependabot.yml                   ✅
 ├── deploy/
 │   ├── caddy/
@@ -1025,8 +1026,9 @@ Helium/
 ├── docs/
 │   ├── architecture.md                  ✅ this document
 │   ├── development.md                   ✅ local setup, checks, end-to-end tests
-│   ├── operations.md                    🔜 2  monitoring, key rotation, troubleshooting
-│   └── api.md                           ✅ REST and WebSocket reference
+│   ├── operations.md                    ✅ configuration, firewall, updates, backups, admin CLI, troubleshooting
+│   ├── api.md                           ✅ REST and WebSocket reference
+│   └── brand/                           ✅ logo, app icon sources, social preview, usage guide
 ├── scripts/
 │   ├── install.sh                       ✅ cross-distro installer
 │   ├── update.sh                        ✅ updater with backup and rollback
@@ -1055,7 +1057,8 @@ Helium/
 │   ├── vite.config.ts, tsconfig*.json, eslint.config.js ✅ (Tailwind 4 is configured in src/index.css)
 │   ├── index.html                       ✅
 │   ├── playwright.config.ts, e2e/      ✅ end-to-end tests
-│   ├── public/icons/                    ✅ (sounds are synthesised; RNNoise WASM is bundled from npm)
+│   ├── public/                          ✅ favicon, PWA icons (sounds are synthesised; RNNoise WASM is bundled from npm)
+│   ├── scripts/export-brand.mjs         ✅ exports raster icons and the social preview from docs/brand
 │   └── src/
 │       ├── app/ (router, providers)     ✅
 │       ├── api/ (REST client, WS client)✅
@@ -1070,6 +1073,8 @@ Helium/
 ├── .env.example                         ✅
 ├── .gitignore                           ✅
 ├── Caddyfile                            ✅
+├── CODE_OF_CONDUCT.md                   ✅
+├── CONTRIBUTING.md                      ✅
 ├── docker-compose.yml                   ✅
 ├── LICENSE                              ✅ Apache-2.0
 ├── README.md                            ✅
