@@ -146,7 +146,7 @@ export function Composer({ conversation, placeholder, maxLength, uploads, canAtt
       onCancelReply()
       return
     }
-    if (e.key === 'ArrowUp' && !text && !e.shiftKey) {
+    if (e.key === 'ArrowUp' && !text && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault()
       onEditLast()
       return

@@ -24,10 +24,13 @@ function subscribe(fn: () => void): () => void {
   return () => subscribers.delete(fn)
 }
 
+// A dialog that is not on the stack yet is being opened and will be the top
+// one. Treating it as top keeps its panel focusable for the autofocus effect,
+// which runs before the stack update re-renders it.
 function useIsTopDialog(id: string): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => stack[stack.length - 1] === id,
+    () => !stack.includes(id) || stack[stack.length - 1] === id,
     () => true,
   )
 }

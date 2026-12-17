@@ -12,7 +12,7 @@ import { useMenu } from '../../components/useMenu'
 import { roleColor } from '../../lib/format'
 import { displayName, useRealtime } from '../../stores/realtime'
 import { useUi } from '../../stores/ui'
-import { colorRole, groupMembers, topRole } from './members'
+import { colorRole, filterMembers, groupMembers, topRole } from './members'
 import { UserAvatar } from './UserAvatar'
 import { UserMenu } from './UserMenu'
 
@@ -52,8 +52,10 @@ export function MemberList() {
   const open = useUi((s) => s.membersOpen)
   const compact = useUi((s) => s.membersCompact)
   const layout = LAYOUTS[compact ? 'compact' : 'auto']
+  const [query, setQuery] = useState('')
   const list = useMemo(() => Object.values(users), [users])
-  const groups = useMemo(() => groupMembers(list, roles, t('members.online'), t('members.offline')), [list, roles, t])
+  const filtered = useMemo(() => filterMembers(list, roles, query), [list, roles, query])
+  const groups = useMemo(() => groupMembers(filtered, roles, t('members.online'), t('members.offline')), [filtered, roles, t])
   const online = list.filter((u) => u.presence !== 'offline').length
   const close = () => useUi.getState().setMembersOpen(false)
 
@@ -88,7 +90,28 @@ export function MemberList() {
           />
           <IconButton size="sm" icon="close" label={t('members.close')} className="lg:hidden" onClick={close} />
         </header>
+        <div className={`shrink-0 px-3 pt-3 ${layout.full}`}>
+          <label className="flex items-center gap-2 rounded-md border border-border bg-surface-2 px-2 focus-within:border-accent">
+            <Icon name="search" size={14} className="text-faint" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && query) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setQuery('')
+                }
+              }}
+              aria-label={t('members.search')}
+              placeholder={t('members.search')}
+              className="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
+            />
+          </label>
+        </div>
         <div className="flex-1 overflow-x-hidden overflow-y-auto px-2 py-3">
+          {groups.length === 0 && <p className={`px-2 py-4 text-center text-sm text-muted ${layout.full}`}>{t('members.noMatch')}</p>}
           {groups.map((g, i) => (
             <section key={g.id} aria-label={t('members.group', { name: g.label, count: g.members.length })} className="mb-4">
               <h3 className={`mb-1 truncate px-2 text-xs font-semibold tracking-wide text-faint uppercase ${layout.full}`}>

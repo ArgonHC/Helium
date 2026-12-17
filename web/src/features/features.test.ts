@@ -5,7 +5,8 @@ import { fromDateTimeLocal, parseColor, roleColor, toDateTimeLocal } from '../li
 import { parseMimeList, SETTING_GROUPS, settingId, settingsDiff } from './admin/serverSettings'
 import { computeMove, computeStep, dropParent } from './channels/tree'
 import { buildRows, GROUP_GAP_MS } from './chat/grouping'
-import { colorRole, groupMembers, topRole } from './users/members'
+import { rankItems, switcherItems } from './switcher/search'
+import { colorRole, filterMembers, groupMembers, topRole } from './users/members'
 
 function channel(id: string, kind: ChannelView['kind'], parent: string | null, position: number): ChannelView {
   return {
@@ -163,6 +164,69 @@ describe('groupMembers', () => {
     expect(topRole(u, colored)?.id).toBe('mod')
     expect(colorRole(u, colored)?.id).toBe('user')
     expect(topRole(user('ghost', ['gone'], 'online'), colored)).toBeUndefined()
+  })
+
+  it('filters by name, rank and status message', () => {
+    const list = [user('amy', ['admin'], 'online'), { ...user('bob', ['user'], 'offline'), display_name: 'Bobby Tables' }, { ...user('cat', ['user'], 'online'), status_text: 'Raid tonight' }]
+    expect(filterMembers(list, roles, '').map((u) => u.id)).toEqual(['amy', 'bob', 'cat'])
+    expect(filterMembers(list, roles, ' TABLES ').map((u) => u.id)).toEqual(['bob'])
+    expect(filterMembers(list, roles, 'admins').map((u) => u.id)).toEqual(['amy'])
+    expect(filterMembers(list, roles, 'raid').map((u) => u.id)).toEqual(['cat'])
+  })
+})
+
+describe('quick switcher', () => {
+  const channel = (id: string, name: string, kind: ChannelView['kind'], parent: string | null, position: number) =>
+    ({ id, name, kind, parent_id: parent, position }) as ChannelView
+  const person = (id: string, name: string): UserView => ({
+    id,
+    username: name,
+    display_name: null,
+    avatar_url: null,
+    status_text: null,
+    is_guest: false,
+    role_ids: [],
+    presence: 'online',
+  })
+  const source = {
+    channels: {
+      cat: channel('cat', 'Gaming', 'category', null, 0),
+      gen: channel('gen', 'general', 'text', null, 1),
+      raid: channel('raid', 'raid-planning', 'text', 'cat', 0),
+      voice: channel('voice', 'Raid Voice', 'voice', 'cat', 1),
+    },
+    dms: { d1: { id: 'd1', user_id: 'ray', last_message_at: '2026-12-17T10:00:00Z' } },
+    users: { me: person('me', 'me'), ray: person('ray', 'ray'), rachel: person('rachel', 'rachel') },
+    roles: {},
+    readStates: {
+      'c:voice': { channel_id: 'voice', last_read_message_id: null, last_message_id: '9', unread_count: 2, mention_count: 1 },
+    },
+    selfId: 'me',
+  }
+  const items = switcherItems(source)
+
+  it('lists channels in sidebar order, direct messages and other people', () => {
+    // The sidebar shows categories before channels without one.
+    expect(items.map((i) => i.key)).toEqual(['c:raid', 'c:voice', 'c:gen', 'd:d1', 'u:rachel'])
+    expect(items.find((i) => i.key === 'c:raid')?.detail).toBe('Gaming')
+  })
+
+  it('shows unread conversations first for an empty query', () => {
+    expect(rankItems(items, '').map((i) => i.key)).toEqual(['c:voice', 'c:raid', 'c:gen', 'd:d1'])
+  })
+
+  it('ranks exact and prefix matches before word and substring matches', () => {
+    // "general" only contains "ra", so it comes last.
+    expect(rankItems(items, 'ra').map((i) => i.key)).toEqual(['c:voice', 'c:raid', 'd:d1', 'u:rachel', 'c:gen'])
+    expect(rankItems(items, 'ray').map((i) => i.key)).toEqual(['d:d1'])
+    expect(rankItems(items, 'voice').map((i) => i.key)).toEqual(['c:voice'])
+    expect(rankItems(items, 'planning').map((i) => i.key)).toEqual(['c:raid'])
+  })
+
+  it('limits the search with # and @', () => {
+    expect(rankItems(items, '#ra').map((i) => i.key)).toEqual(['c:voice', 'c:raid', 'c:gen'])
+    expect(rankItems(items, '@ra').map((i) => i.key)).toEqual(['d:d1', 'u:rachel'])
+    expect(rankItems(items, '@').map((i) => i.key)).toEqual(['d:d1', 'u:rachel'])
   })
 })
 

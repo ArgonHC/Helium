@@ -1,8 +1,13 @@
 // Renders the dialog requested through the UI store (stores/ui.ts), so that
 // menus can open dialogs that outlive them.
 
+import { useTranslation } from 'react-i18next'
+import { ConfirmDialog } from '../components/Dialog'
+import { useSession } from '../stores/session'
 import { useUi } from '../stores/ui'
 import { ChannelDialog, DeleteChannelDialog } from './channels/ChannelDialog'
+import { ShortcutsDialog } from './shortcuts/ShortcutsDialog'
+import { QuickSwitcher } from './switcher/QuickSwitcher'
 import { BanDialog, KickDialog, MoveDialog, ProfileDialog } from './users/UserDialogs'
 
 export function GlobalModals() {
@@ -26,5 +31,24 @@ export function GlobalModals() {
       return <ChannelDialog key={key} channelId={modal.channelId} onClose={close} />
     case 'deleteChannel':
       return <DeleteChannelDialog key={key} channelId={modal.channelId} onClose={close} />
+    case 'switcher':
+      return <QuickSwitcher key={key} onClose={close} />
+    case 'shortcuts':
+      return <ShortcutsDialog key={key} onClose={close} />
+    case 'signOut':
+      return <SignOutDialog key={key} onClose={close} />
   }
+}
+
+function SignOutDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <ConfirmDialog
+      title={t('auth.signOutConfirm.title')}
+      message={t('auth.signOutConfirm.message')}
+      confirmLabel={t('auth.signOut')}
+      onConfirm={() => useSession.getState().signOut()}
+      onClose={onClose}
+    />
+  )
 }

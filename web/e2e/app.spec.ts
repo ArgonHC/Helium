@@ -68,6 +68,8 @@ test('administrator signs in with the second factor and signs out', async ({ pag
   await page.reload()
   await expect(page.getByRole('navigation', { name: 'Channels and direct messages' })).toBeVisible()
   await page.getByRole('region', { name: 'Your account' }).getByRole('button', { name: 'Sign out' }).click()
+  // Signing out asks first.
+  await page.getByRole('dialog', { name: 'Sign out?' }).getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
   await page.goto('/')
   await expect(page).toHaveURL(/\/login$/)

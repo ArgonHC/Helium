@@ -71,7 +71,7 @@ export function UserPanel() {
         onClick={() => useVoice.getState().toggleDeaf()}
       />
       <IconButton icon="settings" size="sm" label={t('settings.title')} onClick={() => useUi.getState().openSettings()} />
-      <IconButton icon="logout" size="sm" label={t('auth.signOut')} onClick={() => void useSession.getState().signOut()} />
+      <IconButton icon="logout" size="sm" label={t('auth.signOut')} onClick={() => useUi.getState().openModal({ kind: 'signOut' })} />
     </section>
   )
 }

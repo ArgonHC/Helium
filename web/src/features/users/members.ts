@@ -53,3 +53,12 @@ export function groupMembers(users: UserView[], roles: Record<string, RoleView>,
   const order = (a: UserView, b: UserView) => rank(b) - rank(a) || displayName(a).localeCompare(displayName(b))
   return [...groups.values(), online, offline].filter((g) => g.members.length > 0).map((g) => ({ ...g, members: g.members.sort(order) }))
 }
+
+/** Members whose name, user name, rank or status message contains the query. */
+export function filterMembers(users: UserView[], roles: Record<string, RoleView>, query: string): UserView[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return users
+  return users.filter((u) =>
+    [displayName(u), u.username, topRole(u, roles)?.name ?? '', u.status_text ?? ''].some((text) => text.toLowerCase().includes(q)),
+  )
+}
