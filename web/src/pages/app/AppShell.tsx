@@ -2,8 +2,9 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { Permission, hasPermission } from '../../api/permissions'
+import { Icon } from '../../components/icons'
 import { SidebarToggle } from '../../components/SidebarToggle'
-import { Alert, IconButton, Logo, Spinner } from '../../components/ui'
+import { Alert, IconButton, Spinner } from '../../components/ui'
 import { Sidebar } from '../../features/channels/Sidebar'
 import { ConversationView } from '../../features/chat/ConversationView'
 import { GlobalModals } from '../../features/GlobalModals'
@@ -95,7 +96,7 @@ export function HomeView() {
         <SidebarToggle />
       </header>
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-        <Logo size={72} className="drop-shadow-lg drop-shadow-accent/30" />
+        <Icon name="home" size={40} className="text-faint" />
         <h1 className="text-xl font-semibold">{t('app.welcome', { server: server?.name ?? 'Helium' })}</h1>
         <p className="max-w-md text-sm text-muted">{server?.description || t('app.pickChannel')}</p>
       </div>
