@@ -2,9 +2,7 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { Permission, hasPermission } from '../../api/permissions'
-import { MembersToggle } from '../../components/MembersToggle'
-import { SidebarToggle } from '../../components/SidebarToggle'
-import { Alert, IconButton, Logo, Spinner } from '../../components/ui'
+import { Alert, IconButton, Spinner } from '../../components/ui'
 import { Sidebar } from '../../features/channels/Sidebar'
 import { ConversationView } from '../../features/chat/ConversationView'
 import { GlobalModals } from '../../features/GlobalModals'
@@ -15,6 +13,7 @@ import { VoiceStage } from '../../features/voice/VoiceStage'
 import { useCalls } from '../../stores/calls'
 import { displayName, useRealtime } from '../../stores/realtime'
 import { useUi } from '../../stores/ui'
+import { useShortcuts } from '../../app/useShortcuts'
 import { CallLayer } from './CallLayer'
 
 function ConnectionBanner() {
@@ -79,6 +78,7 @@ export function AppShell() {
   const sidebarOpen = useUi((s) => s.sidebarOpen)
   const location = useLocation()
   useUnreadTitle()
+  useShortcuts()
 
   // Navigation closes the overlays on small screens.
   useEffect(() => {
@@ -111,24 +111,6 @@ export function AppShell() {
       <MemberList />
       <GlobalModals />
       <SettingsDialog />
-    </div>
-  )
-}
-
-export function HomeView() {
-  const { t } = useTranslation()
-  const server = useRealtime((s) => s.server)
-  return (
-    <div className="flex flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center border-b border-border px-4 lg:hidden">
-        <SidebarToggle />
-        <MembersToggle className="ml-auto" />
-      </header>
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-        <Logo size={72} className="drop-shadow-lg drop-shadow-accent/30" />
-        <h1 className="text-xl font-semibold">{t('app.welcome', { server: server?.name ?? 'Helium' })}</h1>
-        <p className="max-w-md text-sm text-muted">{server?.description || t('app.pickChannel')}</p>
-      </div>
     </div>
   )
 }

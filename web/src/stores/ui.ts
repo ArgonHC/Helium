@@ -14,6 +14,9 @@ export type Modal =
   | { kind: 'createChannel'; parentId: string | null; channelKind?: ChannelKind; temporary?: boolean }
   | { kind: 'editChannel'; channelId: string }
   | { kind: 'deleteChannel'; channelId: string }
+  | { kind: 'switcher' }
+  | { kind: 'shortcuts' }
+  | { kind: 'signOut' }
 
 const STORAGE_KEY = 'helium.ui'
 

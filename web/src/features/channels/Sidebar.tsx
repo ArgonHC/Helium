@@ -13,6 +13,7 @@ import { Permission, hasPermission } from '../../api/permissions'
 import type { ChannelView } from '../../api/types'
 import { Dialog } from '../../components/Dialog'
 import { Icon } from '../../components/icons'
+import { KeyCombo } from '../../components/Kbd'
 import { Menu, MenuItem, MenuSeparator } from '../../components/Menu'
 import { Badge, Button, IconButton, TextField, Alert, Logo } from '../../components/ui'
 import { useMenu } from '../../components/useMenu'
@@ -66,6 +67,17 @@ export function Sidebar() {
     <nav aria-label={t('app.navigation')} className="flex h-full w-72 shrink-0 flex-col border-r border-border bg-surface md:w-64">
       <ServerHeader />
       <div className="flex-1 overflow-y-auto px-2 py-3" onDragEnd={() => useDnd.setState({ drag: null, hint: null })}>
+        <button
+          type="button"
+          onClick={() => useUi.getState().openModal({ kind: 'switcher' })}
+          className="mb-3 flex w-full items-center gap-2 rounded-md border border-border bg-surface-2 px-2 py-1.5 text-left text-sm text-faint hover:border-accent/60 hover:text-muted"
+        >
+          <Icon name="search" size={16} />
+          <span className="min-w-0 flex-1 truncate">{t('switcher.search')}</span>
+          <span className="max-md:hidden">
+            <KeyCombo keys={['mod', 'K']} />
+          </span>
+        </button>
         <ul className="flex flex-col gap-0.5">
           {tree.map((node) => (
             <ChannelItem key={node.channel.id} node={node} depth={0} />
@@ -124,6 +136,7 @@ function ServerHeader() {
           {hasPermission(perms, Permission.ManageInvites) && <MenuItem icon="ticket" label={t('channels.invitePeople')} onSelect={() => navigate('/admin/invites')} />}
           {admin && <MenuItem icon="server" label={t('admin.title')} onSelect={() => navigate('/admin')} />}
           {(manage || temp || admin) && <MenuSeparator />}
+          <MenuItem icon="keyboard" label={t('shortcuts.title')} onSelect={() => openModal({ kind: 'shortcuts' })} />
           <MenuItem icon="settings" label={t('settings.title')} onSelect={() => useUi.getState().openSettings()} />
         </Menu>
       )}
