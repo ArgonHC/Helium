@@ -155,7 +155,7 @@ never removed automatically).
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/` | – | `{user, permissions, permission_names, mfa_enrollment_required}` |
-| PATCH | `/` | `{display_name?, status_text?, presence?: online\|away\|dnd\|invisible, locale?: en\|de, social_links?}` | `{user}` |
+| PATCH | `/` | `{display_name?, status_text?, presence?: online\|away\|dnd\|invisible, locale?: en\|de, social_links?, read_receipts?}` | `{user}` |
 | GET | `/permissions` | – | `{permissions, permission_names}` (server-wide) |
 | POST | `/password` | `{current_password, new_password}` | Fresh token; all other sessions are signed out |
 | GET | `/sessions` | – | `{sessions: [{id, device_label, ip_address, auth_method, created_at, last_seen_at, current, …}]}` |
@@ -330,19 +330,33 @@ joined).
 | DELETE | `/api/messages/{id}` | 204 (author, or MANAGE_MESSAGES in the channel; audited) |
 | PUT | `/api/messages/{id}/reactions/{emoji}` | 204: adds the caller's reaction (emoji percent-encoded as UTF-8) |
 | DELETE | `/api/messages/{id}/reactions/{emoji}` | 204: removes the caller's reaction |
+| GET | `/api/messages/{id}/replies?after=&limit=` | `{message, replies: [MessageView]}`: the thread of a message, replies oldest first (max 100) |
+| PUT / DELETE | `/api/messages/{id}/pin` | MessageView: pins or unpins (MANAGE_MESSAGES in channels, any participant in DMs; max 50 per conversation, `400 pin_limit`) |
+| GET | `/api/channels/{id}/pins` | `{messages}`: pinned messages, latest pin first |
+| GET | `/api/channels/{id}/media?before=&kind=all&limit=` | `{items: [{message_id, author_id, created_at, attachment}]}`: attachments of up to `limit` messages (default 30, max 50), newest first; images and videos only unless `kind=all`; `before` is a message id |
 | GET | `/api/search?q=&channel_id=&author_id=&before=&limit=` | `{messages}`: full-text search over visible channels and own DMs |
 | GET | `/api/read-states` | `{read_states: [{channel_id \| dm_id, last_read_message_id, last_message_id, unread_count (≤100), mention_count}]}` |
-| GET | `/api/dms` | `{dms: [{id, user_id, last_message_at}]}` |
+| GET | `/api/dms` | `{dms: [{id, user_id, last_message_at, peer_last_read_message_id?}]}` |
 | POST | `/api/dms` | `{user_id}` → `201` (created) or `200 {id, user_id, last_message_at}` (needs DIRECT_MESSAGES) |
 | GET / POST | `/api/dms/{id}/messages` | Same as channel messages |
 | POST | `/api/dms/{id}/ack` | `{message_id}` → 204 |
+| GET | `/api/dms/{id}/pins`, `/api/dms/{id}/media` | Same as for channels |
 
 MessageView: `{id, channel_id | dm_id, author_id, kind: default|system|call,
 content, reply_to_id, mentions_everyone, mentions: [user_id], attachments:
 [{id, name, mime_type, size, width?, height?, url}], embeds: [{url, title,
 description, site_name, image_url}], reactions: [{emoji, user_ids}],
-created_at, edited_at, nonce?}`. `reactions` are ordered by the first use of
-each emoji, `user_ids` by the time of the reaction.
+reply_count, pinned_at, pinned_by, created_at, edited_at, nonce?}`.
+`reactions` are ordered by the first use of each emoji, `user_ids` by the time
+of the reaction. `reply_count` counts the visible replies; sending or deleting
+a reply publishes `message.updated` for the replied-to message. Pinning and
+unpinning publish `message.updated` and are audited in channels; deleting a
+message unpins it. Deleted messages are left out of all lists.
+
+Read receipts: `read_receipts` (user, default on) shares how far the user has
+read direct messages. Only while both participants have it on, `GET /api/dms`
+and `ready` carry `peer_last_read_message_id`, and acks and sent messages
+publish `dm.read` to the other participant.
 
 Content rules: up to 4000 characters of Markdown (rendered and sanitised by
 the client), control characters are removed. Mentions are written as
@@ -456,6 +470,7 @@ protocol error, 4010 server shutdown.
 | `reaction.added` / `reaction.removed` | `{message_id, channel_id \| dm_id, user_id, emoji}` |
 | `read_state.updated` | `{channel_id \| dm_id, last_read_message_id, mention_count}` (other tabs of the same user) |
 | `dm.created` | `{id, user_id, last_message_at}` |
+| `dm.read` | `{dm_id, user_id, last_read_message_id}`: the other participant has read up to this message (read receipts) |
 | `channels.update` | `{channels, permissions}`: complete visible tree after any change |
 | `roles.update` | `{roles}` |
 | `user.updated` / `user.deleted` | UserView (profile, roles, new accounts) / `{id}`: the account left the directory (deleted, disabled or expired guest) |

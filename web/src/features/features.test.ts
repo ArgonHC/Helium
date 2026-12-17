@@ -4,7 +4,8 @@ import { decideNotification, type NotifyContext } from '../app/notifyRules'
 import { fromDateTimeLocal, parseColor, roleColor, toDateTimeLocal } from '../lib/format'
 import { parseMimeList, SETTING_GROUPS, settingId, settingsDiff } from './admin/serverSettings'
 import { computeMove, computeStep, dropParent } from './channels/tree'
-import { buildRows, GROUP_GAP_MS } from './chat/grouping'
+import { buildRows, GROUP_GAP_MS, seenMessageId } from './chat/grouping'
+import { applyPinUpdate, applyThreadEvent, mediaPageMessages, type ThreadData } from './chat/panels'
 import { rankItems, switcherItems } from './switcher/search'
 import { colorRole, filterMembers, groupMembers, topRole } from './users/members'
 import { profileLinks } from './users/social'
@@ -82,6 +83,9 @@ function message(id: string, author: string | null, at: string, extra: Partial<M
     attachments: [],
     embeds: [],
     reactions: [],
+    reply_count: 0,
+    pinned_at: null,
+    pinned_by: null,
     created_at: at,
     edited_at: null,
     ...extra,
@@ -112,9 +116,76 @@ describe('buildRows', () => {
     ])
   })
 
+  it('groups replies only inside a thread', () => {
+    const items = [message('01', 'alice', '2026-12-15T10:00:00Z', { reply_to_id: 'r' }), message('02', 'alice', '2026-12-15T10:01:00Z', { reply_to_id: 'r' })]
+    const heads = (rows: ReturnType<typeof buildRows>) => rows.filter((r) => r.type === 'message').map((r) => r.type === 'message' && r.head)
+    expect(heads(buildRows(items, null, 'me'))).toEqual([true, true])
+    expect(heads(buildRows(items, null, 'me', { thread: true }))).toEqual([true, false])
+  })
+
   it('places no unread divider before own messages', () => {
     const rows = buildRows([message('01', 'alice', '2026-12-15T10:00:00Z'), message('02', 'me', '2026-12-15T10:01:00Z')], '01', 'me')
     expect(rows.some((r) => r.type === 'unread')).toBe(false)
+  })
+})
+
+describe('read receipts', () => {
+  const items = [message('01', 'me', '2026-12-15T10:00:00Z'), message('02', 'me', '2026-12-15T10:01:00Z'), message('03', 'bob', '2026-12-15T10:02:00Z')]
+
+  it('marks the newest own message once the partner has read it', () => {
+    expect(seenMessageId(items, 'me', '03')).toBe('02')
+    expect(seenMessageId(items, 'me', '02')).toBe('02')
+    expect(seenMessageId(items, 'me', '01')).toBeNull()
+    expect(seenMessageId(items, 'me', undefined)).toBeNull()
+  })
+
+  it('skips unsent messages', () => {
+    const pending = [...items, { ...message('local:x', 'me', '2026-12-15T10:03:00Z'), sendState: 'sending' as const }]
+    expect(seenMessageId(pending, 'me', '03')).toBe('02')
+  })
+})
+
+describe('side panels', () => {
+  const thread = (): ThreadData => ({
+    message: message('01', 'alice', '2026-12-15T10:00:00Z', { reply_count: 1 }),
+    replies: [message('02', 'bob', '2026-12-15T10:01:00Z', { reply_to_id: '01' })],
+    hasMore: false,
+    deleted: false,
+  })
+
+  it('applies live events to a thread', () => {
+    let d = thread()
+    d = applyThreadEvent(d, { type: 'created', message: message('03', 'me', '2026-12-15T10:02:00Z', { reply_to_id: '01' }) })
+    expect(d.replies.map((r) => r.id)).toEqual(['02', '03'])
+    const other = message('04', 'me', '2026-12-15T10:03:00Z', { reply_to_id: 'xx' })
+    expect(applyThreadEvent(d, { type: 'created', message: other })).toBe(d)
+    d = applyThreadEvent(d, { type: 'updated', message: message('01', 'alice', '2026-12-15T10:00:00Z', { reply_count: 2 }) })
+    expect(d.message.reply_count).toBe(2)
+    d = applyThreadEvent(d, { type: 'reaction', event: { message_id: '02', channel_id: 'c1', user_id: 'me', emoji: '👍' }, added: true })
+    expect(d.replies[0].reactions).toEqual([{ emoji: '👍', user_ids: ['me'] }])
+    d = applyThreadEvent(d, { type: 'deleted', id: '02' })
+    expect(d.replies.map((r) => r.id)).toEqual(['03'])
+    expect(applyThreadEvent(d, { type: 'deleted', id: '01' }).deleted).toBe(true)
+  })
+
+  it('does not append to a thread whose newest replies are not loaded', () => {
+    const d = { ...thread(), hasMore: true }
+    expect(applyThreadEvent(d, { type: 'created', message: message('09', 'me', '2026-12-15T10:09:00Z', { reply_to_id: '01' }) })).toBe(d)
+  })
+
+  it('keeps the pin list ordered by pin time', () => {
+    const a = message('01', 'alice', '2026-12-15T10:00:00Z', { pinned_at: '2026-12-16T10:00:00Z' })
+    const b = message('02', 'alice', '2026-12-15T10:01:00Z', { pinned_at: '2026-12-16T09:00:00Z' })
+    let list = applyPinUpdate([], b)
+    list = applyPinUpdate(list, a)
+    expect(list.map((m) => m.id)).toEqual(['01', '02'])
+    expect(applyPinUpdate(list, { ...a, pinned_at: null }).map((m) => m.id)).toEqual(['02'])
+    const unrelated = message('03', 'alice', '2026-12-15T10:02:00Z')
+    expect(applyPinUpdate(list, unrelated)).toBe(list)
+  })
+
+  it('counts media pages in messages', () => {
+    expect(mediaPageMessages([{ message_id: 'a' }, { message_id: 'a' }, { message_id: 'b' }])).toBe(2)
   })
 })
 

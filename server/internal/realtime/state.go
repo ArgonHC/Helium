@@ -55,6 +55,19 @@ type DMView struct {
 	ID            string     `json:"id"`
 	UserID        string     `json:"user_id"`
 	LastMessageAt *time.Time `json:"last_message_at"`
+	// PeerLastReadMessageID is how far the other participant has read. It is
+	// only set when both participants share read receipts.
+	PeerLastReadMessageID *string `json:"peer_last_read_message_id,omitempty"`
+}
+
+// NewDMView builds the view of a DM for userID. peers maps DM ids to the
+// other participant's last read message (see store.PeerReadStates).
+func NewDMView(d store.DM, userID string, peers map[string]string) DMView {
+	v := DMView{ID: d.ID, UserID: d.Other(userID), LastMessageAt: d.LastMessageAt}
+	if id, ok := peers[d.ID]; ok {
+		v.PeerLastReadMessageID = &id
+	}
+	return v
 }
 
 // presenceFor derives the visible presence of a connected user.
@@ -191,9 +204,13 @@ func (h *Hub) readyPayload(ctx context.Context, c *Conn, u *store.User, sub chan
 	if err != nil {
 		return nil, err
 	}
+	peers, err := h.Store.PeerReadStates(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
 	dmViews := make([]DMView, len(dms))
 	for i, d := range dms {
-		dmViews[i] = DMView{ID: d.ID, UserID: d.Other(u.ID), LastMessageAt: d.LastMessageAt}
+		dmViews[i] = NewDMView(d, u.ID, peers)
 	}
 	set := h.Settings
 	return map[string]any{

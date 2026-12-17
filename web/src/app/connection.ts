@@ -22,6 +22,7 @@ const STATE_EVENTS = [
   'message.created',
   'read_state.updated',
   'dm.created',
+  'dm.read',
   'admin.update_available',
 ] as const
 

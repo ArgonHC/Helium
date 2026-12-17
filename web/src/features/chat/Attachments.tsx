@@ -8,10 +8,7 @@ import type { AttachmentView, EmbedView } from '../../api/types'
 import { Icon } from '../../components/icons'
 import { IconButton } from '../../components/ui'
 import { formatBytes } from '../../lib/format'
-
-function isImage(a: AttachmentView): boolean {
-  return a.mime_type.startsWith('image/') && a.mime_type !== 'image/svg+xml'
-}
+import { isImage } from './fileKinds'
 
 /** Scales width/height into a box without upscaling. */
 function fit(w: number | undefined, h: number | undefined, maxW: number, maxH: number): { width?: number; height?: number } {
@@ -82,8 +79,18 @@ export function Attachments({ items }: { items: AttachmentView[] }) {
   )
 }
 
+export interface LightboxProps {
+  /** Images (and videos, for the media gallery). */
+  images: AttachmentView[]
+  index: number
+  onIndex: (i: number) => void
+  onClose: () => void
+  /** Shows a button that jumps to the message of the current item. */
+  onJump?: (index: number) => void
+}
+
 /** Full-screen image viewer with keyboard navigation. */
-function Lightbox({ images, index, onIndex, onClose }: { images: AttachmentView[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
+export function Lightbox({ images, index, onIndex, onClose, onJump }: LightboxProps) {
   const { t } = useTranslation()
   const img = images[index]
   useEffect(() => {
@@ -108,6 +115,12 @@ function Lightbox({ images, index, onIndex, onClose }: { images: AttachmentView[
       <div className="flex items-center gap-2 px-4 py-2 text-sm text-white">
         <span className="flex-1 truncate">{img.name}</span>
         {images.length > 1 && <span className="text-white/70">{t('chat.imageCount', { index: index + 1, total: images.length })}</span>}
+        {onJump && (
+          <button type="button" onClick={() => onJump(index)} className="flex items-center gap-1.5 rounded px-2 py-1.5 text-white/80 hover:bg-white/10 hover:text-white">
+            <Icon name="message" size={16} />
+            {t('gallery.jump')}
+          </button>
+        )}
         <a href={img.url} download={img.name} className="rounded p-1.5 text-white/80 hover:bg-white/10 hover:text-white" aria-label={t('chat.download', { name: img.name })}>
           <Icon name="download" size={18} />
         </a>
@@ -120,7 +133,11 @@ function Lightbox({ images, index, onIndex, onClose }: { images: AttachmentView[
         {index > 0 && (
           <IconButton icon="chevronLeft" size="lg" label={t('ui.previous')} className="absolute left-4 bg-black/50 text-white hover:bg-black/70" onClick={() => onIndex(index - 1)} />
         )}
-        <img src={img.url} alt={img.name} className="max-h-full max-w-full object-contain" />
+        {img.mime_type.startsWith('video/') ? (
+          <video key={img.id} src={img.url} controls autoPlay playsInline className="max-h-full max-w-full" aria-label={img.name} />
+        ) : (
+          <img src={img.url} alt={img.name} className="max-h-full max-w-full object-contain" />
+        )}
         {index < images.length - 1 && (
           <IconButton icon="chevronRight" size="lg" label={t('ui.next')} className="absolute right-4 bg-black/50 text-white hover:bg-black/70" onClick={() => onIndex(index + 1)} />
         )}

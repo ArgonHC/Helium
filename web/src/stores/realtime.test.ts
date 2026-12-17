@@ -72,6 +72,9 @@ function message(id: string, over: Partial<MessageView> = {}): MessageView {
     attachments: [],
     embeds: [],
     reactions: [],
+    reply_count: 0,
+    pinned_at: null,
+    pinned_by: null,
     created_at: '2026-01-01T00:00:00Z',
     edited_at: null,
     ...over,
@@ -169,6 +172,17 @@ describe('reduceEvent', () => {
     expect(s.readStates['c:c1'].unread_count).toBe(1)
     s = { ...s, ...reduceEvent(s, 'read_state.updated', { channel_id: 'c1', last_read_message_id: 'm5', mention_count: 0 }) }
     expect(s.readStates['c:c1']).toMatchObject({ last_read_message_id: 'm5', last_message_id: 'm5', unread_count: 0 })
+  })
+
+  it('keeps the furthest read receipt of the DM partner', () => {
+    let s = readyState()
+    const peer = s.dms.d1.user_id
+    s = { ...s, ...reduceEvent(s, 'dm.read', { dm_id: 'd1', user_id: peer, last_read_message_id: 'm7' }) }
+    expect(s.dms.d1.peer_last_read_message_id).toBe('m7')
+    // Older acks and own reads (other tabs) are ignored.
+    expect(reduceEvent(s, 'dm.read', { dm_id: 'd1', user_id: peer, last_read_message_id: 'm3' })).toBeNull()
+    expect(reduceEvent(s, 'dm.read', { dm_id: 'd1', user_id: 'u1', last_read_message_id: 'm9' })).toBeNull()
+    expect(reduceEvent(s, 'dm.read', { dm_id: 'zz', user_id: peer, last_read_message_id: 'm9' })).toBeNull()
   })
 
   it('ignores unknown events', () => {

@@ -252,9 +252,14 @@ func (a *API) listDMs(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	peers, err := a.Store.PeerReadStates(r.Context(), u.ID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	out := make([]realtime.DMView, len(list))
 	for i, d := range list {
-		out[i] = realtime.DMView{ID: d.ID, UserID: d.Other(u.ID), LastMessageAt: d.LastMessageAt}
+		out[i] = realtime.NewDMView(d, u.ID, peers)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"dms": out})
 }

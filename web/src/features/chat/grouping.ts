@@ -15,8 +15,9 @@ export type Row =
 /**
  * `lastReadId` is the last message the user had read when the conversation
  * was opened; the divider goes before the first newer message by someone else.
+ * In a thread all messages are replies, so replies are grouped too.
  */
-export function buildRows(items: LocalMessage[], lastReadId: string | null, selfId: string | null): Row[] {
+export function buildRows(items: LocalMessage[], lastReadId: string | null, selfId: string | null, opts: { thread?: boolean } = {}): Row[] {
   const rows: Row[] = []
   let prev: LocalMessage | null = null
   let unreadPlaced = lastReadId === null
@@ -37,10 +38,24 @@ export function buildRows(items: LocalMessage[], lastReadId: string | null, self
       prev.author_id !== m.author_id ||
       prev.kind !== 'default' ||
       m.kind !== 'default' ||
-      m.reply_to_id !== null ||
+      (m.reply_to_id !== null && !opts.thread) ||
       new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() > GROUP_GAP_MS
     rows.push({ type: 'message', key: m.nonce ? `n:${m.nonce}` : m.id, message: m, head })
     prev = m
   }
   return rows
+}
+
+/**
+ * The own message that carries the "seen" marker in a direct message: the
+ * newest confirmed own message, if the other participant has read it.
+ */
+export function seenMessageId(items: LocalMessage[], selfId: string | null, peerLastRead: string | null | undefined): string | null {
+  if (!selfId || !peerLastRead) return null
+  for (let i = items.length - 1; i >= 0; i--) {
+    const m = items[i]
+    if (m.sendState || m.author_id !== selfId || m.kind !== 'default') continue
+    return m.id <= peerLastRead ? m.id : null
+  }
+  return null
 }

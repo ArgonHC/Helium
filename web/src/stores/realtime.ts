@@ -214,6 +214,13 @@ export function reduceEvent(state: RealtimeData, type: string, payload: unknown)
       const dm = payload as DMView
       return { dms: { ...state.dms, [dm.id]: dm } }
     }
+    case 'dm.read': {
+      const d = payload as EventPayload<'dm.read'>
+      const dm = state.dms[d.dm_id]
+      // Acks can arrive out of order: keep the furthest position.
+      if (!dm || d.user_id !== dm.user_id || (dm.peer_last_read_message_id && dm.peer_last_read_message_id >= d.last_read_message_id)) return null
+      return { dms: { ...state.dms, [d.dm_id]: { ...dm, peer_last_read_message_id: d.last_read_message_id } } }
+    }
     case 'admin.update_available':
       return { updateNotice: payload as UpdateNotice }
     default:
@@ -243,6 +250,8 @@ interface RealtimeActions {
   markRead: (key: string, messageId: string) => void
   tickTyping: () => void
   dismissUpdate: () => void
+  /** Replaces the DM list (after GET /api/dms). */
+  setDMs: (dms: DMView[]) => void
   reset: () => void
 }
 
@@ -275,6 +284,7 @@ export const useRealtime = create<RealtimeData & RealtimeActions>((set, get) => 
     if (next) set({ typing: next })
   },
   dismissUpdate: () => set({ updateNotice: null }),
+  setDMs: (dms) => set({ dms: byId(dms) }),
   reset: () => set({ ...initialRealtime }),
 }))
 

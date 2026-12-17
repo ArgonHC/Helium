@@ -21,6 +21,8 @@ export interface SelfUser {
   presence: PresencePreference
   status_text: string | null
   social_links: SocialLinks
+  /** Shares and shows read positions in direct messages. */
+  read_receipts: boolean
   avatar_file_id: string | null
   locale: Locale
   totp_enabled: boolean
@@ -181,9 +183,28 @@ export interface MessageView {
   embeds: EmbedView[]
   /** Ordered by the first use of each emoji; user ids oldest first. */
   reactions: ReactionView[]
+  /** Number of visible replies to this message (its thread). */
+  reply_count: number
+  pinned_at: ISODate | null
+  pinned_by: UUID | null
   created_at: ISODate
   edited_at: ISODate | null
   nonce?: string
+}
+
+/** A message with its replies (GET /api/messages/{id}/replies). */
+export interface MessageThread {
+  message: MessageView
+  /** Oldest first. */
+  replies: MessageView[]
+}
+
+/** An attachment of a conversation with the message it belongs to. */
+export interface MediaItem {
+  message_id: UUID
+  author_id: UUID | null
+  created_at: ISODate
+  attachment: AttachmentView
 }
 
 export interface ReactionView {
@@ -212,6 +233,14 @@ export interface DMView {
   id: UUID
   user_id: UUID
   last_message_at: ISODate | null
+  /** How far the other participant has read (only while both share read receipts). */
+  peer_last_read_message_id?: UUID
+}
+
+export interface DMReadEvent {
+  dm_id: UUID
+  user_id: UUID
+  last_read_message_id: UUID
 }
 
 export interface UploadedFile {
@@ -330,6 +359,7 @@ export interface ServerEvents {
   'reaction.removed': ReactionEvent
   'read_state.updated': { channel_id?: UUID; dm_id?: UUID; last_read_message_id: UUID; mention_count: number }
   'dm.created': DMView
+  'dm.read': DMReadEvent
   'channels.update': { channels: ChannelView[]; permissions: number }
   'roles.update': { roles: RoleView[] }
   'user.updated': UserView

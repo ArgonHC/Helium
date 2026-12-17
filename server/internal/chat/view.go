@@ -20,6 +20,9 @@ type View struct {
 	Attachments      []AttachmentView `json:"attachments"`
 	Embeds           []EmbedView      `json:"embeds"`
 	Reactions        []ReactionView   `json:"reactions"`
+	ReplyCount       int              `json:"reply_count"`
+	PinnedAt         *time.Time       `json:"pinned_at"`
+	PinnedBy         *string          `json:"pinned_by"`
 	CreatedAt        time.Time        `json:"created_at"`
 	EditedAt         *time.Time       `json:"edited_at"`
 	Nonce            string           `json:"nonce,omitempty"`
@@ -57,6 +60,7 @@ func (s *Service) View(m *store.Message) View {
 		ID: m.ID, ChannelID: m.ChannelID, DMID: m.DMID, AuthorID: m.AuthorID, Kind: m.Kind,
 		Content: m.Content, ReplyToID: m.ReplyToID, MentionsEveryone: m.MentionsEveryone,
 		Mentions: m.Mentions, CreatedAt: m.CreatedAt, EditedAt: m.EditedAt,
+		ReplyCount: m.ReplyCount, PinnedAt: m.PinnedAt, PinnedBy: m.PinnedBy,
 		Attachments: make([]AttachmentView, 0, len(m.Attachments)),
 		Embeds:      make([]EmbedView, 0, len(m.LinkPreviews)),
 		Reactions:   make([]ReactionView, 0, len(m.Reactions)),

@@ -38,19 +38,23 @@ type Message struct {
 	CreatedAt        time.Time
 	EditedAt         *time.Time
 	DeletedAt        *time.Time
-	Mentions         []string
-	Attachments      []File
-	LinkPreviews     []LinkPreview
-	Reactions        []Reaction
+	PinnedAt         *time.Time
+	PinnedBy         *string
+	// ReplyCount is the number of visible messages that reply to this one.
+	ReplyCount   int
+	Mentions     []string
+	Attachments  []File
+	LinkPreviews []LinkPreview
+	Reactions    []Reaction
 }
 
 const messageColumns = `m.id::text, m.channel_id::text, m.dm_id::text, m.author_id::text, m.kind, m.content,
-	m.reply_to_id::text, m.mentions_everyone, m.created_at, m.edited_at, m.deleted_at`
+	m.reply_to_id::text, m.mentions_everyone, m.created_at, m.edited_at, m.deleted_at, m.pinned_at, m.pinned_by::text`
 
 func scanMessage(row pgx.Row) (*Message, error) {
 	m := &Message{}
 	err := row.Scan(&m.ID, &m.ChannelID, &m.DMID, &m.AuthorID, &m.Kind, &m.Content, &m.ReplyToID,
-		&m.MentionsEveryone, &m.CreatedAt, &m.EditedAt, &m.DeletedAt)
+		&m.MentionsEveryone, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PinnedAt, &m.PinnedBy)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -187,7 +191,7 @@ func (s *Store) ListMessages(ctx context.Context, t Target, p MessagePage) ([]*M
 		p.Limit = 50
 	}
 	ch, dm := t.args()
-	where := `m.channel_id IS NOT DISTINCT FROM $1::uuid AND m.dm_id IS NOT DISTINCT FROM $2::uuid`
+	where := `m.channel_id IS NOT DISTINCT FROM $1::uuid AND m.dm_id IS NOT DISTINCT FROM $2::uuid AND m.deleted_at IS NULL`
 	var rows pgx.Rows
 	var err error
 	switch {
@@ -241,7 +245,10 @@ func (s *Store) loadMessageExtras(ctx context.Context, msgs []*Message) error {
 	for i, m := range msgs {
 		ids[i] = m.ID
 		byID[m.ID] = m
-		m.Mentions, m.Attachments, m.LinkPreviews, m.Reactions = nil, nil, nil, nil
+		m.Mentions, m.Attachments, m.LinkPreviews, m.Reactions, m.ReplyCount = nil, nil, nil, nil, 0
+	}
+	if err := s.loadReplyCounts(ctx, ids, byID); err != nil {
+		return err
 	}
 	if err := s.loadReactions(ctx, ids, byID); err != nil {
 		return err
@@ -336,7 +343,8 @@ func (s *Store) DeleteMessage(ctx context.Context, id string, by *string) ([]str
 	var files []string
 	err := s.InTx(ctx, func(tx *Store) error {
 		if err := tx.execOne(ctx, `
-			UPDATE messages SET content = '', deleted_at = now(), deleted_by = $2, mentions_everyone = false
+			UPDATE messages SET content = '', deleted_at = now(), deleted_by = $2, mentions_everyone = false,
+				pinned_at = NULL, pinned_by = NULL
 			WHERE id = $1 AND deleted_at IS NULL`, id, by); err != nil {
 			return err
 		}
