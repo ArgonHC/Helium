@@ -1,11 +1,16 @@
-// Emoji picker popover: search in the UI language, categories, recently used
-// emojis and skin tones. Used by the composer and for message reactions.
+// Emoji picker popover: search in the UI language, categories, the server's
+// custom emojis, recently used emojis and skin tones. Used by the composer and
+// for message reactions. Custom emojis are picked as "c:<id>".
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '../../components/icons'
 import { Spinner } from '../../components/ui'
+import type { CustomEmoji } from '../../api/types'
+import { useRealtime } from '../../stores/realtime'
+import { customToken, knownTokens, searchCustom } from './custom'
 import { searchEmojis, SKIN_TONES, withTone, type EmojiData } from './data'
+import { CustomEmojiImage } from './EmojiGlyph'
 import { DEFAULT_RECENT, useEmojiData, useEmojiPrefs } from './store'
 
 const COLUMNS = 8
@@ -26,6 +31,8 @@ export interface EmojiPickerProps {
 interface Item {
   emoji: string
   label: string
+  /** Set for custom server emojis. */
+  custom?: CustomEmoji
 }
 
 interface Section {
@@ -34,10 +41,21 @@ interface Section {
   items: Item[]
 }
 
-function sectionsFor(data: EmojiData, recent: string[], tone: number, recentName: string): Section[] {
-  const recentItems = (recent.length > 0 ? recent : DEFAULT_RECENT).map((emoji) => ({ emoji, label: data.byEmoji.get(emoji)?.label ?? emoji }))
+function customItem(e: CustomEmoji): Item {
+  return { emoji: customToken(e.id), label: `:${e.name}:`, custom: e }
+}
+
+function sectionsFor(data: EmojiData, recent: string[], tone: number, custom: Record<string, CustomEmoji>, names: { recent: string; server: string }): Section[] {
+  const recentItems = knownTokens(recent.length > 0 ? recent : DEFAULT_RECENT, custom).map((emoji) => {
+    const e = emoji.startsWith('c:') ? custom[emoji.slice(2)] : undefined
+    return e ? customItem(e) : { emoji, label: data.byEmoji.get(emoji)?.label ?? emoji }
+  })
+  const serverItems = Object.values(custom)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(customItem)
   return [
-    { key: 'recent', name: recentName, items: recentItems },
+    { key: 'recent', name: names.recent, items: recentItems },
+    ...(serverItems.length > 0 ? [{ key: 'server', name: names.server, items: serverItems }] : []),
     ...data.groups.map((g) => ({
       key: g.key,
       name: g.name,
@@ -60,24 +78,31 @@ export function EmojiPicker({ anchor, label, onSelect, onClose }: EmojiPickerPro
   const [activeSection, setActiveSection] = useState('recent')
   const tone = useEmojiPrefs((s) => s.tone)
   const recent = useEmojiPrefs((s) => s.recent)
+  const custom = useRealtime((s) => s.emojis)
   const { data, error } = useEmojiData(i18n.language)
   const closeRef = useRef(onClose)
   useEffect(() => {
     closeRef.current = onClose
   }, [onClose])
 
-  const sections = useMemo(() => (data ? sectionsFor(data, recent, tone, t('emoji.recent')) : []), [data, recent, tone, t])
+  const sections = useMemo(
+    () => (data ? sectionsFor(data, recent, tone, custom, { recent: t('emoji.recent'), server: t('emoji.server') }) : []),
+    [data, recent, tone, custom, t],
+  )
   const sample = data?.byEmoji.get(TONE_SAMPLE)
   const sampleFor = (i: number) => (sample ? withTone(sample, i) : TONE_SAMPLE)
   const results = useMemo<Item[] | null>(
     () =>
       data && query.trim()
-        ? searchEmojis(data, query).map((e) => ({
-            emoji: withTone(e, tone),
-            label: e.label,
-          }))
+        ? [
+            ...searchCustom(Object.values(custom), query, 24).map(customItem),
+            ...searchEmojis(data, query).map((e) => ({
+              emoji: withTone(e, tone),
+              label: e.label,
+            })),
+          ]
         : null,
-    [data, query, tone],
+    [data, query, tone, custom],
   )
 
   // Place the popover above or below its button, inside the viewport.
@@ -194,7 +219,7 @@ export function EmojiPicker({ anchor, label, onSelect, onClose }: EmojiPickerPro
           onFocus={() => setPreview(item)}
           className="flex h-10 w-10 items-center justify-center rounded-md font-emoji text-2xl leading-none hover:bg-surface-3 focus:bg-surface-3 focus:outline-none"
         >
-          {item.emoji}
+          {item.custom ? <CustomEmojiImage emoji={item.custom} /> : item.emoji}
         </button>
       ))}
     </div>
@@ -275,7 +300,7 @@ export function EmojiPicker({ anchor, label, onSelect, onClose }: EmojiPickerPro
               onClick={() => jump(s.key)}
               className={`flex h-7 w-7 items-center justify-center rounded-md font-emoji text-base hover:bg-surface-3 ${!results && activeSection === s.key ? 'bg-surface-3' : 'opacity-70'}`}
             >
-              {s.key === 'recent' ? <Icon name="clock" size={15} /> : s.items[0]?.emoji}
+              {s.key === 'recent' ? <Icon name="clock" size={15} /> : s.key === 'server' ? <Icon name="star" size={15} /> : s.items[0]?.emoji}
             </button>
           ))}
         </nav>
@@ -313,7 +338,7 @@ export function EmojiPicker({ anchor, label, onSelect, onClose }: EmojiPickerPro
       <div className="flex h-12 shrink-0 items-center gap-2 border-t border-border px-3">
         {preview ? (
           <>
-            <span className="font-emoji text-2xl leading-none">{preview.emoji}</span>
+            <span className="font-emoji text-2xl leading-none">{preview.custom ? <CustomEmojiImage emoji={preview.custom} /> : preview.emoji}</span>
             <span className="truncate text-sm">{preview.label}</span>
           </>
         ) : (

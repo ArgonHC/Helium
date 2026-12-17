@@ -1,4 +1,4 @@
-// Moderation endpoints (/api/moderation): voice actions, kicks and bans.
+// Moderation endpoints (/api/moderation): voice actions, timeouts, kicks and bans.
 
 import { request } from './http'
 import type { ISODate, UUID } from './types'
@@ -29,6 +29,15 @@ export function moveUser(userId: string, channelId: string): Promise<void> {
 /** Server mute / deafen (persistent until lifted). */
 export function setVoiceRestrictions(userId: string, change: { server_mute?: boolean; server_deaf?: boolean }): Promise<{ server_mute: boolean; server_deaf: boolean }> {
   return request(`${base(userId)}/voice`, { method: 'PUT', body: { ...change } })
+}
+
+/** Times a member out for `seconds` (60 s to 28 days); returns the end. */
+export function timeoutUser(userId: string, seconds: number, reason?: string): Promise<{ timeout_until: ISODate | null }> {
+  return request(`${base(userId)}/timeout`, { method: 'PUT', body: reason ? { duration_seconds: seconds, reason } : { duration_seconds: seconds } })
+}
+
+export function liftTimeout(userId: string): Promise<{ timeout_until: ISODate | null }> {
+  return request(`${base(userId)}/timeout`, { method: 'DELETE' })
 }
 
 /** Ends all sessions of a user; they can sign in again. */

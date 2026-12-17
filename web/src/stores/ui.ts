@@ -10,6 +10,7 @@ export type Modal =
   | { kind: 'profile'; userId: string }
   | { kind: 'kick'; userId: string }
   | { kind: 'ban'; userId: string }
+  | { kind: 'timeout'; userId: string }
   | { kind: 'move'; userId: string }
   | { kind: 'createChannel'; parentId: string | null; channelKind?: ChannelKind; temporary?: boolean }
   | { kind: 'editChannel'; channelId: string }

@@ -8,7 +8,7 @@ import { getServerSettings, updateServerSettings, type ServerSettings } from '..
 import { isApiError } from '../../api/errors'
 import { Section, SelectField, Switch, TextArea } from '../../components/form'
 import { Alert, Button, Spinner, TextField } from '../../components/ui'
-import { parseMimeList, SETTING_GROUPS, settingId, settingsDiff, type SettingField } from '../../features/admin/serverSettings'
+import { parseList, SETTING_GROUPS, settingId, settingsDiff, type SettingField } from '../../features/admin/serverSettings'
 import { apiErrorText } from '../../i18n'
 import { useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
@@ -108,9 +108,9 @@ function ListInput({ label, hint, error, value, onChange }: { label: string; hin
       spellCheck={false}
       onChange={(e) => {
         setText(e.target.value)
-        onChange(parseMimeList(e.target.value))
+        onChange(parseList(e.target.value))
       }}
-      onBlur={() => setText(parseMimeList(text).join('\n'))}
+      onBlur={() => setText(parseList(text).join('\n'))}
     />
   )
 }

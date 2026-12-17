@@ -106,6 +106,22 @@ describe('markdownToText', () => {
   it('flattens formatting, hides spoilers and names mentions', () => {
     expect(markdownToText(`**Hi** <@${ID}>, ||secret||\n- item`, () => 'alice')).toBe('Hi @alice, ▒▒▒ item')
   })
+
+  it('writes custom emojis as :name:', () => {
+    expect(markdownToText(`gg <:party_parrot:${ID}>`)).toBe('gg :party_parrot:')
+  })
+})
+
+describe('custom emojis', () => {
+  it('parses <:name:id> outside of code', () => {
+    expect(parseInline(`a<:wave:${ID.toUpperCase()}>b`)).toEqual([
+      { type: 'text', text: 'a' },
+      { type: 'emoji', name: 'wave', id: ID },
+      { type: 'text', text: 'b' },
+    ])
+    expect(parseInline(`\`<:wave:${ID}>\``)).toEqual([{ type: 'code', text: `<:wave:${ID}>` }])
+    expect(parseInline('<:Wave:nope>')).toEqual([{ type: 'text', text: '<:Wave:nope>' }])
+  })
 })
 
 describe('mentions', () => {

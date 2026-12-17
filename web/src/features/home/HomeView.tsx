@@ -1,10 +1,10 @@
 // Home page: an overview of the server with unread conversations, active
-// voice channels, who is online and the most recent direct messages, plus
-// entry points to the quick switcher and the keyboard shortcuts.
+// voice channels, who is online, the most recent direct messages and the next
+// events, plus entry points to the quick switcher and the keyboard shortcuts.
 
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import type { UserView } from '../../api/types'
 import { Icon, type IconName } from '../../components/icons'
 import { MembersToggle } from '../../components/MembersToggle'
@@ -13,7 +13,9 @@ import { Badge, Button, Logo } from '../../components/ui'
 import { useMenu } from '../../components/useMenu'
 import { formatRelative } from '../../lib/format'
 import { channelTree, channelVoiceStates, displayName, useRealtime, type ChannelNode } from '../../stores/realtime'
+import { upcomingEvents, useEvents } from '../../stores/events'
 import { useUi } from '../../stores/ui'
+import { EventCard } from '../events/EventsView'
 import { KeyCombo } from '../../components/Kbd'
 import { switcherItems } from '../switcher/search'
 import { groupMembers } from '../users/members'
@@ -53,6 +55,7 @@ export function HomeView() {
             <VoiceCard />
             <OnlineCard />
             <RecentDmsCard />
+            <EventsCard />
           </div>
           <p className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-muted max-md:hidden">
             <span className="inline-flex items-center gap-2">
@@ -80,6 +83,42 @@ function Card({ title, icon, children }: { title: string; icon: IconName; childr
       </h2>
       {children}
     </section>
+  )
+}
+
+const MAX_EVENTS = 3
+
+function EventsCard() {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const events = useEvents((s) => s.events)
+  const [now] = useState(() => Date.now())
+  useEffect(() => {
+    useEvents
+      .getState()
+      .load(new Date(now - 86_400_000), new Date(now + 90 * 86_400_000))
+      .catch(() => undefined)
+  }, [now])
+  const next = upcomingEvents(events, now, MAX_EVENTS)
+  return (
+    <div className="md:col-span-2">
+      <Card title={t('home.events')} icon="calendar">
+        {next.length === 0 ? (
+          <Empty>{t('events.none')}</Empty>
+        ) : (
+          <ul className="grid gap-2 sm:grid-cols-3">
+            {next.map((e) => (
+              <li key={e.id} className="min-w-0">
+                <EventCard event={e} onOpen={() => navigate(`/events?event=${e.id}`)} />
+              </li>
+            ))}
+          </ul>
+        )}
+        <Link to="/events" className="mt-2 self-start px-2 text-xs text-accent hover:underline">
+          {t('home.allEvents')}
+        </Link>
+      </Card>
+    </div>
   )
 }
 

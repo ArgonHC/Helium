@@ -1,6 +1,11 @@
 package chat
 
-import "unicode/utf8"
+import (
+	"context"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
 
 // MaxEmojiBytes limits the length of a reaction emoji (the database allows 64).
 const MaxEmojiBytes = 64
@@ -90,4 +95,27 @@ func isPictograph(r rune) bool {
 		}
 	}
 	return false
+}
+
+// CustomEmojiPrefix marks reactions with a custom server emoji ("c:<id>").
+const CustomEmojiPrefix = "c:"
+
+// CustomEmojiID returns the emoji id of a custom emoji reaction.
+func CustomEmojiID(s string) (string, bool) {
+	id, ok := strings.CutPrefix(s, CustomEmojiPrefix)
+	if !ok || !uuidRe.MatchString(id) {
+		return "", false
+	}
+	return id, true
+}
+
+var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// validReaction accepts Unicode emojis and existing custom emojis.
+func (s *Service) validReaction(ctx context.Context, emoji string) bool {
+	if id, ok := CustomEmojiID(emoji); ok {
+		exists, err := s.Store.EmojiExists(ctx, id)
+		return err == nil && exists
+	}
+	return ValidEmoji(emoji)
 }

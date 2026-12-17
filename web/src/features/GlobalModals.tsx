@@ -8,7 +8,7 @@ import { useUi } from '../stores/ui'
 import { ChannelDialog, DeleteChannelDialog } from './channels/ChannelDialog'
 import { ShortcutsDialog } from './shortcuts/ShortcutsDialog'
 import { QuickSwitcher } from './switcher/QuickSwitcher'
-import { BanDialog, KickDialog, MoveDialog, ProfileDialog } from './users/UserDialogs'
+import { BanDialog, KickDialog, MoveDialog, ProfileDialog, TimeoutDialog } from './users/UserDialogs'
 
 export function GlobalModals() {
   const modal = useUi((s) => s.modal)
@@ -23,6 +23,8 @@ export function GlobalModals() {
       return <KickDialog key={key} userId={modal.userId} onClose={close} />
     case 'ban':
       return <BanDialog key={key} userId={modal.userId} onClose={close} />
+    case 'timeout':
+      return <TimeoutDialog key={key} userId={modal.userId} onClose={close} />
     case 'move':
       return <MoveDialog key={key} userId={modal.userId} onClose={close} />
     case 'createChannel':

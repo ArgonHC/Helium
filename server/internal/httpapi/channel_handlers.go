@@ -20,7 +20,7 @@ import (
 func (a *API) subject(r *http.Request) channels.Subject {
 	u := userFrom(r.Context())
 	return channels.Subject{UserID: u.ID, Roles: rolesFrom(r.Context()), IsGuest: u.IsGuest,
-		ServerMuted: u.ServerMuted, ServerDeafened: u.ServerDeafened}
+		ServerMuted: u.ServerMuted, ServerDeafened: u.ServerDeafened, TimeoutUntil: u.TimeoutUntil}
 }
 
 func (a *API) actor(r *http.Request) chat.Actor {

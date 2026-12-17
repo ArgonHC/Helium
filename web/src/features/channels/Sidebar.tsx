@@ -89,6 +89,16 @@ export function Sidebar() {
           <Icon name="home" size={18} className="shrink-0" />
           <span className="flex-1 truncate">{t('app.dashboard')}</span>
         </NavLink>
+        <NavLink
+          to="/events"
+          onClick={() => useUi.getState().setSidebarOpen(false)}
+          className={({ isActive }) =>
+            `flex items-center gap-2 rounded-md px-2 py-1.5 text-sm ${isActive ? 'bg-surface-3 text-text' : 'text-muted hover:bg-surface-2 hover:text-text'}`
+          }
+        >
+          <Icon name="calendar" size={18} className="shrink-0" />
+          <span className="flex-1 truncate">{t('events.title')}</span>
+        </NavLink>
       </div>
       <div className="flex-1 overflow-y-auto px-2 py-3" onDragEnd={() => useDnd.setState({ drag: null, hint: null })}>
         <ul className="flex flex-col gap-0.5">

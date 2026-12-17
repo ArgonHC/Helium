@@ -33,6 +33,9 @@ func (s *Service) Pin(ctx context.Context, a Actor, id string, pin bool) (*View,
 	if t.ChannelID != "" && !perms.Has(rbac.ManageMessages) {
 		return nil, apperr.ErrForbidden
 	}
+	if t.DMID != "" && a.TimedOut() {
+		return nil, ErrTimedOut
+	}
 	if (m.PinnedAt != nil) == pin {
 		v := s.View(m)
 		return &v, nil

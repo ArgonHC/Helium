@@ -58,10 +58,11 @@ sound packs.
 <td valign="top">
 
 **💬 Chat and files**<br>
-Channel chat and direct messages with Markdown, mentions, emoji picker and
-reactions, typing indicators, unread counters, drag-and-drop uploads with
-EXIF stripping, image lightbox, media player, privacy-preserving link
-previews and retention policies.
+Channel chat and direct messages with Markdown, mentions, threads, pinned
+messages, read receipts, emoji picker, custom server emojis and reactions,
+an event calendar with reminders, typing indicators, unread counters,
+drag-and-drop uploads with EXIF stripping, media gallery and lightbox,
+privacy-preserving link previews and retention policies.
 
 </td>
 </tr>
@@ -79,7 +80,7 @@ RBAC, rate limiting, strict security headers and a tamper-evident audit log.
 **🛠️ Easy to run**<br>
 One-command installer for all major Linux distributions, automatic
 Let's Encrypt certificates, admin dashboard with live metrics, update
-notifications, backups, invite links and moderation tools.
+notifications, backups, invite links and moderation tools (timeouts, word filter, bans).
 
 </td>
 </tr>

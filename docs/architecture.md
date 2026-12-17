@@ -465,16 +465,16 @@ abused to scan internal networks.
 | `rbac` | Permission bits, effective permission calculation, role hierarchy |
 | `audit` | Audit log writer and query API |
 | `channels` | In-memory channel tree, effective permissions per channel (overwrites), client views |
-| `chat` | Messages, mentions, slow mode, read states, DMs, search, push and preview triggers |
-| `files` | Upload pipeline, storage below `os.Root`, quotas, metadata stripping, avatars (WebP), ClamAV client, chunked AES-256-GCM encryption, signed URLs |
+| `chat` | Messages, mentions, slow mode, word filter, timeouts, custom emoji reactions, threads and pins, read states and receipts, DMs, search, push and preview triggers |
+| `files` | Upload pipeline, storage below `os.Root`, quotas, metadata stripping, avatars and custom emojis (WebP), ClamAV client, chunked AES-256-GCM encryption, signed URLs |
 | `linkpreview` | OpenGraph fetcher, preview images re-hosted as files |
 | `netguard` | HTTP client that refuses non-public addresses at connect time (SSRF protection) |
-| `realtime` | WebSocket hub: authentication, presence, typing, event fan-out, voice signaling, moves, AFK mover, temporary channel cleanup, P2P call signaling, E2EE key relay |
+| `realtime` | WebSocket hub: authentication, presence, typing, event fan-out, emoji and event updates, event reminders, voice signaling, moves, AFK mover, temporary channel cleanup, P2P call signaling, E2EE key relay |
 | `sfu` | Pion rooms, active-speaker routing, simulcast layer switching |
 | `turn` | TURN credential issuing |
 | `push` | Web Push (VAPID key derived from `ENCRYPTION_KEY`) |
 | `updates` | GitHub release checker |
-| `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup |
+| `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders |
 
 ### 6.3 WebSocket protocol
 

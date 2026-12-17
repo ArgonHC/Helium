@@ -98,9 +98,12 @@ responses (429) also send a `Retry-After` header.
 | `registration_closed` / `invite_required` | 403 | Registration mode does not allow this |
 | `invite_invalid` | 400 | Invite unknown, expired, revoked or used up |
 | `not_found` | 404 | Resource does not exist |
-| `username_taken` / `email_taken` / `role_name_taken` | 409 | Uniqueness conflict |
+| `username_taken` / `email_taken` / `role_name_taken` / `emoji_name_taken` | 409 | Uniqueness conflict |
 | `last_administrator` / `last_login_method` | 409 | Change would lock the server or account out |
+| `timed_out` | 403 | The caller is timed out (see Moderation) |
+| `emoji_limit` | 400 | The server already has 200 custom emojis |
 | `validation_failed` | 422 | Invalid field (see `field`) |
+| `blocked_word` | 422 | The message contains a word from the word filter |
 | `rate_limited` / `account_locked` | 429 | Too many attempts |
 
 ## Health
@@ -245,6 +248,8 @@ downloads.
 | `guests.default_ttl_hours` | int | 24 |
 | `uploads.*`, `retention.*`, `link_previews.enabled`, `voice.*`, `video.*` | see migration 000002 | |
 | `updates.check_enabled` / `updates.check_interval_hours` | bool / int | from `.env` |
+| `moderation.word_filter_enabled` | bool | `false` |
+| `moderation.blocked_words` | list of up to 500 words or phrases (1-64 characters each) | empty |
 
 Values from `.env` (registration mode, upload limit, encryption, ClamAV,
 link previews, update checks) are copied into the database on the first
@@ -258,8 +263,9 @@ start only; afterwards the admin UI is authoritative.
 | GET | `/api/users/{id}` | `{user: UserView, voice_channel_id}` (`voice_channel_id` only if the viewer can see that channel) |
 
 `UserView` = `{id, username, display_name, avatar_url, status_text,
-social_links, is_guest, role_ids, presence: online|idle|dnd|offline}`. Users
-with the `invisible` preference appear `offline`.
+social_links, is_guest, role_ids, presence: online|idle|dnd|offline,
+timeout_until?}`. Users with the `invisible` preference appear `offline`.
+`timeout_until` is set while the user is timed out.
 
 ### Social links
 
@@ -365,8 +371,9 @@ spans or blocks are ignored. Sending needs SEND_MESSAGES (and ATTACH_FILES for
 attachments); slow mode applies unless the sender has MANAGE_MESSAGES
 (`429 slowmode` with `retry_after`). Messages are rate limited per user.
 Reactions are single Unicode emojis (pictographs with optional skin tone,
-keycaps, flags and ZWJ sequences; `422 validation_failed` with `field: emoji`
-otherwise). Adding one needs SEND_MESSAGES in channels or DIRECT_MESSAGES in
+keycaps, flags and ZWJ sequences) or custom emojis written as `c:<emoji-id>`
+(`422 validation_failed` with `field: emoji` otherwise). Custom emojis appear in
+message content as `<:name:emoji-id>`; the client renders them as images. Adding one needs SEND_MESSAGES in channels or DIRECT_MESSAGES in
 conversations; removing one's own reaction only needs access to the message.
 A message holds at most 20 different emojis (`400 reaction_limit`); repeated
 calls that change nothing return 204 without an event. Reactions are rate
@@ -375,6 +382,57 @@ Link previews are added asynchronously (`message.updated`) when
 `link_previews.enabled` is on and the sender has EMBED_LINKS; URLs in angle
 brackets (`<https://…>`) are not previewed. Offline recipients of DMs and
 mentions receive a Web Push notification.
+
+Word filter: while `moderation.word_filter_enabled` is on, new and edited
+messages that contain an entry of `moderation.blocked_words` are refused with
+`422 blocked_word`. Entries match whole words or phrases, case-insensitively;
+`*` at the start or end of an entry matches any word beginning or ending
+(`spam*`). Members with MANAGE_MESSAGES server-wide or in the channel are not
+filtered.
+
+## Custom emojis (`/api/emojis`)
+
+| Method | Path | Permission | Body / Response |
+|---|---|---|---|
+| GET | `/api/emojis` | any user | `{emojis: [{id, name, url}]}`, sorted by name |
+| POST | `/api/emojis?name=` | MANAGE_SERVER | multipart, field `file` (PNG, JPEG, GIF or WebP, ≤ 2 MiB) → `201 {id, name, url}` |
+| PATCH | `/api/emojis/{id}` | MANAGE_SERVER | `{name}` → `{id, name, url}` |
+| DELETE | `/api/emojis/{id}` | MANAGE_SERVER | 204; also removes all reactions with this emoji |
+
+Names have 2-32 lowercase letters, digits or underscores and are unique. The
+image is scaled down to fit 128 × 128 pixels and stored as WebP (first frame
+of animations). A server has at most 200 custom emojis. Every change is
+audited and publishes `emojis.update`. The signed `url` is valid for at least
+one hour; clients reload the list to renew it.
+
+## Events (`/api/events`)
+
+| Method | Path | Body / Response |
+|---|---|---|
+| GET | `/api/events?from=&to=` | `{events: [EventView]}`: events overlapping `[from, to)` (RFC 3339; default yesterday to 90 days ahead, at most 400 days), by start time |
+| POST | `/api/events` | EventRequest → `201 EventView` (members with SEND_MESSAGES; not guests) |
+| GET | `/api/events/{id}` | EventView |
+| PUT | `/api/events/{id}` | EventRequest → EventView (creator, or MANAGE_CHANNELS) |
+| DELETE | `/api/events/{id}` | 204 (creator, or MANAGE_CHANNELS) |
+| PUT | `/api/events/{id}/rsvp` | `{status: going\|maybe\|declined}` → EventView |
+| DELETE | `/api/events/{id}/rsvp` | EventView: removes the caller's answer |
+
+EventRequest = `{title (1-100), description? (≤ 2000), location? (≤ 200),
+channel_id?, starts_at, ends_at?, remind_minutes? (0-10080, default 15)}`.
+Times are rounded down to the minute; `ends_at` lies after `starts_at` and at
+most 14 days later. New events cannot start more than an hour in the past.
+EventView = `{id, title, description, location, channel_id, starts_at,
+ends_at, remind_minutes, created_by, created_at, updated_at, rsvps: [{user_id,
+status}]}`.
+
+An event with `channel_id` is visible to the viewers of that channel only;
+other events are visible to everyone. The creator answers `going`
+automatically. Creating, changing and deleting events is audited. Changes
+publish `event.updated` (or `event.deleted`) to everyone who can see the
+event. `remind_minutes` before the start (0: at the start), members who
+answered `going` or `maybe` receive `event.reminder`, or a Web Push
+notification while offline. Changing the start or the reminder time re-arms
+the reminder.
 
 ## Files
 
@@ -398,7 +456,7 @@ uploads fail closed).
 | POST | `/api/push/subscriptions` | Browser `PushSubscription` JSON `{endpoint, keys: {p256dh, auth}}` → 204 |
 | DELETE | `/api/push/subscriptions` | `{endpoint}` → 204 |
 
-Push payloads are JSON `{title, body, url, tag, kind: dm|mention|missed_call}`.
+Push payloads are JSON `{title, body, url, tag, kind: dm|mention|missed_call|event}`.
 
 ## Moderation (`/api/moderation`)
 
@@ -410,11 +468,20 @@ may act on everyone) and are written to the audit log.
 | POST | `/users/{id}/voice-kick` | KICK_MEMBERS in the target's voice channel | Disconnects from voice |
 | POST | `/users/{id}/move` | MOVE_MEMBERS in source and destination | `{channel_id}`; the client re-joins automatically (password and limit bypassed) |
 | PUT | `/users/{id}/voice` | MUTE_MEMBERS / DEAFEN_MEMBERS (server-wide or in the target's channel) | `{server_mute?, server_deaf?}`; persists across reconnects |
+| PUT | `/users/{id}/timeout` | MUTE_MEMBERS | `{duration_seconds (60-2419200), reason?}` → `{timeout_until}` |
+| DELETE | `/users/{id}/timeout` | MUTE_MEMBERS | → `{timeout_until: null}`: lifts the timeout |
 | POST | `/users/{id}/kick` | KICK_MEMBERS | `{reason?}`; signs the user out everywhere |
 | POST | `/users/{id}/ban` | BAN_MEMBERS | `{reason?, duration_hours?, ban_ip?}` (default for `ban_ip`: `security.ban_ip_on_ban`; IPv4 /32 and IPv6 /64 of the user's active sessions) |
 | POST | `/bans/ip` | BAN_MEMBERS | `{ip_range, reason?, duration_hours?}` (at most /16 for IPv4, /32 for IPv6; your own address is refused) |
 | GET | `/bans[?all=true]` | BAN_MEMBERS | `{bans}` |
 | DELETE | `/bans/{id}` | BAN_MEMBERS | Lift a ban |
+
+A timeout (at most 28 days; administrators cannot be timed out) takes away
+writing, reacting, uploading, direct messages, calls, joining voice and the
+other participation permissions until it expires; the member can still read.
+Members in voice are disconnected. Timed-out users are refused with
+`403 timed_out` and carry `timeout_until` in UserView; when the timeout ends,
+`user.updated` and `channels.update` restore their permissions.
 
 ## WebSocket (`/ws`)
 
@@ -462,7 +529,7 @@ protocol error, 4010 server shutdown.
 
 | Type | Payload |
 |---|---|
-| `ready` | `{user_id, session_id, heartbeat_interval_ms, permissions, server, limits, channels, roles, users, voice_states, read_states, dms}` |
+| `ready` | `{user_id, session_id, heartbeat_interval_ms, permissions, server, limits, channels, roles, users, voice_states, read_states, dms, emojis}` |
 | `presence.update` | `{user_id, presence}` |
 | `typing.start` | `{user_id, channel_id \| dm_id}` |
 | `message.created` / `message.updated` | MessageView |
@@ -473,6 +540,9 @@ protocol error, 4010 server shutdown.
 | `dm.read` | `{dm_id, user_id, last_read_message_id}`: the other participant has read up to this message (read receipts) |
 | `channels.update` | `{channels, permissions}`: complete visible tree after any change |
 | `roles.update` | `{roles}` |
+| `emojis.update` | `{emojis}`: complete custom emoji list after any change |
+| `event.updated` / `event.deleted` | EventView / `{id}` |
+| `event.reminder` | EventView: an event the user answered `going` or `maybe` starts soon |
 | `user.updated` / `user.deleted` | UserView (profile, roles, new accounts) / `{id}`: the account left the directory (deleted, disabled or expired guest) |
 | `voice.state` | VoiceState `{user_id, channel_id, self_mute, self_deaf, server_mute, server_deaf, suppressed, video, screen, priority_speaker, joined_at}` |
 | `voice.left` | `{user_id, channel_id, reason}` |

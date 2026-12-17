@@ -1,13 +1,15 @@
 // Connects the WebSocket while signed in and feeds its events into the
 // stores. Voice and call events are handled by their own stores.
 
+import { listEmojis } from '../api/emojis'
 import { socket } from '../api/socket'
+import { useEvents } from '../stores/events'
 import { useMessages } from '../stores/messages'
 import { usePrefs } from '../stores/prefs'
 import { useRealtime } from '../stores/realtime'
 import { onSessionTeardown, useSession } from '../stores/session'
 import { toast } from '../stores/toasts'
-import { announceMessage } from './notify'
+import { announceEvent, announceMessage } from './notify'
 
 const STATE_EVENTS = [
   'ready',
@@ -16,6 +18,7 @@ const STATE_EVENTS = [
   'user.deleted',
   'channels.update',
   'roles.update',
+  'emojis.update',
   'voice.state',
   'voice.left',
   'typing.start',
@@ -28,6 +31,7 @@ const STATE_EVENTS = [
 
 let started = false
 let typingTimer: ReturnType<typeof setInterval> | undefined
+let emojiTimer: ReturnType<typeof setInterval> | undefined
 let readyCount = 0
 
 for (const type of STATE_EVENTS) {
@@ -47,8 +51,25 @@ socket.events.on('message.updated', (m) => useMessages.getState().applyUpdated(m
 socket.events.on('message.deleted', (d) => useMessages.getState().applyDeleted(d))
 socket.events.on('reaction.added', (r) => useMessages.getState().applyReaction(r, true))
 socket.events.on('reaction.removed', (r) => useMessages.getState().applyReaction(r, false))
+socket.events.on('event.updated', (e) => useEvents.getState().upsert(e))
+socket.events.on('event.deleted', (d) => useEvents.getState().remove(d.id))
+socket.events.on('event.reminder', (e) => {
+  useEvents.getState().upsert(e)
+  announceEvent(e)
+})
 socket.events.on('status', (s) => useRealtime.getState().setStatus(s))
 socket.events.on('session.revoked', () => toast('session.revoked', 'warning'))
+
+/** Signed file URLs last one to two hours: renew the emoji images in time. */
+const EMOJI_RENEW_MS = 45 * 60_000
+
+function renewEmojiUrls(): void {
+  if (Object.keys(useRealtime.getState().emojis).length === 0) return
+  listEmojis().then(
+    (list) => useRealtime.getState().setEmojis(list),
+    () => undefined,
+  )
+}
 
 /** Starts the realtime connection for the signed-in user. */
 export function startRealtime(): void {
@@ -57,6 +78,7 @@ export function startRealtime(): void {
   readyCount = 0
   socket.start()
   typingTimer = setInterval(() => useRealtime.getState().tickTyping(), 2000)
+  emojiTimer = setInterval(renewEmojiUrls, EMOJI_RENEW_MS)
   usePrefs
     .getState()
     .load()
@@ -68,9 +90,11 @@ export function stopRealtime(): void {
   if (!started) return
   started = false
   clearInterval(typingTimer)
+  clearInterval(emojiTimer)
   socket.stop()
   useRealtime.getState().reset()
   useMessages.getState().reset()
+  useEvents.getState().reset()
   usePrefs.getState().reset()
 }
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/ArgonHC/Helium/server/internal/rbac"
 	"github.com/ArgonHC/Helium/server/internal/store"
@@ -18,10 +19,16 @@ type Subject struct {
 	IsGuest        bool
 	ServerMuted    bool
 	ServerDeafened bool
+	// TimeoutUntil is set while the user is timed out.
+	TimeoutUntil *time.Time
 }
 
+// TimedOut reports whether the user is timed out right now.
+func (s Subject) TimedOut() bool { return s.TimeoutUntil != nil && time.Now().Before(*s.TimeoutUntil) }
+
 func (s Subject) rbac() rbac.Subject {
-	return rbac.Subject{Roles: s.Roles, IsGuest: s.IsGuest, ServerMuted: s.ServerMuted, ServerDeafened: s.ServerDeafened}
+	return rbac.Subject{Roles: s.Roles, IsGuest: s.IsGuest, ServerMuted: s.ServerMuted, ServerDeafened: s.ServerDeafened,
+		TimedOut: s.TimedOut()}
 }
 
 // Base returns the server-wide permissions.

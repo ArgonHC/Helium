@@ -14,9 +14,9 @@ import { MembersToggle } from '../../components/MembersToggle'
 import { SidebarToggle } from '../../components/SidebarToggle'
 import { IconButton, Spinner } from '../../components/ui'
 import { apiErrorText, errorText } from '../../i18n'
-import { formatDay } from '../../lib/format'
+import { formatDateTime, formatDay } from '../../lib/format'
 import { useMessages, type LocalMessage } from '../../stores/messages'
-import { displayName, useRealtime } from '../../stores/realtime'
+import { displayName, timeoutEnd, useRealtime } from '../../stores/realtime'
 import { useSession } from '../../stores/session'
 import { toast } from '../../stores/toasts'
 import { Composer } from './Composer'
@@ -47,6 +47,7 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
   const items = thread?.items ?? EMPTY
   const users = useRealtime((s) => s.users)
   const selfId = useRealtime((s) => s.selfId)
+  const selfTimeout = useRealtime((s) => (s.selfId ? s.users[s.selfId]?.timeout_until : null))
   const typing = useRealtime((s) => s.typing[key])
   const channel = useRealtime((s) => (conversation.kind === 'channel' ? s.channels[conversation.id] : undefined))
   const basePerms = useRealtime((s) => s.permissions)
@@ -69,7 +70,8 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
   const stickToBottom = useRef(true)
 
   const perms = conversation.kind === 'channel' ? (channel?.permissions ?? 0) : basePerms
-  const canSend = conversation.kind === 'dm' || hasPermission(perms, Permission.SendMessages)
+  const timedOut = timeoutEnd({ timeout_until: selfTimeout })
+  const canSend = !timedOut && (conversation.kind === 'dm' || hasPermission(perms, Permission.SendMessages))
   const canAttach = canSend && hasPermission(perms, Permission.AttachFiles) && !!limits?.uploads_enabled
   const canManage = conversation.kind === 'channel' && hasPermission(perms, Permission.ManageMessages)
   const canPin = conversation.kind === 'dm' || canManage
@@ -308,6 +310,11 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
               onCancelReply={() => setReplyTo(null)}
               onEditLast={editLast}
             />
+          ) : timedOut ? (
+            <p className="flex items-center gap-2 border-t border-border px-4 py-3 text-sm text-warning">
+              <Icon name="hourglass" size={16} />
+              {t('chat.timedOut', { until: formatDateTime(timedOut.toISOString(), i18n.language) })}
+            </p>
           ) : (
             <p className="border-t border-border px-4 py-3 text-sm text-muted">{t('chat.readOnly')}</p>
           )}

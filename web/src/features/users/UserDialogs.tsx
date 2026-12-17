@@ -1,17 +1,17 @@
-// Dialogs about users: profile, kick, ban, move to another voice channel and
-// starting a direct message.
+// Dialogs about users: profile, timeout, kick, ban, move to another voice
+// channel and starting a direct message.
 
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
-import { banUser, kickUser, moveUser } from '../../api/moderation'
+import { banUser, kickUser, moveUser, timeoutUser } from '../../api/moderation'
 import { Permission, hasPermission } from '../../api/permissions'
 import { ConfirmDialog, Dialog } from '../../components/Dialog'
 import { SelectField, TextArea } from '../../components/form'
 import { Icon } from '../../components/icons'
 import { Alert, Button, Tag, TextField } from '../../components/ui'
 import { apiErrorText } from '../../i18n'
-import { roleColor } from '../../lib/format'
+import { formatDateTime, roleColor } from '../../lib/format'
 import { useCalls } from '../../stores/calls'
 import { displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
@@ -119,6 +119,36 @@ export function KickDialog({ userId, onClose }: { userId: string; onClose: () =>
         toast('moderation.kicked', 'success', { name })
       }}
     >
+      <TextArea label={t('moderation.reason')} value={reason} maxLength={512} onChange={(e) => setReason(e.target.value)} rows={2} />
+    </ConfirmDialog>
+  )
+}
+
+/** Timeout lengths in seconds. */
+const TIMEOUT_DURATIONS = ['60', '300', '600', '3600', '86400', '604800'] as const
+
+export function TimeoutDialog({ userId, onClose }: { userId: string; onClose: () => void }) {
+  const { t, i18n } = useTranslation()
+  const name = displayName(useRealtime((s) => s.users[userId]))
+  const [reason, setReason] = useState('')
+  const [duration, setDuration] = useState<(typeof TIMEOUT_DURATIONS)[number]>('600')
+  return (
+    <ConfirmDialog
+      title={t('moderation.timeoutTitle', { name })}
+      message={t('moderation.timeoutText')}
+      confirmLabel={t('moderation.timeout')}
+      onClose={onClose}
+      onConfirm={async () => {
+        const res = await timeoutUser(userId, Number(duration), reason.trim() || undefined)
+        toast('moderation.timedOut', 'success', { name, until: formatDateTime(res.timeout_until, i18n.language) })
+      }}
+    >
+      <SelectField
+        label={t('moderation.duration')}
+        value={duration}
+        onChange={(e) => setDuration(e.target.value as (typeof TIMEOUT_DURATIONS)[number])}
+        options={TIMEOUT_DURATIONS.map((d) => ({ value: d, label: t(`moderation.timeoutDurations.${d}`) }))}
+      />
       <TextArea label={t('moderation.reason')} value={reason} maxLength={512} onChange={(e) => setReason(e.target.value)} rows={2} />
     </ConfirmDialog>
   )

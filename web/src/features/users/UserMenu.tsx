@@ -1,9 +1,10 @@
 // Context menu for a user: profile, direct message, call, local volume and
-// moderation actions (server mute/deafen, move, disconnect, kick, ban).
+// moderation actions (server mute/deafen, move, disconnect, timeout, kick,
+// ban).
 
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
-import { setVoiceRestrictions, voiceKick } from '../../api/moderation'
+import { liftTimeout, setVoiceRestrictions, voiceKick } from '../../api/moderation'
 import { Permission, hasPermission } from '../../api/permissions'
 import { Slider } from '../../components/form'
 import { Menu, MenuCheckboxItem, MenuItem, MenuSection, MenuSeparator } from '../../components/Menu'
@@ -11,7 +12,7 @@ import type { MenuAnchor } from '../../components/useMenu'
 import { apiErrorText } from '../../i18n'
 import { useCalls } from '../../stores/calls'
 import { usePrefs } from '../../stores/prefs'
-import { displayName, useRealtime } from '../../stores/realtime'
+import { displayName, timeoutEnd, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import { useUi } from '../../stores/ui'
 import { useVoice } from '../../stores/voice'
@@ -53,7 +54,8 @@ export function UserMenu({ userId, anchor, onClose, ignore }: { userId: string; 
 
   const canMessage = !self && hasPermission(permissions, Permission.DirectMessages) && !!user
   const canCall = !self && hasPermission(permissions, Permission.P2PCalls) && !!user && user.presence !== 'offline' && !inCall
-  const moderation = rights.mute || rights.deafen || rights.move || rights.disconnect || rights.kick || rights.ban || rights.manageUsers
+  const moderation = rights.mute || rights.deafen || rights.move || rights.disconnect || rights.timeout || rights.kick || rights.ban || rights.manageUsers
+  const timedOut = timeoutEnd(user) !== null
 
   return (
     <Menu anchor={anchor} onClose={onClose} label={t('users.menu', { name })} ignore={ignore} width="w-64">
@@ -104,6 +106,18 @@ export function UserMenu({ userId, anchor, onClose, ignore }: { userId: string; 
               onSelect={() => {
                 voiceKick(userId)
                   .then(() => toast('moderation.disconnected', 'success', { name }))
+                  .catch(fail)
+              }}
+            />
+          )}
+          {rights.timeout && !timedOut && <MenuItem icon="hourglass" label={t('moderation.timeout')} onSelect={() => openModal({ kind: 'timeout', userId })} />}
+          {rights.timeout && timedOut && (
+            <MenuItem
+              icon="hourglass"
+              label={t('moderation.liftTimeout')}
+              onSelect={() => {
+                liftTimeout(userId)
+                  .then(() => toast('moderation.timeoutLifted', 'success', { name }))
                   .catch(fail)
               }}
             />

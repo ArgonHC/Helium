@@ -26,12 +26,18 @@ type Workers struct {
 	Settings       *settings.Service
 	Files          *files.Service
 	OnGuestExpired func(userID string)
+	// OnTimeoutExpired is called after a member's timeout has passed.
+	OnTimeoutExpired func(userID string)
+	// OnEventReminders delivers event reminders that are due.
+	OnEventReminders func(ctx context.Context, due []store.DueReminder)
 }
 
 // Start launches all jobs; they stop when ctx is cancelled.
 func (w *Workers) Start(ctx context.Context, wg *sync.WaitGroup) {
 	w.every(ctx, wg, "session-cleanup", time.Hour, w.cleanSessions)
 	w.every(ctx, wg, "guest-expiry", time.Minute, w.expireGuests)
+	w.every(ctx, wg, "timeout-expiry", 15*time.Second, w.expireTimeouts)
+	w.every(ctx, wg, "event-reminders", 30*time.Second, w.sendReminders)
 	if w.Files != nil {
 		w.every(ctx, wg, "message-retention", time.Hour, w.purgeMessages)
 		w.every(ctx, wg, "file-expiry", 10*time.Minute, w.expireFiles)
@@ -132,4 +138,28 @@ func (w *Workers) expireFiles(ctx context.Context) error {
 
 func (w *Workers) purgeLinkPreviews(ctx context.Context) error {
 	return w.Store.PurgeLinkPreviews(ctx)
+}
+
+// expireTimeouts clears passed timeouts so permissions are reloaded.
+func (w *Workers) expireTimeouts(ctx context.Context) error {
+	ids, err := w.Store.ExpireTimeouts(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if w.OnTimeoutExpired != nil {
+			w.OnTimeoutExpired(id)
+		}
+	}
+	return nil
+}
+
+// sendReminders delivers the event reminders that are due.
+func (w *Workers) sendReminders(ctx context.Context) error {
+	due, err := w.Store.ClaimReminders(ctx)
+	if err != nil || len(due) == 0 || w.OnEventReminders == nil {
+		return err
+	}
+	w.OnEventReminders(ctx, due)
+	return nil
 }

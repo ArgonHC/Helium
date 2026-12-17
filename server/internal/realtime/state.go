@@ -30,6 +30,16 @@ type UserView struct {
 	IsGuest     bool              `json:"is_guest"`
 	RoleIDs     []string          `json:"role_ids"`
 	Presence    string            `json:"presence"`
+	// TimeoutUntil is set while the user is timed out.
+	TimeoutUntil *time.Time `json:"timeout_until"`
+}
+
+// activeTimeout hides timeouts that have passed but are not cleared yet.
+func activeTimeout(t *time.Time) *time.Time {
+	if t == nil || !time.Now().Before(*t) {
+		return nil
+	}
+	return t
 }
 
 // nonNilLinks keeps social_links a JSON object for clients.
@@ -137,6 +147,7 @@ func (h *Hub) directoryUser(u *store.User, presence string) UserView {
 	return UserView{
 		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, AvatarURL: h.avatarURL(u.AvatarFileID),
 		StatusText: u.StatusText, SocialLinks: nonNilLinks(u.SocialLinks), IsGuest: u.IsGuest, RoleIDs: ids, Presence: presence,
+		TimeoutUntil: activeTimeout(u.TimeoutUntil),
 	}
 }
 
@@ -156,7 +167,7 @@ func (h *Hub) Directory(ctx context.Context) ([]UserView, error) {
 		out[i] = UserView{
 			ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, AvatarURL: h.avatarURL(u.AvatarFileID),
 			StatusText: u.StatusText, SocialLinks: nonNilLinks(u.SocialLinks), IsGuest: u.IsGuest, RoleIDs: u.RoleIDs,
-			Presence: presenceFor(h.users[u.ID]),
+			Presence: presenceFor(h.users[u.ID]), TimeoutUntil: activeTimeout(u.TimeoutUntil),
 		}
 		if out[i].RoleIDs == nil {
 			out[i].RoleIDs = []string{}
@@ -212,6 +223,10 @@ func (h *Hub) readyPayload(ctx context.Context, c *Conn, u *store.User, sub chan
 	for i, d := range dms {
 		dmViews[i] = NewDMView(d, u.ID, peers)
 	}
+	emojis, err := h.EmojiViews(ctx)
+	if err != nil {
+		return nil, err
+	}
 	set := h.Settings
 	return map[string]any{
 		"user_id":               u.ID,
@@ -238,5 +253,6 @@ func (h *Hub) readyPayload(ctx context.Context, c *Conn, u *store.User, sub chan
 		"voice_states": h.visibleVoiceStates(sub),
 		"read_states":  readStates,
 		"dms":          dmViews,
+		"emojis":       emojis,
 	}, nil
 }

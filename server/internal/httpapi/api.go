@@ -166,6 +166,19 @@ func (a *API) Router() http.Handler {
 
 		r.Post("/api/files", a.uploadFile)
 
+		r.Get("/api/emojis", a.listEmojis)
+		r.With(a.require(rbac.ManageServer)).Post("/api/emojis", a.createEmoji)
+		r.With(a.require(rbac.ManageServer)).Patch("/api/emojis/{id}", a.renameEmoji)
+		r.With(a.require(rbac.ManageServer)).Delete("/api/emojis/{id}", a.deleteEmoji)
+
+		r.Get("/api/events", a.listEvents)
+		r.Post("/api/events", a.createEvent)
+		r.Get("/api/events/{id}", a.getEvent)
+		r.Put("/api/events/{id}", a.updateEvent)
+		r.Delete("/api/events/{id}", a.deleteEvent)
+		r.Put("/api/events/{id}/rsvp", a.rsvp(true))
+		r.Delete("/api/events/{id}/rsvp", a.rsvp(false))
+
 		r.Get("/api/voice/ice-servers", a.iceServers)
 
 		r.Get("/api/push/key", a.pushKey)
@@ -178,6 +191,8 @@ func (a *API) Router() http.Handler {
 			r.Put("/users/{id}/voice", a.modVoiceRestrictions)
 			r.Post("/users/{id}/kick", a.modKick)
 			r.Post("/users/{id}/ban", a.modBan)
+			r.Put("/users/{id}/timeout", a.modTimeout(true))
+			r.Delete("/users/{id}/timeout", a.modTimeout(false))
 			r.With(a.require(rbac.BanMembers)).Post("/bans/ip", a.modBanIP)
 			r.With(a.require(rbac.BanMembers)).Get("/bans", a.modListBans)
 			r.With(a.require(rbac.BanMembers)).Delete("/bans/{id}", a.modRevokeBan)

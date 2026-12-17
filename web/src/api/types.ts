@@ -50,6 +50,32 @@ export interface UserView {
   is_guest: boolean
   role_ids: UUID[]
   presence: Presence
+  /** Set while the user is timed out. */
+  timeout_until?: ISODate | null
+}
+
+/** A custom server emoji (reaction key `c:<id>`, in text `<:name:id>`). */
+export interface CustomEmoji {
+  id: UUID
+  name: string
+  url: string
+}
+
+export type RSVPStatus = 'going' | 'maybe' | 'declined'
+
+export interface EventView {
+  id: UUID
+  title: string
+  description: string
+  location: string | null
+  channel_id: UUID | null
+  starts_at: ISODate
+  ends_at: ISODate | null
+  remind_minutes: number
+  created_by: UUID | null
+  created_at: ISODate
+  updated_at: ISODate
+  rsvps: { user_id: UUID; status: RSVPStatus }[]
 }
 
 export interface RoleView {
@@ -330,6 +356,7 @@ export interface ReadyPayload {
   voice_states: VoiceState[]
   read_states: ReadState[]
   dms: DMView[]
+  emojis: CustomEmoji[]
 }
 
 export interface CallIncoming {
@@ -362,6 +389,10 @@ export interface ServerEvents {
   'dm.read': DMReadEvent
   'channels.update': { channels: ChannelView[]; permissions: number }
   'roles.update': { roles: RoleView[] }
+  'emojis.update': { emojis: CustomEmoji[] }
+  'event.updated': EventView
+  'event.deleted': { id: UUID }
+  'event.reminder': EventView
   'user.updated': UserView
   'user.deleted': { id: UUID }
   'voice.state': VoiceState
@@ -420,5 +451,5 @@ export interface PushPayload {
   body: string
   url: string
   tag: string
-  kind: 'dm' | 'mention' | 'missed_call'
+  kind: 'dm' | 'mention' | 'missed_call' | 'event'
 }

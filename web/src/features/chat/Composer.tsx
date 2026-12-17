@@ -13,7 +13,10 @@ import { formatBytes } from '../../lib/format'
 import { markdownToText } from '../../lib/markdown'
 import { encodeMentions, mentionQuery } from '../../lib/mentions'
 import { useMessages, type LocalMessage } from '../../stores/messages'
+import type { CustomEmoji } from '../../api/types'
+import { customId, emojiByName, encodeCustomEmojis, searchCustom } from '../emoji/custom'
 import { emojiQuery, searchEmojis, withTone } from '../emoji/data'
+import { CustomEmojiImage } from '../emoji/EmojiGlyph'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import { useEmojiData, useEmojiPrefs } from '../emoji/store'
 import { displayName, useRealtime } from '../../stores/realtime'
@@ -31,6 +34,8 @@ interface Suggestion {
   avatar?: string | null
   /** Emoji suggestions show the emoji instead of an avatar. */
   emoji?: string
+  /** Custom emoji suggestions show its image. */
+  custom?: CustomEmoji
 }
 
 export interface ComposerProps {
@@ -69,6 +74,7 @@ export function Composer({
   const users = useRealtime((s) => s.users)
   const selfId = useRealtime((s) => s.selfId)
   const maxAttachments = useRealtime((s) => s.limits?.max_attachments ?? 0)
+  const customEmojis = useRealtime((s) => s.emojis)
   const channelPerms = useRealtime((s) => (conversation.kind === 'channel' ? (s.channels[conversation.id]?.permissions ?? 0) : 0))
   const [text, setText] = useState(() => drafts.get(key) ?? '')
   const [caret, setCaret] = useState(0)
@@ -86,10 +92,15 @@ export function Composer({
   const { data: emojiData } = useEmojiData(i18n.language, emoji !== null)
   const token = mention ?? emoji
   const suggestions: Suggestion[] = []
-  if (emoji && emojiData && emoji.start !== dismissed) {
-    for (const e of searchEmojis(emojiData, emoji.query, 8)) {
-      const glyph = withTone(e, tone)
-      suggestions.push({ id: `emoji:${e.emoji}`, label: e.label, detail: '', insert: glyph, emoji: glyph })
+  if (emoji && emoji.start !== dismissed) {
+    for (const e of searchCustom(Object.values(customEmojis), emoji.query, 4)) {
+      suggestions.push({ id: `custom:${e.id}`, label: `:${e.name}:`, detail: '', insert: `:${e.name}:`, emoji: `c:${e.id}`, custom: e })
+    }
+    if (emojiData) {
+      for (const e of searchEmojis(emojiData, emoji.query, 8 - suggestions.length)) {
+        const glyph = withTone(e, tone)
+        suggestions.push({ id: `emoji:${e.emoji}`, label: e.label, detail: '', insert: glyph, emoji: glyph })
+      }
     }
   }
   if (mention && mention.start !== dismissed) {
@@ -149,7 +160,10 @@ export function Composer({
   /** Inserts a picked emoji at the caret (or over the selection). */
   const insertEmoji = (value: string, keepOpen: boolean) => {
     const el = inputRef.current
-    replace(el?.selectionStart ?? text.length, el?.selectionEnd ?? text.length, value, !keepOpen)
+    const id = customId(value)
+    const name = id ? customEmojis[id]?.name : undefined
+    if (id && !name) return
+    replace(el?.selectionStart ?? text.length, el?.selectionEnd ?? text.length, name ? `:${name}:` : value, !keepOpen)
     if (!keepOpen) setPickerOpen(false)
   }
 
@@ -157,7 +171,10 @@ export function Composer({
     e?.preventDefault()
     if (uploads.busy) return
     const byName = new Map(Object.values(useRealtime.getState().users).map((u) => [u.username.toLowerCase(), u.id]))
-    const content = encodeMentions(text.trim(), (name) => byName.get(name))
+    const content = encodeCustomEmojis(
+      encodeMentions(text.trim(), (name) => byName.get(name)),
+      emojiByName(useRealtime.getState().emojis),
+    )
     const hasFiles = uploads.items.some((u) => u.status === 'done')
     if (!content && !hasFiles) return
     if (content.length > maxLength) {
@@ -279,7 +296,11 @@ export function Composer({
               onMouseEnter={() => setActive(i)}
               className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm ${i === selected ? 'bg-surface-3' : ''}`}
             >
-              {s.emoji ? (
+              {s.custom ? (
+                <span className="w-5 text-center text-lg leading-none">
+                  <CustomEmojiImage emoji={s.custom} />
+                </span>
+              ) : s.emoji ? (
                 <span className="w-5 text-center font-emoji text-lg leading-none">{s.emoji}</span>
               ) : s.id === 'everyone' ? (
                 <Icon name="users" size={20} className="text-faint" />

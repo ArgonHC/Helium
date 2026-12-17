@@ -79,3 +79,18 @@ func TestHierarchy(t *testing.T) {
 		t.Fatal("moderator may assign only lower roles")
 	}
 }
+
+func TestTimeout(t *testing.T) {
+	user := Role{ID: "u", Permissions: ViewChannel | SendMessages | Connect | Speak | DirectMessages, Position: 1}
+	s := Subject{Roles: []Role{user}, TimedOut: true}
+	if p := Base(s); p.Has(SendMessages) || p.Has(DirectMessages) || !p.Has(ViewChannel) {
+		t.Fatalf("timed out base permissions: %v", p)
+	}
+	if p := InChannel(s, "u1", nil); p.Has(Connect) || p.Has(Speak) || !p.Has(ViewChannel) {
+		t.Fatalf("timed out channel permissions: %v", p)
+	}
+	admin := Subject{Roles: []Role{{ID: "a", Permissions: Administrator}}, TimedOut: true}
+	if Base(admin) != All {
+		t.Fatal("administrators are not affected by timeouts")
+	}
+}

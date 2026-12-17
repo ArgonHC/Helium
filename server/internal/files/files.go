@@ -41,6 +41,7 @@ const (
 	PurposeAttachment  = "attachment"
 	PurposeAvatar      = "avatar"
 	PurposeLinkPreview = "link_preview"
+	PurposeEmoji       = "emoji"
 )
 
 const (
@@ -51,6 +52,7 @@ const (
 	// their metadata could not be removed.
 	maxImageBytes  = 64 << 20
 	maxAvatarBytes = 10 << 20
+	maxEmojiBytes  = 2 << 20
 	// Signed URLs are valid for one to two hours and stable within an hour,
 	// so browsers can cache them.
 	urlBucket = time.Hour
@@ -176,6 +178,9 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*store.File, erro
 	if in.Purpose == PurposeAvatar && limit > maxAvatarBytes {
 		limit = maxAvatarBytes
 	}
+	if in.Purpose == PurposeEmoji && limit > maxEmojiBytes {
+		limit = maxEmojiBytes
+	}
 	if in.MaxBytes > 0 && in.MaxBytes < limit {
 		limit = in.MaxBytes
 	}
@@ -222,7 +227,7 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*store.File, erro
 	// content is either an in-memory processed image or the spooled file.
 	var content io.ReadSeeker = tmp
 	contentSize := size
-	if in.Purpose == PurposeAvatar || isProcessableImage(mime) {
+	if in.Purpose == PurposeAvatar || in.Purpose == PurposeEmoji || isProcessableImage(mime) {
 		if size > maxImageBytes {
 			return nil, ErrBadImage
 		}
@@ -234,10 +239,14 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*store.File, erro
 			return nil, err
 		}
 		var out []byte
-		if in.Purpose == PurposeAvatar {
+		switch in.Purpose {
+		case PurposeAvatar:
 			out, err = makeAvatar(raw)
 			f.MimeType, f.OriginalName = "image/webp", "avatar.webp"
-		} else {
+		case PurposeEmoji:
+			out, err = makeEmoji(raw)
+			f.MimeType, f.OriginalName = "image/webp", "emoji.webp"
+		default:
 			if _, _, err = checkDimensions(raw); err == nil {
 				out, err = stripMetadata(mime, raw)
 			}

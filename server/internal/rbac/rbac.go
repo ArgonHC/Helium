@@ -57,6 +57,11 @@ const ManagementMask Permissions = (1 << 17) - 1
 const GuestForbidden = ManagementMask | AttachFiles | CreateTempChannels |
 	DirectMessages | P2PCalls | MentionEveryone
 
+// TimeoutDenied are the permissions a member loses while timed out: they can
+// still read, but not write, react, talk, share or start calls.
+const TimeoutDenied = SendMessages | AttachFiles | EmbedLinks | MentionEveryone | Connect | Speak | Video |
+	ScreenShare | PrioritySpeaker | CreateTempChannels | DirectMessages | P2PCalls
+
 var names = map[Permissions]string{
 	Administrator: "ADMINISTRATOR", ManageServer: "MANAGE_SERVER", ManageRoles: "MANAGE_ROLES",
 	ManageChannels: "MANAGE_CHANNELS", ManageUsers: "MANAGE_USERS", ViewAuditLog: "VIEW_AUDIT_LOG",
@@ -109,6 +114,8 @@ type Subject struct {
 	IsGuest        bool
 	ServerMuted    bool
 	ServerDeafened bool
+	// TimedOut removes TimeoutDenied (administrators are not affected).
+	TimedOut bool
 }
 
 // Base returns the server-wide permissions of a subject.
@@ -122,6 +129,9 @@ func Base(s Subject) Permissions {
 	}
 	if s.IsGuest {
 		p &^= GuestForbidden
+	}
+	if s.TimedOut {
+		p &^= TimeoutDenied
 	}
 	return p
 }
@@ -193,6 +203,9 @@ func InChannel(s Subject, userID string, levels []ChannelLevel) Permissions {
 	}
 	if s.ServerMuted {
 		p &^= Speak | Video | ScreenShare
+	}
+	if s.TimedOut {
+		p &^= TimeoutDenied
 	}
 	if p&ViewChannel == 0 {
 		return 0

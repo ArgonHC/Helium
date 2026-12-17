@@ -3,14 +3,16 @@
 // this module covers everyone who is online, following the "message sounds"
 // and "desktop notifications" preferences.
 
-import type { MessageView } from '../api/types'
+import type { EventView, MessageView } from '../api/types'
 import { audioEngine } from '../audio/engine'
 import i18n from '../i18n'
+import { formatTime } from '../lib/format'
 import { markdownToText } from '../lib/markdown'
 import { useMessages } from '../stores/messages'
 import { usePrefs } from '../stores/prefs'
 import { displayName, useRealtime } from '../stores/realtime'
 import { useSession } from '../stores/session'
+import { useToasts } from '../stores/toasts'
 import { conversationOf, decideNotification } from './notifyRules'
 
 const BODY_MAX = 160
@@ -73,4 +75,55 @@ export function announceMessage(msg: MessageView): void {
   if (decision.notify && prefs.desktopNotifications) {
     showDesktopNotification(msg).catch((err: unknown) => console.warn('notification failed', err))
   }
+}
+
+/** Opens an app path from outside of React (the router follows popstate). */
+function openPath(path: string): void {
+  window.history.pushState(null, '', path)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
+/** Reminds of an event the user takes part in (toast, sound, desktop notification). */
+export function announceEvent(ev: EventView): void {
+  const path = `/events?event=${ev.id}`
+  const when = formatTime(ev.starts_at, i18n.language)
+  const started = Date.parse(ev.starts_at) <= Date.now()
+  useToasts.getState().push({
+    message: started ? 'events.reminderNow' : 'events.reminderSoon',
+    values: { title: ev.title, time: when },
+    tone: 'info',
+    duration: 0,
+    id: `event:${ev.id}`,
+    action: { label: 'events.show', run: () => openPath(path) },
+  })
+  const prefs = usePrefs.getState().synced
+  if (prefs.messageSounds) {
+    audioEngine
+      .ensureContext()
+      .then(() => audioEngine.sounds.play('mention'))
+      .catch(() => undefined)
+  }
+  if (attentive() || !prefs.desktopNotifications || typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+  const title = ev.title
+  const options: NotificationOptions = {
+    body: i18n.t(started ? 'events.reminderNow' : 'events.reminderSoon', { title: ev.title, time: when }),
+    tag: `event:${ev.id}`,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/badge-96.png',
+    data: { url: path, kind: 'event' },
+  }
+  const show = async () => {
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : undefined
+    if (reg) {
+      await reg.showNotification(title, options)
+      return
+    }
+    const n = new Notification(title, options)
+    n.onclick = () => {
+      window.focus()
+      openPath(path)
+      n.close()
+    }
+  }
+  show().catch((err: unknown) => console.warn('notification failed', err))
 }
