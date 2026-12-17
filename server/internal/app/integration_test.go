@@ -221,6 +221,10 @@ func TestIntegration(t *testing.T) {
 	r = admin.expect(admin.do("GET", "/api/admin/users?status=pending_approval", nil), 200, "pending list")
 	alice := str(r.body["users"].([]any)[0].(map[string]any), "id")
 	admin.expect(admin.do("POST", "/api/admin/users/"+alice+"/approve", nil), 200, "approve")
+	r = admin.expect(admin.do("PATCH", "/api/admin/users/"+alice, map[string]any{"display_name": "Alice A."}), 200, "admin edits user")
+	if got := str(r.body["user"].(map[string]any), "display_name"); got != "Alice A." {
+		t.Fatalf("display name after admin edit = %q", got)
+	}
 	user := &client{t: t, base: base}
 	r = user.expect(user.do("POST", "/api/auth/login", map[string]string{"login": "alice", "password": "Another-Long-Pass-77"}), 200, "alice login")
 	user.token = str(r.body, "access_token")

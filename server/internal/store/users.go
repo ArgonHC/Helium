@@ -199,7 +199,7 @@ func (s *Store) UpdateProfile(ctx context.Context, id string, displayName, statu
 func (s *Store) AdminUpdateUser(ctx context.Context, id string, email, displayName *string, mfaRequired bool, guestExpiresAt *time.Time) (*User, error) {
 	return scanUser(s.q.QueryRow(ctx, `
 		UPDATE users u SET email = $2, display_name = $3, mfa_required = $4,
-			guest_expires_at = CASE WHEN u.is_guest THEN $5 ELSE NULL END
+			guest_expires_at = CASE WHEN u.is_guest THEN $5::timestamptz ELSE NULL END
 		WHERE u.id = $1 RETURNING `+userColumns, id, email, displayName, mfaRequired, guestExpiresAt))
 }
 

@@ -17,7 +17,7 @@ with the comfort of modern chat apps: no client to install, one command to deplo
 [![React](https://img.shields.io/badge/React-19-58c4dc?logo=react&logoColor=white)](web/package.json)
 [![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ed?logo=docker&logoColor=white)](#installation)
 
-[Features](#features) · [Installation](#installation) · [Updates](#updates) · [Documentation](#documentation) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Features](#features) · [Screenshots](#screenshots) · [Installation](#installation) · [Updates](#updates) · [Documentation](#documentation) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 </div>
 
@@ -90,6 +90,23 @@ Works in any modern browser and installs as a PWA on desktop and mobile, with
 Web Push notifications and an English and German interface.
 
 </td>
+</tr>
+</table>
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/chat.png" alt="Channel chat with the member list" width="100%">
+</p>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/voice.png" alt="Voice channel with four participants, one of them speaking"></td>
+<td width="50%"><img src="docs/screenshots/admin.png" alt="Admin dashboard overview with live metrics"></td>
+</tr>
+<tr>
+<td align="center">Voice channel with speaking indicators and the connection HUD</td>
+<td align="center">Admin dashboard with live metrics</td>
 </tr>
 </table>
 

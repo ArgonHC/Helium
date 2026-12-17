@@ -1028,7 +1028,8 @@ Helium/
 │   ├── development.md                   ✅ local setup, checks, end-to-end tests
 │   ├── operations.md                    ✅ configuration, firewall, updates, backups, admin CLI, troubleshooting
 │   ├── api.md                           ✅ REST and WebSocket reference
-│   └── brand/                           ✅ logo, app icon sources, social preview, usage guide
+│   ├── brand/                           ✅ logo, app icon sources, social preview, usage guide
+│   └── screenshots/                     ✅ README screenshots
 ├── scripts/
 │   ├── install.sh                       ✅ cross-distro installer
 │   ├── update.sh                        ✅ updater with backup and rollback
