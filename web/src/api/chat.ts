@@ -1,7 +1,7 @@
 // Channels, messages, direct messages, files and voice helpers (REST).
 
 import { request, upload, type UploadOptions } from './http'
-import type { ChannelView, DMView, IceServer, MessageView, ReadState, UploadedFile, UserView, VoiceState } from './types'
+import type { ChannelView, DMView, IceServer, MediaItem, MessageThread, MessageView, ReadState, UploadedFile, UserView, VoiceState } from './types'
 
 /** A conversation is either a channel or a direct message thread. */
 export type Conversation = { kind: 'channel'; id: string } | { kind: 'dm'; id: string }
@@ -51,6 +51,39 @@ export function sendMessage(c: Conversation, input: SendMessageInput): Promise<M
   if (input.attachment_ids?.length) body.attachment_ids = input.attachment_ids
   if (input.nonce) body.nonce = input.nonce
   return request<MessageView>(`${base(c)}/messages`, { method: 'POST', body })
+}
+
+/** A message with a page of its replies, oldest first. */
+export function listReplies(id: string, q: { after?: string; limit?: number } = {}, signal?: AbortSignal): Promise<MessageThread> {
+  return request<MessageThread>(`/api/messages/${encodeURIComponent(id)}/replies`, { query: { after: q.after, limit: q.limit }, signal })
+}
+
+/** Pins or unpins a message (MANAGE_MESSAGES in channels). */
+export function setPinned(id: string, pinned: boolean): Promise<MessageView> {
+  return request<MessageView>(`/api/messages/${encodeURIComponent(id)}/pin`, { method: pinned ? 'PUT' : 'DELETE' })
+}
+
+/** Pinned messages of a conversation, latest pin first. */
+export async function listPins(c: Conversation, signal?: AbortSignal): Promise<MessageView[]> {
+  const res = await request<{ messages: MessageView[] }>(`${base(c)}/pins`, { signal })
+  return res.messages
+}
+
+export interface MediaQuery {
+  before?: string
+  /** Images and videos (default) or all files. */
+  kind?: 'media' | 'all'
+  /** Messages per page (default 30). */
+  limit?: number
+}
+
+/** Attachments of a conversation, newest first. */
+export async function listMedia(c: Conversation, q: MediaQuery = {}, signal?: AbortSignal): Promise<MediaItem[]> {
+  const res = await request<{ items: MediaItem[] }>(`${base(c)}/media`, {
+    query: { before: q.before, kind: q.kind === 'all' ? 'all' : undefined, limit: q.limit },
+    signal,
+  })
+  return res.items
 }
 
 export function editMessage(id: string, content: string): Promise<MessageView> {

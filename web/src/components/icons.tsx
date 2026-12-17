@@ -123,6 +123,19 @@ const PATHS = {
     </>
   ),
   pin: <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v8" />,
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="10" r="2" />
+      <path d="m21 16-5-5-9 9" />
+    </>
+  ),
+  thread: (
+    <>
+      <path d="M3 6a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H8l-4 3v-3.2A2 2 0 0 1 3 11z" />
+      <path d="M19 8a2 2 0 0 1 2 2v5a2 2 0 0 1-1 1.7V20l-3-2.5h-5a2 2 0 0 1-2-2" />
+    </>
+  ),
   maximize: <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />,
   minimize: <path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" />,
   users: (

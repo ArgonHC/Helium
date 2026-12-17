@@ -1,13 +1,14 @@
 // Account settings: profile picture, display name, status, social links,
-// language, password and account details.
+// language, privacy (read receipts), password and account details.
 
 import { useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { listDMs } from '../../api/chat'
 import { isApiError } from '../../api/errors'
 import { changePassword, deleteAvatar, updateMe, uploadAvatar } from '../../api/me'
 import { hasPermission, Permission } from '../../api/permissions'
 import type { Locale, SocialLinks } from '../../api/types'
-import { Section, SelectField } from '../../components/form'
+import { Section, SelectField, Switch } from '../../components/form'
 import { Alert, Button, Tag, TextField } from '../../components/ui'
 import { apiErrorText, LOCALES, setLocale } from '../../i18n'
 import { formatDateTime, roleColor } from '../../lib/format'
@@ -28,6 +29,7 @@ export function AccountTab() {
       <ProfileSection />
       <SocialSection />
       <LanguageSection />
+      <PrivacySection />
       <PasswordSection />
       <AccountInfo />
     </>
@@ -230,6 +232,36 @@ function LanguageSection() {
         onChange={(e) => change(e.target.value)}
         options={LOCALES.map((l) => ({ value: l, label: LANGUAGE_NAMES[l] }))}
         className="max-w-xs"
+      />
+    </Section>
+  )
+}
+
+function PrivacySection() {
+  const { t } = useTranslation()
+  const enabled = useSession((s) => s.user?.read_receipts ?? true)
+  const [busy, setBusy] = useState(false)
+  // The switch stays enabled while saving, so it keeps the keyboard focus.
+  const change = async (next: boolean) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      useSession.getState().setUser(await updateMe({ read_receipts: next }))
+      // Read positions of conversation partners are only sent while on.
+      useRealtime.getState().setDMs(await listDMs())
+    } catch (err) {
+      toast('ui.errorWithReason', 'error', { reason: apiErrorText(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Section title={t('settings.account.privacy')}>
+      <Switch
+        label={t('settings.account.readReceipts')}
+        description={t('settings.account.readReceiptsHint')}
+        checked={enabled}
+        onChange={(v) => void change(v)}
       />
     </Section>
   )

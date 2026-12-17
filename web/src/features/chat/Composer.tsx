@@ -42,11 +42,29 @@ export interface ComposerProps {
   replyTo: LocalMessage | null
   onCancelReply: () => void
   onEditLast: () => void
+  /**
+   * Thread composer: every message replies to `replyTo`, which is not shown
+   * as a cancelable banner; the draft is kept per thread.
+   */
+  thread?: boolean
+  /** Id of the text field (the main composer is "composer"). */
+  inputId?: string
 }
 
-export function Composer({ conversation, placeholder, maxLength, uploads, canAttach, replyTo, onCancelReply, onEditLast }: ComposerProps) {
+export function Composer({
+  conversation,
+  placeholder,
+  maxLength,
+  uploads,
+  canAttach,
+  replyTo,
+  onCancelReply,
+  onEditLast,
+  thread = false,
+  inputId = 'composer',
+}: ComposerProps) {
   const { t, i18n } = useTranslation()
-  const key = conversationKey(conversation)
+  const key = thread && replyTo ? `${conversationKey(conversation)}:thread:${replyTo.id}` : conversationKey(conversation)
   const listId = useId()
   const users = useRealtime((s) => s.users)
   const selfId = useRealtime((s) => s.selfId)
@@ -207,7 +225,7 @@ export function Composer({ conversation, placeholder, maxLength, uploads, canAtt
 
   return (
     <form onSubmit={send} className="relative border-t border-border px-4 py-3">
-      {replyTo && (
+      {replyTo && !thread && (
         <div className="mb-2 flex items-center gap-2 rounded-md bg-surface-2 px-3 py-1.5 text-xs text-muted">
           <Icon name="reply" size={14} />
           <span className="truncate">
@@ -281,12 +299,12 @@ export function Composer({ conversation, placeholder, maxLength, uploads, canAtt
             <input ref={fileRef} type="file" multiple hidden onChange={pick} tabIndex={-1} />
           </>
         )}
-        <label className="sr-only" htmlFor="composer">
+        <label className="sr-only" htmlFor={inputId}>
           {t('chat.message')}
         </label>
         <textarea
           ref={inputRef}
-          id="composer"
+          id={inputId}
           rows={Math.min(8, Math.max(1, text.split('\n').length))}
           value={text}
           maxLength={maxLength + 200}

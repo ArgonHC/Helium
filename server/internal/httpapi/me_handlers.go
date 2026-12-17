@@ -99,6 +99,8 @@ func (a *API) updateMe(w http.ResponseWriter, r *http.Request) {
 		Locale      *string `json:"locale"`
 		// SocialLinks replaces all links of the profile when present.
 		SocialLinks *map[string]string `json:"social_links"`
+		// ReadReceipts shares and shows read positions in direct messages.
+		ReadReceipts *bool `json:"read_receipts"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		a.fail(w, r, err)
@@ -146,8 +148,13 @@ func (a *API) updateMe(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	receipts := u.ReadReceipts
+	if req.ReadReceipts != nil {
+		receipts = *req.ReadReceipts
+	}
 	updated, err := a.Store.UpdateProfile(ctx, u.ID, store.Profile{
 		DisplayName: displayName, StatusText: statusText, Presence: presence, Locale: locale, SocialLinks: links,
+		ReadReceipts: receipts,
 	})
 	if err != nil {
 		a.fail(w, r, err)

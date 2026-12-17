@@ -28,6 +28,7 @@ export interface ProfilePatch {
   locale?: Locale
   /** Replaces all links; empty values remove a platform. */
   social_links?: SocialLinks
+  read_receipts?: boolean
 }
 
 export async function updateMe(patch: ProfilePatch): Promise<SelfUser> {

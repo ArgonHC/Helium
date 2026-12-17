@@ -7,11 +7,12 @@ import { useNavigate } from 'react-router'
 import { searchMessages } from '../../api/chat'
 import type { MessageView } from '../../api/types'
 import { SelectField } from '../../components/form'
-import { Alert, Avatar, Button, IconButton, Spinner, TextField } from '../../components/ui'
+import { Alert, Avatar, Button, Spinner, TextField } from '../../components/ui'
 import { apiErrorText } from '../../i18n'
 import { formatDateTime } from '../../lib/format'
 import { markdownToText } from '../../lib/markdown'
 import { displayName, useRealtime } from '../../stores/realtime'
+import { SidePanel } from './SidePanel'
 
 const PAGE = 25
 
@@ -57,11 +58,7 @@ export function SearchPanel({ channelId, onClose }: { channelId?: string; onClos
   const authors = Object.values(users).sort((a, b) => displayName(a).localeCompare(displayName(b)))
 
   return (
-    <aside aria-label={t('search.title')} className="flex w-full shrink-0 flex-col border-l border-border bg-surface md:w-80">
-      <header className="flex h-12 items-center justify-between border-b border-border px-3">
-        <h2 className="font-semibold">{t('search.title')}</h2>
-        <IconButton icon="close" size="sm" label={t('search.close')} onClick={onClose} />
-      </header>
+    <SidePanel title={t('search.title')} closeLabel={t('search.close')} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-2 border-b border-border p-3">
         <TextField label={t('search.query')} type="search" value={input} onChange={(e) => setInput(e.target.value)} maxLength={200} data-autofocus autoFocus />
         {channelId && (
@@ -121,6 +118,6 @@ export function SearchPanel({ channelId, onClose }: { channelId?: string; onClos
           </div>
         )}
       </div>
-    </aside>
+    </SidePanel>
   )
 }

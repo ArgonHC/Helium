@@ -189,7 +189,7 @@ func TestRealtime(t *testing.T) {
 	if err := a.Store.AddUserRole(ctx, modUser.ID, mgr.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	mod, _ := login(t, base, "mod")
+	mod, modID := login(t, base, "mod")
 	ulla, ullaID := login(t, base, "ulla")
 	uwe, uweID := login(t, base, "uwe")
 
@@ -347,6 +347,79 @@ func TestRealtime(t *testing.T) {
 		t.Fatalf("unexpected DM event: %v", ev.D)
 	}
 	mod.expect(mod.do("GET", "/api/dms/"+dmID+"/messages", nil), 404, "foreign DM")
+
+	// --- DM read receipts: shared only while both participants allow them.
+	r = ulla.expect(ulla.do("POST", "/api/dms/"+dmID+"/messages", map[string]any{"content": "seen?"}), 201, "send DM back")
+	seenID := str(r.body, "id")
+	// Sending marks the conversation as read for the sender, which the peer sees.
+	if ev = ws.waitFor("dm.read"); ev.D["user_id"] != uweID {
+		t.Fatalf("unexpected read receipt after send: %v", ev.D)
+	}
+	uwe.expect(uwe.do("POST", "/api/dms/"+dmID+"/ack", map[string]string{"message_id": seenID}), 204, "peer acks DM")
+	if ev = ws.waitFor("dm.read"); ev.D["dm_id"] != dmID || ev.D["user_id"] != uweID || ev.D["last_read_message_id"] != seenID {
+		t.Fatalf("unexpected read receipt: %v", ev.D)
+	}
+	r = ulla.expect(ulla.do("GET", "/api/dms", nil), 200, "list DMs")
+	if d := r.body["dms"].([]any)[0].(map[string]any); d["peer_last_read_message_id"] != seenID {
+		t.Fatalf("peer read state missing: %v", d)
+	}
+	r = uwe.expect(uwe.do("PATCH", "/api/users/me", map[string]any{"read_receipts": false}), 200, "turn off read receipts")
+	if r.body["user"].(map[string]any)["read_receipts"] != false {
+		t.Fatalf("read receipts not saved: %v", r.body)
+	}
+	r = ulla.expect(ulla.do("GET", "/api/dms", nil), 200, "list DMs without receipts")
+	if d := r.body["dms"].([]any)[0].(map[string]any); d["peer_last_read_message_id"] != nil {
+		t.Fatalf("peer read state shared although turned off: %v", d)
+	}
+
+	// --- Threads: replies are listed per message and update its reply count.
+	r = ulla.expect(ulla.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"content": "thread root"}), 201, "thread root")
+	rootID := str(r.body, "id")
+	r = uwe.expect(uwe.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"content": "a reply", "reply_to_id": rootID}), 201, "reply")
+	replyID := str(r.body, "id")
+	if ev = ws.waitFor("message.updated"); ev.D["id"] != rootID || ev.D["reply_count"] != 1.0 {
+		t.Fatalf("reply count not published: %v", ev.D)
+	}
+	r = ulla.expect(ulla.do("GET", "/api/messages/"+rootID+"/replies", nil), 200, "thread")
+	if reps := r.body["replies"].([]any); len(reps) != 1 || reps[0].(map[string]any)["id"] != replyID || r.body["message"].(map[string]any)["id"] != rootID {
+		t.Fatalf("unexpected thread: %v", r.body)
+	}
+	uwe.expect(uwe.do("DELETE", "/api/messages/"+replyID, nil), 204, "delete reply")
+	if ev = ws.waitFor("message.updated"); ev.D["id"] != rootID || ev.D["reply_count"] != 0.0 {
+		t.Fatalf("reply count not lowered: %v", ev.D)
+	}
+
+	// --- Pins: channel pins need MANAGE_MESSAGES, DM participants can pin.
+	ulla.expect(ulla.do("PUT", "/api/messages/"+rootID+"/pin", nil), 403, "member pins in channel")
+	r = mod.expect(mod.do("PUT", "/api/messages/"+rootID+"/pin", nil), 200, "moderator pins")
+	if r.body["pinned_at"] == nil || r.body["pinned_by"] != modID {
+		t.Fatalf("pin not recorded: %v", r.body)
+	}
+	if ev = ws.waitFor("message.updated"); ev.D["id"] != rootID || ev.D["pinned_at"] == nil {
+		t.Fatalf("pin not published: %v", ev.D)
+	}
+	r = ulla.expect(ulla.do("GET", "/api/channels/"+textID+"/pins", nil), 200, "channel pins")
+	if pins := r.body["messages"].([]any); len(pins) != 1 || pins[0].(map[string]any)["id"] != rootID {
+		t.Fatalf("unexpected pins: %v", r.body)
+	}
+	mod.expect(mod.do("DELETE", "/api/messages/"+rootID+"/pin", nil), 200, "moderator unpins")
+	ulla.expect(ulla.do("PUT", "/api/messages/"+seenID+"/pin", nil), 200, "pin in DM")
+	r = uwe.expect(uwe.do("GET", "/api/dms/"+dmID+"/pins", nil), 200, "DM pins")
+	if len(r.body["messages"].([]any)) != 1 {
+		t.Fatalf("unexpected DM pins: %v", r.body)
+	}
+	mod.expect(mod.do("GET", "/api/dms/"+dmID+"/pins", nil), 404, "foreign DM pins")
+
+	// --- Media gallery: attachments with their message, images only by default.
+	r = ulla.expect(ulla.do("GET", "/api/channels/"+textID+"/media", nil), 200, "media")
+	items := r.body["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["attachment"].(map[string]any)["id"] != fileID {
+		t.Fatalf("unexpected media: %v", r.body)
+	}
+	r = ulla.expect(ulla.do("GET", "/api/channels/"+textID+"/media?before="+str(items[0].(map[string]any), "message_id"), nil), 200, "media page 2")
+	if len(r.body["items"].([]any)) != 0 {
+		t.Fatalf("unexpected second media page: %v", r.body)
+	}
 
 	// --- Voice: password, join reply, SFU offer, moderation kick.
 	f := ws.request("voice.join", "j1", map[string]any{"channel_id": voiceID})

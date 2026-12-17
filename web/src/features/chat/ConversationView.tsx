@@ -1,8 +1,9 @@
 // A text channel or direct message: header, message history with grouping,
-// unread divider, jump to messages, search, member list, typing indicator,
-// file drop zone and the composer.
+// unread divider, jump to messages, side panels (search, pins, media,
+// threads), member list, typing indicator, read receipts, file drop zone and
+// the composer.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { conversationKey, type Conversation } from '../../api/chat'
@@ -16,11 +17,16 @@ import { apiErrorText, errorText } from '../../i18n'
 import { formatDay } from '../../lib/format'
 import { useMessages, type LocalMessage } from '../../stores/messages'
 import { displayName, useRealtime } from '../../stores/realtime'
+import { useSession } from '../../stores/session'
 import { toast } from '../../stores/toasts'
 import { Composer } from './Composer'
-import { buildRows } from './grouping'
+import { buildRows, seenMessageId } from './grouping'
+import { MediaPanel } from './MediaPanel'
 import { MessageItem } from './MessageItem'
+import type { PanelState } from './panels'
+import { PinsPanel } from './PinsPanel'
 import { SearchPanel } from './SearchPanel'
+import { ThreadPanel } from './ThreadPanel'
 import { useUploads } from './useUploads'
 
 const EMPTY: LocalMessage[] = []
@@ -46,7 +52,9 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
   const basePerms = useRealtime((s) => s.permissions)
   const limits = useRealtime((s) => s.limits)
   const [params, setParams] = useSearchParams()
-  const [searchOpen, setSearchOpen] = useState(false)
+  const [panel, setPanel] = useState<PanelState | null>(null)
+  const dm = useRealtime((s) => (conversation.kind === 'dm' ? s.dms[conversation.id] : undefined))
+  const readReceipts = useSession((s) => s.user?.read_receipts ?? false)
   const [replyTo, setReplyTo] = useState<LocalMessage | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [highlight, setHighlight] = useState<string | null>(null)
@@ -64,6 +72,7 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
   const canSend = conversation.kind === 'dm' || hasPermission(perms, Permission.SendMessages)
   const canAttach = canSend && hasPermission(perms, Permission.AttachFiles) && !!limits?.uploads_enabled
   const canManage = conversation.kind === 'channel' && hasPermission(perms, Permission.ManageMessages)
+  const canPin = conversation.kind === 'dm' || canManage
 
   useEffect(() => {
     void useMessages.getState().load(conversation)
@@ -176,7 +185,12 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
     if (last) setEditing(last.id)
   }
 
+  const onOpenThread = useCallback((id: string) => setPanel({ kind: 'thread', id }), [])
+  const togglePanel = (kind: 'search' | 'pins' | 'media') => setPanel((p) => (p?.kind === kind ? null : { kind }))
+  const closePanel = useCallback(() => setPanel(null), [])
+
   const rows = useMemo(() => buildRows(items, lastRead, selfId), [items, lastRead, selfId])
+  const seenId = readReceipts ? seenMessageId(items, selfId, dm?.peer_last_read_message_id) : null
   const typers = Object.keys(typing ?? {}).filter((id) => id !== selfId)
 
   const onDragOver = (e: DragEvent<HTMLElement>) => {
@@ -202,7 +216,9 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
         {topic && <p className="hidden min-w-0 truncate border-l border-border pl-3 text-sm text-muted lg:block">{topic}</p>}
         <div className="ml-auto flex items-center gap-1">
           {actions}
-          <IconButton icon="search" label={t('search.title')} pressed={searchOpen} onClick={() => setSearchOpen((v) => !v)} />
+          <IconButton icon="pin" label={t('pins.title')} pressed={panel?.kind === 'pins'} onClick={() => togglePanel('pins')} />
+          <IconButton icon="image" label={t('gallery.title')} pressed={panel?.kind === 'media'} onClick={() => togglePanel('media')} />
+          <IconButton icon="search" label={t('search.title')} pressed={panel?.kind === 'search'} onClick={() => togglePanel('search')} />
           <MembersToggle />
         </div>
       </header>
@@ -240,21 +256,30 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
                 )
               }
               return (
-                <MessageItem
-                  key={row.key}
-                  message={row.message}
-                  head={row.head}
-                  conversation={conversation}
-                  lookup={lookup}
-                  resolveMention={resolveMention}
-                  canReply={canSend}
-                  canManage={canManage}
-                  editing={editing === row.message.id}
-                  highlighted={highlight === row.message.id}
-                  onReply={onReply}
-                  onEdit={onEdit}
-                  onJump={onJump}
-                />
+                <Fragment key={row.key}>
+                  <MessageItem
+                    message={row.message}
+                    head={row.head}
+                    conversation={conversation}
+                    lookup={lookup}
+                    resolveMention={resolveMention}
+                    canReply={canSend}
+                    canManage={canManage}
+                    canPin={canPin}
+                    editing={editing === row.message.id}
+                    highlighted={highlight === row.message.id}
+                    onReply={onReply}
+                    onEdit={onEdit}
+                    onJump={onJump}
+                    onOpenThread={onOpenThread}
+                  />
+                  {row.message.id === seenId && (
+                    <p className="flex items-center justify-end gap-1 px-4 text-[11px] text-faint">
+                      <Icon name="check" size={12} />
+                      {t('chat.seen')}
+                    </p>
+                  )}
+                </Fragment>
               )
             })}
           </div>
@@ -293,7 +318,23 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
             </div>
           )}
         </div>
-        {searchOpen && <SearchPanel channelId={conversation.kind === 'channel' ? conversation.id : undefined} onClose={() => setSearchOpen(false)} />}
+        {panel?.kind === 'search' && <SearchPanel channelId={conversation.kind === 'channel' ? conversation.id : undefined} onClose={closePanel} />}
+        {panel?.kind === 'pins' && <PinsPanel conversation={conversation} canPin={canPin} onJump={onJump} onClose={closePanel} />}
+        {panel?.kind === 'media' && <MediaPanel conversation={conversation} onJump={onJump} onClose={closePanel} />}
+        {panel?.kind === 'thread' && (
+          <ThreadPanel
+            key={panel.id}
+            conversation={conversation}
+            rootId={panel.id}
+            canSend={canSend}
+            canAttach={canAttach}
+            canManage={canManage}
+            canPin={canPin}
+            resolveMention={resolveMention}
+            onJump={onJump}
+            onClose={closePanel}
+          />
+        )}
       </div>
     </section>
   )

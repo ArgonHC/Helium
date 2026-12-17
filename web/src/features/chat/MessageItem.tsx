@@ -1,5 +1,6 @@
-// One chat message: author, time, reply preview, Markdown content,
-// attachments, link previews, reactions, inline editing and the hover toolbar.
+// One chat message: author, time, reply preview, pin marker, Markdown
+// content, attachments, link previews, reactions, thread link, inline editing
+// and the hover toolbar.
 
 import { useQuery } from '@tanstack/react-query'
 import { memo, useState, type KeyboardEvent } from 'react'
@@ -21,6 +22,7 @@ import { EmojiPicker } from '../emoji/EmojiPicker'
 import { DEFAULT_RECENT, useEmojiPrefs } from '../emoji/store'
 import { UserMenu } from '../users/UserMenu'
 import { Attachments, Embeds } from './Attachments'
+import { togglePin } from './pinActions'
 import { toggleReaction } from './reactionActions'
 import { Reactions } from './Reactions'
 
@@ -33,11 +35,17 @@ export interface MessageItemProps {
   resolveMention: (userId: string) => MentionInfo | null
   canReply: boolean
   canManage: boolean
+  /** Pinning needs MANAGE_MESSAGES in channels; DM participants can always pin. */
+  canPin: boolean
   editing: boolean
   highlighted: boolean
   onReply: (m: LocalMessage) => void
   onEdit: (id: string | null) => void
   onJump: (id: string) => void
+  /** Opens the thread of a message (not set inside the thread panel). */
+  onOpenThread?: (id: string) => void
+  /** Shown in the thread panel: no reply preview or thread link. */
+  inThread?: boolean
 }
 
 export const MessageItem = memo(function MessageItem({
@@ -48,11 +56,14 @@ export const MessageItem = memo(function MessageItem({
   resolveMention,
   canReply,
   canManage,
+  canPin,
   editing,
   highlighted,
   onReply,
   onEdit,
   onJump,
+  onOpenThread,
+  inThread = false,
 }: MessageItemProps) {
   const { t, i18n } = useTranslation()
   const author = useRealtime((s) => (m.author_id ? s.users[m.author_id] : undefined))
@@ -107,7 +118,8 @@ export const MessageItem = memo(function MessageItem({
         )}
       </div>
       <div className="min-w-0 flex-1">
-        {m.reply_to_id && <ReplyPreview id={m.reply_to_id} lookup={lookup} onJump={onJump} />}
+        {m.reply_to_id && !inThread && <ReplyPreview id={m.reply_to_id} lookup={lookup} onJump={onJump} />}
+        {m.pinned_at && !head && <PinMarker />}
         {head && (
           <p className="flex flex-wrap items-baseline gap-x-2">
             {m.kind === 'default' && m.author_id ? (
@@ -121,6 +133,7 @@ export const MessageItem = memo(function MessageItem({
             <time className="text-xs text-faint" dateTime={m.created_at} title={formatDateTime(m.created_at, i18n.language)}>
               {formatDateTime(m.created_at, i18n.language)}
             </time>
+            {m.pinned_at && <PinMarker />}
           </p>
         )}
         {editing ? (
@@ -148,6 +161,16 @@ export const MessageItem = memo(function MessageItem({
         {m.attachments.length > 0 && <Attachments items={m.attachments} />}
         {m.embeds.length > 0 && <Embeds items={m.embeds} />}
         {!local && <Reactions message={m} canReact={canReply} onAdd={setPicker} />}
+        {!inThread && onOpenThread && m.reply_count > 0 && (
+          <button
+            type="button"
+            onClick={() => onOpenThread(m.id)}
+            className="mt-1 flex items-center gap-1.5 rounded-md text-xs font-medium text-accent hover:underline"
+          >
+            <Icon name="thread" size={14} />
+            {t('thread.replies', { count: m.reply_count })}
+          </button>
+        )}
         {m.sendState === 'failed' && (
           <p className="mt-1 flex flex-wrap gap-3 text-xs text-danger" role="alert">
             {errorText(m.sendError)}
@@ -186,6 +209,8 @@ export const MessageItem = memo(function MessageItem({
       )}
       {moreMenu.anchor && (
         <Menu anchor={moreMenu.anchor} onClose={moreMenu.close} label={t('chat.messageActions')}>
+          {!inThread && onOpenThread && <MenuItem icon="thread" label={t('thread.open')} onSelect={() => onOpenThread(m.id)} />}
+          {canPin && <MenuItem icon="pin" label={t(m.pinned_at ? 'pins.unpin' : 'pins.pin')} onSelect={() => togglePin(m)} />}
           <MenuItem icon="copy" label={t('chat.copyText')} onSelect={() => copy(m.content)} />
           <MenuItem icon="external" label={t('chat.copyLink')} onSelect={() => copy(link)} />
           <MenuItem icon="hash" label={t('chat.copyId')} onSelect={() => copy(m.id)} />
@@ -222,6 +247,16 @@ export const MessageItem = memo(function MessageItem({
     </div>
   )
 })
+
+function PinMarker() {
+  const { t } = useTranslation()
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] text-faint">
+      <Icon name="pin" size={11} />
+      {t('pins.pinned')}
+    </span>
+  )
+}
 
 /** The three most recently used emojis as one-click reactions. */
 function QuickReactions({ onReact }: { onReact: (emoji: string) => void }) {

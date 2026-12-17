@@ -354,7 +354,12 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 	v := s.View(m)
 	v.Nonce = in.Nonce
 	s.publishCreated(ctx, v, in.Target)
-	_ = s.Store.MarkRead(ctx, a.UserID, in.Target, m.ID)
+	if m.ReplyToID != nil {
+		s.publishRoot(ctx, *m.ReplyToID, in.Target)
+	}
+	if err := s.Store.MarkRead(ctx, a.UserID, in.Target, m.ID); err == nil && in.Target.DMID != "" {
+		s.publishDMRead(ctx, in.Target.DMID, a.UserID, m.ID)
+	}
 
 	s.notify(a, v, in.Target, recipients)
 	if embed && s.Previewer != nil {
@@ -541,6 +546,9 @@ func (s *Service) Delete(ctx context.Context, a Actor, id string) error {
 		ev["dm_id"] = t.DMID
 	}
 	s.publishUpdate(ctx, EventMessageDeleted, ev, t)
+	if m.ReplyToID != nil {
+		s.publishRoot(ctx, *m.ReplyToID, t)
+	}
 	return nil
 }
 
@@ -660,6 +668,9 @@ func (s *Service) Ack(ctx context.Context, a Actor, t store.Target, messageID st
 		ev["dm_id"] = t.DMID
 	}
 	s.Publisher.PublishUsers([]string{a.UserID}, EventReadStateUpdated, ev)
+	if t.DMID != "" {
+		s.publishDMRead(ctx, t.DMID, a.UserID, messageID)
+	}
 	return nil
 }
 
