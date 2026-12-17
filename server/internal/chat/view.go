@@ -19,6 +19,7 @@ type View struct {
 	Mentions         []string         `json:"mentions"`
 	Attachments      []AttachmentView `json:"attachments"`
 	Embeds           []EmbedView      `json:"embeds"`
+	Reactions        []ReactionView   `json:"reactions"`
 	CreatedAt        time.Time        `json:"created_at"`
 	EditedAt         *time.Time       `json:"edited_at"`
 	Nonce            string           `json:"nonce,omitempty"`
@@ -33,6 +34,12 @@ type AttachmentView struct {
 	Width    *int   `json:"width,omitempty"`
 	Height   *int   `json:"height,omitempty"`
 	URL      string `json:"url"`
+}
+
+// ReactionView lists the users that reacted with one emoji, oldest first.
+type ReactionView struct {
+	Emoji   string   `json:"emoji"`
+	UserIDs []string `json:"user_ids"`
 }
 
 // EmbedView is a link preview.
@@ -52,6 +59,10 @@ func (s *Service) View(m *store.Message) View {
 		Mentions: m.Mentions, CreatedAt: m.CreatedAt, EditedAt: m.EditedAt,
 		Attachments: make([]AttachmentView, 0, len(m.Attachments)),
 		Embeds:      make([]EmbedView, 0, len(m.LinkPreviews)),
+		Reactions:   make([]ReactionView, 0, len(m.Reactions)),
+	}
+	for _, r := range m.Reactions {
+		v.Reactions = append(v.Reactions, ReactionView{Emoji: r.Emoji, UserIDs: r.UserIDs})
 	}
 	if v.Mentions == nil {
 		v.Mentions = []string{}

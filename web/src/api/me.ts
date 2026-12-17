@@ -3,7 +3,7 @@
 
 import { request, setAccessToken, upload } from './http'
 import type { SessionInfo } from './admin'
-import type { ISODate, MeResponse, MfaStatus, PresencePreference, Reauth, SelfUser, TotpSetup, Locale } from './types'
+import type { ISODate, MeResponse, MfaStatus, PresencePreference, Reauth, SelfUser, SocialLinks, TotpSetup, Locale } from './types'
 import { createCredential, type JsonCreationOptions } from './webauthn'
 
 export interface TokenRefresh {
@@ -26,6 +26,8 @@ export interface ProfilePatch {
   status_text?: string
   presence?: PresencePreference
   locale?: Locale
+  /** Replaces all links; empty values remove a platform. */
+  social_links?: SocialLinks
 }
 
 export async function updateMe(patch: ProfilePatch): Promise<SelfUser> {

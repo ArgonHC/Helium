@@ -16,6 +16,7 @@ import { useCalls } from '../../stores/calls'
 import { displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import { openDirectMessage } from './actions'
+import { SocialLinksList } from './SocialLinksList'
 import { UserAvatar } from './UserAvatar'
 
 export function ProfileDialog({ userId, onClose }: { userId: string; onClose: () => void }) {
@@ -74,6 +75,7 @@ export function ProfileDialog({ userId, onClose }: { userId: string; onClose: ()
             {t('users.inVoice', { channel: channel.name })}
           </p>
         )}
+        <SocialLinksList links={user.social_links} />
         {error && <Alert>{error}</Alert>}
         {(canMessage || canCall) && (
           <div className="flex flex-wrap justify-center gap-2">

@@ -44,6 +44,8 @@ socket.events.on('message.created', (m) => {
 })
 socket.events.on('message.updated', (m) => useMessages.getState().applyUpdated(m))
 socket.events.on('message.deleted', (d) => useMessages.getState().applyDeleted(d))
+socket.events.on('reaction.added', (r) => useMessages.getState().applyReaction(r, true))
+socket.events.on('reaction.removed', (r) => useMessages.getState().applyReaction(r, false))
 socket.events.on('status', (s) => useRealtime.getState().setStatus(s))
 socket.events.on('session.revoked', () => toast('session.revoked', 'warning'))
 

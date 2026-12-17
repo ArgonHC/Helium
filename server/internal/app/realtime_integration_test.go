@@ -12,6 +12,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -260,6 +261,40 @@ func TestRealtime(t *testing.T) {
 	ulla.expect(ulla.do("PATCH", "/api/messages/"+msgID, map[string]string{"content": "hijack"}), 403, "edit foreign message")
 	uwe.expect(uwe.do("PATCH", "/api/messages/"+msgID, map[string]string{"content": "hello again"}), 200, "edit own message")
 	ws.waitFor("message.updated")
+
+	// --- Reactions: one per user and emoji, live events, part of the message view.
+	thumbs := "/api/messages/" + msgID + "/reactions/" + url.PathEscape("👍")
+	ulla.expect(ulla.do("PUT", thumbs, nil), 204, "react")
+	ev = ws.waitFor("reaction.added")
+	if ev.D["message_id"] != msgID || ev.D["emoji"] != "👍" || ev.D["user_id"] != ullaID || ev.D["channel_id"] != textID {
+		t.Fatalf("unexpected reaction event: %v", ev.D)
+	}
+	ulla.expect(ulla.do("PUT", thumbs, nil), 204, "react again")
+	uwe.expect(uwe.do("PUT", thumbs, nil), 204, "second user reacts")
+	ulla.expect(ulla.do("PUT", "/api/messages/"+msgID+"/reactions/lol", nil), 422, "not an emoji")
+	r = ulla.expect(ulla.do("GET", "/api/messages/"+msgID, nil), 200, "message with reactions")
+	if rs, _ := r.body["reactions"].([]any); len(rs) != 1 || len(rs[0].(map[string]any)["user_ids"].([]any)) != 2 {
+		t.Fatalf("unexpected reactions: %v", r.body["reactions"])
+	}
+	ulla.expect(ulla.do("DELETE", thumbs, nil), 204, "remove reaction")
+	if ev = ws.waitFor("reaction.removed"); ev.D["user_id"] != ullaID {
+		t.Fatalf("unexpected reaction removal: %v", ev.D)
+	}
+
+	// --- Social links are normalized and part of the directory.
+	r = uwe.expect(uwe.do("PATCH", "/api/users/me", map[string]any{"social_links": map[string]string{
+		"steam": "https://steamcommunity.com/id/uwe-plays/", "battlenet": "Uwe#2345", "twitch": "",
+	}}), 200, "social links")
+	if links := r.body["user"].(map[string]any)["social_links"].(map[string]any); links["steam"] != "uwe-plays" || len(links) != 2 {
+		t.Fatalf("unexpected social links: %v", links)
+	}
+	if ev = ws.waitFor("user.updated"); ev.D["social_links"].(map[string]any)["battlenet"] != "Uwe#2345" {
+		t.Fatalf("social links not published: %v", ev.D)
+	}
+	r = uwe.expect(uwe.do("PATCH", "/api/users/me", map[string]any{"social_links": map[string]string{"battlenet": "Uwe"}}), 422, "invalid BattleTag")
+	if r.body["field"] != "social_links.battlenet" {
+		t.Fatalf("unexpected error field: %v", r.body)
+	}
 	ulla.expect(ulla.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"content": "   "}), 422, "empty message")
 	ulla.expect(ulla.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"content": strings.Repeat("a", 4001)}), 422, "too long")
 

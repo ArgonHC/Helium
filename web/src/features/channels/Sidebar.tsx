@@ -66,11 +66,11 @@ export function Sidebar() {
   return (
     <nav aria-label={t('app.navigation')} className="flex h-full w-72 shrink-0 flex-col border-r border-border bg-surface md:w-64">
       <ServerHeader />
-      <div className="flex-1 overflow-y-auto px-2 py-3" onDragEnd={() => useDnd.setState({ drag: null, hint: null })}>
+      <div className="flex shrink-0 flex-col gap-1 border-b border-border px-2 pt-3 pb-2">
         <button
           type="button"
           onClick={() => useUi.getState().openModal({ kind: 'switcher' })}
-          className="mb-3 flex w-full items-center gap-2 rounded-md border border-border bg-surface-2 px-2 py-1.5 text-left text-sm text-faint hover:border-accent/60 hover:text-muted"
+          className="mb-1 flex w-full items-center gap-2 rounded-md border border-border bg-surface-2 px-2 py-1.5 text-left text-sm text-faint hover:border-accent/60 hover:text-muted"
         >
           <Icon name="search" size={16} />
           <span className="min-w-0 flex-1 truncate">{t('switcher.search')}</span>
@@ -78,6 +78,19 @@ export function Sidebar() {
             <KeyCombo keys={['mod', 'K']} />
           </span>
         </button>
+        <NavLink
+          to="/"
+          end
+          onClick={() => useUi.getState().setSidebarOpen(false)}
+          className={({ isActive }) =>
+            `flex items-center gap-2 rounded-md px-2 py-1.5 text-sm ${isActive ? 'bg-surface-3 text-text' : 'text-muted hover:bg-surface-2 hover:text-text'}`
+          }
+        >
+          <Icon name="home" size={18} className="shrink-0" />
+          <span className="flex-1 truncate">{t('app.dashboard')}</span>
+        </NavLink>
+      </div>
+      <div className="flex-1 overflow-y-auto px-2 py-3" onDragEnd={() => useDnd.setState({ drag: null, hint: null })}>
         <ul className="flex flex-col gap-0.5">
           {tree.map((node) => (
             <ChannelItem key={node.channel.id} node={node} depth={0} />

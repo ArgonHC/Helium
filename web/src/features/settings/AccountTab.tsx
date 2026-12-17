@@ -1,12 +1,12 @@
-// Account settings: profile picture, display name, status, language,
-// password and account details.
+// Account settings: profile picture, display name, status, social links,
+// language, password and account details.
 
 import { useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiError } from '../../api/errors'
 import { changePassword, deleteAvatar, updateMe, uploadAvatar } from '../../api/me'
 import { hasPermission, Permission } from '../../api/permissions'
-import type { Locale } from '../../api/types'
+import type { Locale, SocialLinks } from '../../api/types'
 import { Section, SelectField } from '../../components/form'
 import { Alert, Button, Tag, TextField } from '../../components/ui'
 import { apiErrorText, LOCALES, setLocale } from '../../i18n'
@@ -15,6 +15,7 @@ import { displayName, useRealtime } from '../../stores/realtime'
 import { useSession } from '../../stores/session'
 import { toast } from '../../stores/toasts'
 import { useAuthConfig } from '../../pages/auth/useAuthConfig'
+import { SOCIAL_PLATFORMS } from '../users/social'
 import { UserAvatar } from '../users/UserAvatar'
 
 const AVATAR_TYPES = 'image/png,image/jpeg,image/gif,image/webp'
@@ -25,6 +26,7 @@ export function AccountTab() {
   return (
     <>
       <ProfileSection />
+      <SocialSection />
       <LanguageSection />
       <PasswordSection />
       <AccountInfo />
@@ -140,6 +142,66 @@ function ProfileSection() {
           onChange={(e) => setStatus(e.target.value)}
         />
         {error && !error.field && <Alert>{error.text}</Alert>}
+        <div className="flex justify-end">
+          <Button type="submit" busy={saving} disabled={!dirty}>
+            {t('ui.save')}
+          </Button>
+        </div>
+      </form>
+    </Section>
+  )
+}
+
+function linkValues(links: SocialLinks | undefined): Record<string, string> {
+  return Object.fromEntries(SOCIAL_PLATFORMS.map((p) => [p.key, links?.[p.key] ?? '']))
+}
+
+function SocialSection() {
+  const { t } = useTranslation()
+  const user = useSession((s) => s.user)
+  const [values, setValues] = useState(() => linkValues(user?.social_links))
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<{ field?: string; text: string } | null>(null)
+  if (!user) return null
+  const saved = linkValues(user.social_links)
+  const dirty = SOCIAL_PLATFORMS.some((p) => values[p.key].trim() !== saved[p.key])
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    setSaving(true)
+    setError(null)
+    try {
+      const links = Object.fromEntries(SOCIAL_PLATFORMS.map((p) => [p.key, values[p.key].trim()]).filter(([, v]) => v !== ''))
+      const updated = await updateMe({ social_links: links })
+      useSession.getState().setUser(updated)
+      setValues(linkValues(updated.social_links))
+      toast('settings.saved', 'success')
+    } catch (err) {
+      setError({ field: isApiError(err) ? err.field : undefined, text: apiErrorText(err) })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Section title={t('social.title')} description={t('social.hint')}>
+      <form onSubmit={(e) => void save(e)} className="flex flex-col gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          {SOCIAL_PLATFORMS.map((p) => (
+            <TextField
+              key={p.key}
+              label={p.name}
+              value={values[p.key]}
+              maxLength={100}
+              placeholder={p.example}
+              autoComplete="off"
+              spellCheck={false}
+              error={error?.field === `social_links.${p.key}` ? t('social.invalid', { example: p.example }) : null}
+              onChange={(e) => setValues((cur) => ({ ...cur, [p.key]: e.target.value }))}
+            />
+          ))}
+        </div>
+        {error && !error.field?.startsWith('social_links.') && <Alert>{error.text}</Alert>}
         <div className="flex justify-end">
           <Button type="submit" busy={saving} disabled={!dirty}>
             {t('ui.save')}

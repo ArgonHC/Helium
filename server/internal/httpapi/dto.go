@@ -11,38 +11,43 @@ import (
 // userView is the public representation of a user for its owner and for
 // administrators.
 type userView struct {
-	ID                 string     `json:"id"`
-	Username           string     `json:"username"`
-	DisplayName        *string    `json:"display_name"`
-	Email              *string    `json:"email,omitempty"`
-	AccountStatus      string     `json:"account_status"`
-	IsGuest            bool       `json:"is_guest"`
-	GuestExpiresAt     *time.Time `json:"guest_expires_at,omitempty"`
-	PresencePreference string     `json:"presence"`
-	StatusText         *string    `json:"status_text"`
-	AvatarFileID       *string    `json:"avatar_file_id"`
-	Locale             string     `json:"locale"`
-	TOTPEnabled        bool       `json:"totp_enabled"`
-	MFARequired        bool       `json:"mfa_required"`
-	HasPassword        bool       `json:"has_password"`
-	ServerMuted        bool       `json:"server_muted"`
-	ServerDeafened     bool       `json:"server_deafened"`
-	LockedUntil        *time.Time `json:"locked_until,omitempty"`
-	LastLoginAt        *time.Time `json:"last_login_at"`
-	LastSeenAt         *time.Time `json:"last_seen_at"`
-	CreatedAt          time.Time  `json:"created_at"`
-	RoleIDs            []string   `json:"role_ids,omitempty"`
+	ID                 string            `json:"id"`
+	Username           string            `json:"username"`
+	DisplayName        *string           `json:"display_name"`
+	Email              *string           `json:"email,omitempty"`
+	AccountStatus      string            `json:"account_status"`
+	IsGuest            bool              `json:"is_guest"`
+	GuestExpiresAt     *time.Time        `json:"guest_expires_at,omitempty"`
+	PresencePreference string            `json:"presence"`
+	StatusText         *string           `json:"status_text"`
+	SocialLinks        map[string]string `json:"social_links"`
+	AvatarFileID       *string           `json:"avatar_file_id"`
+	Locale             string            `json:"locale"`
+	TOTPEnabled        bool              `json:"totp_enabled"`
+	MFARequired        bool              `json:"mfa_required"`
+	HasPassword        bool              `json:"has_password"`
+	ServerMuted        bool              `json:"server_muted"`
+	ServerDeafened     bool              `json:"server_deafened"`
+	LockedUntil        *time.Time        `json:"locked_until,omitempty"`
+	LastLoginAt        *time.Time        `json:"last_login_at"`
+	LastSeenAt         *time.Time        `json:"last_seen_at"`
+	CreatedAt          time.Time         `json:"created_at"`
+	RoleIDs            []string          `json:"role_ids,omitempty"`
 }
 
 func viewUser(u *store.User) userView {
-	return userView{
+	v := userView{
 		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Email: u.Email,
 		AccountStatus: u.AccountStatus, IsGuest: u.IsGuest, GuestExpiresAt: u.GuestExpiresAt,
-		PresencePreference: u.PresencePreference, StatusText: u.StatusText, AvatarFileID: u.AvatarFileID,
+		PresencePreference: u.PresencePreference, StatusText: u.StatusText, SocialLinks: u.SocialLinks, AvatarFileID: u.AvatarFileID,
 		Locale: u.Locale, TOTPEnabled: u.TOTPEnabled(), MFARequired: u.MFARequired,
 		HasPassword: u.PasswordHash != nil, ServerMuted: u.ServerMuted, ServerDeafened: u.ServerDeafened,
 		LockedUntil: u.LockedUntil, LastLoginAt: u.LastLoginAt, LastSeenAt: u.LastSeenAt, CreatedAt: u.CreatedAt,
 	}
+	if v.SocialLinks == nil {
+		v.SocialLinks = map[string]string{}
+	}
+	return v
 }
 
 type roleView struct {

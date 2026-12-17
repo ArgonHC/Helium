@@ -29,7 +29,9 @@ const (
 	MaxContentRunes = 4000
 	MaxAttachments  = 10
 	MaxMentions     = 50
-	maxPreviewURLs  = 3
+	// MaxReactionEmojis is the number of different emojis one message can carry.
+	MaxReactionEmojis = 20
+	maxPreviewURLs    = 3
 )
 
 // Event types published by the service.
@@ -39,6 +41,8 @@ const (
 	EventMessageDeleted   = "message.deleted"
 	EventReadStateUpdated = "read_state.updated"
 	EventDMCreated        = "dm.created"
+	EventReactionAdded    = "reaction.added"
+	EventReactionRemoved  = "reaction.removed"
 )
 
 // Publisher delivers events to connected clients.
@@ -108,6 +112,8 @@ var (
 	ErrNotTextChannel = apperr.BadRequest("not_text_channel", "Messages cannot be sent to this channel.")
 	ErrDMUnavailable  = apperr.Forbidden("dm_unavailable", "You cannot send direct messages to this user.")
 	ErrNotAuthor      = apperr.Forbidden("not_author", "Only the author can edit this message.")
+	ErrBadEmoji       = apperr.Invalid("emoji", "This is not a supported emoji.")
+	ErrReactionLimit  = apperr.BadRequest("reaction_limit", "This message already has the maximum number of different reactions.")
 )
 
 var (
@@ -535,6 +541,54 @@ func (s *Service) Delete(ctx context.Context, a Actor, id string) error {
 		ev["dm_id"] = t.DMID
 	}
 	s.publishUpdate(ctx, EventMessageDeleted, ev, t)
+	return nil
+}
+
+// React adds or removes the actor's reaction with one emoji. Adding needs
+// SEND_MESSAGES in channels (or DIRECT_MESSAGES for conversations);
+// removing one's own reaction is always possible while the message is
+// visible. Repeating a call that changes nothing succeeds without an event.
+func (s *Service) React(ctx context.Context, a Actor, id, emoji string, add bool) error {
+	if !ValidEmoji(emoji) {
+		return ErrBadEmoji
+	}
+	m, perms, err := s.load(ctx, a, id)
+	if err != nil {
+		return err
+	}
+	t := targetOf(m)
+	if add {
+		if t.ChannelID != "" && !perms.Has(rbac.SendMessages) {
+			return apperr.ErrForbidden
+		}
+		if t.DMID != "" && !a.Base().Has(rbac.DirectMessages) {
+			return ErrDMUnavailable
+		}
+	}
+	if ok, retry, err := s.Limiter.Allow(ctx, "react:"+a.UserID, ratelimit.Reaction); err == nil && !ok {
+		return apperr.RateLimited(retry)
+	}
+	var changed bool
+	typ := EventReactionAdded
+	if add {
+		changed, err = s.Store.AddReaction(ctx, id, a.UserID, emoji, MaxReactionEmojis)
+		if errors.Is(err, store.ErrReactionLimit) {
+			return ErrReactionLimit
+		}
+	} else {
+		typ = EventReactionRemoved
+		changed, err = s.Store.RemoveReaction(ctx, id, a.UserID, emoji)
+	}
+	if err != nil || !changed {
+		return err
+	}
+	ev := map[string]any{"message_id": id, "user_id": a.UserID, "emoji": emoji}
+	if t.ChannelID != "" {
+		ev["channel_id"] = t.ChannelID
+	} else {
+		ev["dm_id"] = t.DMID
+	}
+	s.publishUpdate(ctx, typ, ev, t)
 	return nil
 }
 

@@ -40,7 +40,7 @@ function channel(id: string, over: Partial<ChannelView> = {}): ChannelView {
 }
 
 function user(id: string, over: Partial<UserView> = {}): UserView {
-  return { id, username: id, display_name: null, avatar_url: null, status_text: null, is_guest: false, role_ids: [], presence: 'online', ...over }
+  return { id, username: id, display_name: null, avatar_url: null, status_text: null, social_links: {}, is_guest: false, role_ids: [], presence: 'online', ...over }
 }
 
 function voice(userId: string, channelId: string, joinedAt = '2026-01-01T00:00:00Z'): VoiceState {
@@ -71,6 +71,7 @@ function message(id: string, over: Partial<MessageView> = {}): MessageView {
     mentions: [],
     attachments: [],
     embeds: [],
+    reactions: [],
     created_at: '2026-01-01T00:00:00Z',
     edited_at: null,
     ...over,

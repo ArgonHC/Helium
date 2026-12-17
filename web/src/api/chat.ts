@@ -61,6 +61,18 @@ export function deleteMessage(id: string): Promise<void> {
   return request<void>(`/api/messages/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
+function reactionPath(id: string, emoji: string): string {
+  return `/api/messages/${encodeURIComponent(id)}/reactions/${encodeURIComponent(emoji)}`
+}
+
+export function addReaction(id: string, emoji: string): Promise<void> {
+  return request<void>(reactionPath(id, emoji), { method: 'PUT' })
+}
+
+export function removeReaction(id: string, emoji: string): Promise<void> {
+  return request<void>(reactionPath(id, emoji), { method: 'DELETE' })
+}
+
 export function getMessage(id: string): Promise<MessageView> {
   return request<MessageView>(`/api/messages/${encodeURIComponent(id)}`)
 }

@@ -7,6 +7,7 @@ import { computeMove, computeStep, dropParent } from './channels/tree'
 import { buildRows, GROUP_GAP_MS } from './chat/grouping'
 import { rankItems, switcherItems } from './switcher/search'
 import { colorRole, filterMembers, groupMembers, topRole } from './users/members'
+import { profileLinks } from './users/social'
 
 function channel(id: string, kind: ChannelView['kind'], parent: string | null, position: number): ChannelView {
   return {
@@ -80,6 +81,7 @@ function message(id: string, author: string | null, at: string, extra: Partial<M
     mentions: [],
     attachments: [],
     embeds: [],
+    reactions: [],
     created_at: at,
     edited_at: null,
     ...extra,
@@ -128,6 +130,7 @@ describe('groupMembers', () => {
     display_name: null,
     avatar_url: null,
     status_text: null,
+    social_links: {},
     is_guest: false,
     role_ids: roleIds,
     presence,
@@ -184,6 +187,7 @@ describe('quick switcher', () => {
     display_name: null,
     avatar_url: null,
     status_text: null,
+    social_links: {},
     is_guest: false,
     role_ids: [],
     presence: 'online',
@@ -291,5 +295,16 @@ describe('format helpers', () => {
     expect(toDateTimeLocal(iso)).toBe(local)
     expect(fromDateTimeLocal('')).toBeNull()
     expect(toDateTimeLocal(null)).toBe('')
+  })
+})
+
+describe('social links', () => {
+  it('orders known platforms and builds profile URLs', () => {
+    const links = profileLinks({ youtube: '@Helium', steam: '76561197960287930', battlenet: 'Name#1234', myspace: 'tom', twitch: '' })
+    expect(links.map((l) => l.platform.key)).toEqual(['battlenet', 'steam', 'youtube'])
+    expect(links[0].url).toBeNull()
+    expect(links[1].url).toBe('https://steamcommunity.com/profiles/76561197960287930')
+    expect(links[2].url).toBe('https://www.youtube.com/@Helium')
+    expect(profileLinks({ steam: 'gaben' })[0].url).toBe('https://steamcommunity.com/id/gaben')
   })
 })

@@ -1,5 +1,5 @@
 // One chat message: author, time, reply preview, Markdown content,
-// attachments, link previews, inline editing and the hover toolbar.
+// attachments, link previews, reactions, inline editing and the hover toolbar.
 
 import { useQuery } from '@tanstack/react-query'
 import { memo, useState, type KeyboardEvent } from 'react'
@@ -17,8 +17,12 @@ import { markdownToText } from '../../lib/markdown'
 import { useMessages, type LocalMessage } from '../../stores/messages'
 import { displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
+import { EmojiPicker } from '../emoji/EmojiPicker'
+import { DEFAULT_RECENT, useEmojiPrefs } from '../emoji/store'
 import { UserMenu } from '../users/UserMenu'
 import { Attachments, Embeds } from './Attachments'
+import { toggleReaction } from './reactionActions'
+import { Reactions } from './Reactions'
 
 export interface MessageItemProps {
   message: LocalMessage
@@ -57,6 +61,7 @@ export const MessageItem = memo(function MessageItem({
   const moreMenu = useMenu()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [mention, setMention] = useState<{ userId: string; anchor: MenuAnchor } | null>(null)
+  const [picker, setPicker] = useState<HTMLElement | null>(null)
   const own = m.author_id !== null && m.author_id === selfId
   const local = !!m.sendState
   const name = m.kind === 'default' ? displayName(author) : t('chat.system')
@@ -68,6 +73,13 @@ export const MessageItem = memo(function MessageItem({
 
   const copy = (text: string) => {
     void navigator.clipboard?.writeText(text).then(() => toast('ui.copied', 'success'))
+  }
+
+  /** Adds a reaction; picking one that is already there keeps it. */
+  const react = (emoji: string) => {
+    if (selfId && m.reactions.some((r) => r.emoji === emoji && r.user_ids.includes(selfId))) return
+    useEmojiPrefs.getState().used(emoji)
+    toggleReaction(m, emoji)
   }
 
   const link = `${window.location.origin}/${conversation.kind === 'channel' ? 'channels' : 'dms'}/${conversation.id}?message=${m.id}`
@@ -135,6 +147,7 @@ export const MessageItem = memo(function MessageItem({
         )}
         {m.attachments.length > 0 && <Attachments items={m.attachments} />}
         {m.embeds.length > 0 && <Embeds items={m.embeds} />}
+        {!local && <Reactions message={m} canReact={canReply} onAdd={setPicker} />}
         {m.sendState === 'failed' && (
           <p className="mt-1 flex flex-wrap gap-3 text-xs text-danger" role="alert">
             {errorText(m.sendError)}
@@ -151,8 +164,10 @@ export const MessageItem = memo(function MessageItem({
         <div
           role="toolbar"
           aria-label={t('chat.messageActions')}
-          className={`absolute -top-3 right-4 flex rounded-md border border-border bg-surface shadow-sm ${moreMenu.anchor ? 'flex' : 'hidden group-hover:flex group-focus-within:flex'}`}
+          className={`absolute -top-3 right-4 flex rounded-md border border-border bg-surface shadow-sm ${moreMenu.anchor || picker ? 'flex' : 'hidden group-hover:flex group-focus-within:flex'}`}
         >
+          {canReply && <QuickReactions onReact={react} />}
+          {canReply && <IconButton icon="smile" size="sm" label={t('reactions.add')} onClick={(e) => setPicker(picker ? null : e.currentTarget)} />}
           {canReply && <IconButton icon="reply" size="sm" label={t('chat.reply')} onClick={() => onReply(m)} />}
           {own && <IconButton icon="edit" size="sm" label={t('chat.edit')} onClick={() => onEdit(m.id)} />}
           {(own || canManage) && (
@@ -176,6 +191,17 @@ export const MessageItem = memo(function MessageItem({
           <MenuItem icon="hash" label={t('chat.copyId')} onSelect={() => copy(m.id)} />
         </Menu>
       )}
+      {picker && (
+        <EmojiPicker
+          anchor={picker}
+          label={t('reactions.add')}
+          onSelect={(emoji, keepOpen) => {
+            react(emoji)
+            if (!keepOpen) setPicker(null)
+          }}
+          onClose={() => setPicker(null)}
+        />
+      )}
       {userMenu.anchor && m.author_id && <UserMenu userId={m.author_id} anchor={userMenu.anchor} onClose={userMenu.close} />}
       {mention && <UserMenu userId={mention.userId} anchor={mention.anchor} onClose={() => setMention(null)} />}
       {confirmDelete && (
@@ -196,6 +222,25 @@ export const MessageItem = memo(function MessageItem({
     </div>
   )
 })
+
+/** The three most recently used emojis as one-click reactions. */
+function QuickReactions({ onReact }: { onReact: (emoji: string) => void }) {
+  const { t } = useTranslation()
+  const recent = useEmojiPrefs((s) => s.recent)
+  const quick = [...recent, ...DEFAULT_RECENT].filter((e, i, all) => all.indexOf(e) === i).slice(0, 3)
+  return quick.map((emoji) => (
+    <button
+      key={emoji}
+      type="button"
+      title={t('reactions.reactWith', { emoji })}
+      aria-label={t('reactions.reactWith', { emoji })}
+      onClick={() => onReact(emoji)}
+      className="flex h-7 w-7 items-center justify-center rounded-md font-emoji text-base leading-none hover:bg-surface-3 max-sm:hidden"
+    >
+      {emoji}
+    </button>
+  ))
+}
 
 function ReplyPreview({ id, lookup, onJump }: { id: string; lookup: (id: string) => LocalMessage | undefined; onJump: (id: string) => void }) {
   const { t } = useTranslation()

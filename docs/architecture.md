@@ -774,6 +774,7 @@ Token buckets in Redis (key: IP and/or user):
 | Registration / invite redemption | 5/h per IP |
 | Password reset | 3/h per account and per IP |
 | Messages | 10/10 s per user (plus channel slowmode) |
+| Reactions | 30/10 s per user, burst 20 |
 | Uploads | 20/10 min per user, quotas per user and server |
 | Update check button | 1/min |
 | WebSocket messages | 50/s per connection, signaling 20/s |
