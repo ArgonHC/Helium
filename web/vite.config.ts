@@ -90,7 +90,7 @@ export default defineConfig({
       registerType: 'prompt',
       injectRegister: false,
       manifestFilename: 'manifest.webmanifest',
-      includeAssets: ['icons/icon.svg'],
+      includeAssets: ['favicon.ico', 'icons/favicon.svg', 'icons/icon.svg'],
       manifest: {
         id: '/',
         name: 'Helium',

@@ -1,0 +1,70 @@
+name: Bug report
+description: Something in Helium does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+
+        **Do not report security problems here.** Use [private vulnerability reporting](https://github.com/ArgonHC/Helium/security/advisories/new) instead, see the [security policy](https://github.com/ArgonHC/Helium/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Helium version
+      description: Shown on the sign-in page and in the admin dashboard.
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Voice, video or screen sharing
+        - Chat, direct messages or files
+        - Sign-in, accounts, 2FA or passkeys
+        - Admin dashboard or moderation
+        - Installation, update or backup scripts
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Join a voice channel with two users
+        2. Start a screen share
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect instead?
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Browser and operating system
+      placeholder: Firefox 147 on Windows 11, Safari on iOS 26, installed PWA, ...
+  - type: input
+    id: server
+    attributes:
+      label: Server operating system
+      placeholder: Debian 13, Ubuntu 24.04, Fedora 43, ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: For example `docker compose logs --tail 200 server caddy`. Remove secrets, IP addresses and user names you do not want to share.
+      render: shell

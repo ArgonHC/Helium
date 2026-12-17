@@ -1,47 +1,114 @@
-# Helium
+<div align="center">
 
-**Self-hosted voice, video and chat in the browser.** Helium combines the
-lightweight feel and audio quality of classic voice servers with the comfort of
-modern chat apps: no client to install, one command to deploy, security first.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/helium-logo-on-dark.svg">
+  <img src="docs/brand/helium-logo-on-light.svg" alt="Helium" width="320">
+</picture>
 
-> **Status:** early development (stage 4 of 5). Architecture, database
-> schema, deployment tooling, the backend core (accounts, 2FA, passkeys,
-> SSO, roles, audit log, update checker), the real-time engine (WebSocket
-> signaling, SFU with active-speaker routing, TURN, chat, DMs, uploads,
-> moderation, P2P call signaling; see [docs/api.md](docs/api.md)) and the web
-> app core (sign-in with 2FA and passkeys, real-time state, audio engine with
-> VAD, push-to-talk, RNNoise and per-user volume, SFU and P2P sessions,
-> optional end-to-end encryption, English and German UI, installable PWA with
-> Web Push) are in place. Stage 5 added the full user interface (channel
-> management, Markdown chat with search, voice stage, member list, settings
-> dialog) and the admin dashboard (overview, updates, users, roles, invites,
-> server settings, audit log, backups, bans).
-> See [docs/architecture.md](docs/architecture.md#14-implementation-stages).
+### Self-hosted voice, video and chat in the browser
+
+Helium combines the lightweight feel and audio quality of classic voice servers<br>
+with the comfort of modern chat apps: no client to install, one command to deploy, security first.
+
+[![CI](https://github.com/ArgonHC/Helium/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ArgonHC/Helium/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ArgonHC/Helium?include_prereleases&sort=semver&label=release&color=5b8cff)](https://github.com/ArgonHC/Helium/releases)
+[![License](https://img.shields.io/github/license/ArgonHC/Helium?color=5b8cff)](LICENSE)
+[![Go](https://img.shields.io/github/go-mod/go-version/ArgonHC/Helium?filename=server%2Fgo.mod&logo=go&logoColor=white&label=Go)](server/go.mod)
+[![React](https://img.shields.io/badge/React-19-58c4dc?logo=react&logoColor=white)](web/package.json)
+[![Docker Compose](https://img.shields.io/badge/deploy-Docker%20Compose-2496ed?logo=docker&logoColor=white)](#installation)
+
+[Features](#features) · [Installation](#installation) · [Updates](#updates) · [Documentation](#documentation) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+</div>
+
+> [!NOTE]
+> Helium is in early development and has no stable release yet. All features
+> below are implemented; expect breaking changes until version 1.0. See the
+> [implementation stages](docs/architecture.md#14-implementation-stages).
 
 ## Features
 
-- **Voice channels for 50+ participants** through an integrated WebRTC SFU
-  (Pion) with active-speaker routing, Opus at 16-320 kbit/s, stereo and music
-  mode.
-- **Video and screen sharing** (with tab/system audio) in channels and calls.
-- **1:1 calls** peer-to-peer with automatic TURN fallback.
-- **Audio comfort:** device selection, mic gain and level meter, loopback
-  test, RNNoise noise suppression, echo cancellation, AGC, voice activity
-  detection with adjustable threshold, push-to-talk, mute/deafen, per-user
-  volume (0-200 %), speaking indicators, priority speaker with ducking, AFK
-  channel, connection HUD, sound packs.
-- **Chat:** channel chat and direct messages with Markdown, mentions, typing
-  indicators, unread counters, drag-and-drop uploads, image lightbox, media
-  player, privacy-preserving link previews and retention policies.
-- **Security:** TLS 1.3, DTLS-SRTP, optional end-to-end encryption per
-  channel, Argon2id, TOTP and recovery codes, passkeys (WebAuthn), OIDC single
-  sign-on, session management, RBAC, rate limiting, strict security headers and
-  a tamper-evident audit log.
-- **Administration:** invite links, registration modes, roles, moderation
-  (kick, ban, server mute, move), live metrics, update notifications from
-  GitHub releases, backup management.
-- **PWA:** installable on desktop and mobile, Web Push notifications,
-  English and German UI.
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**🎙️ Voice for 50+ people per channel**<br>
+Integrated WebRTC SFU (Pion) with active-speaker routing, Opus at
+16-320 kbit/s, stereo and music mode, priority speaker with ducking.
+
+</td>
+<td width="50%" valign="top">
+
+**🖥️ Video, screen sharing and calls**<br>
+Camera and screen sharing with tab or system audio in channels, plus 1:1
+calls peer-to-peer with automatic TURN fallback.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🎚️ Audio comfort**<br>
+Device selection, mic gain and level meter, loopback test, RNNoise noise
+suppression, echo cancellation, voice activity detection, push-to-talk,
+per-user volume (0-200 %), speaking indicators, AFK channel, connection HUD,
+sound packs.
+
+</td>
+<td valign="top">
+
+**💬 Chat and files**<br>
+Channel chat and direct messages with Markdown, mentions, typing indicators,
+unread counters, drag-and-drop uploads with EXIF stripping, image lightbox,
+media player, privacy-preserving link previews and retention policies.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🔒 Security first**<br>
+TLS 1.3, DTLS-SRTP, optional end-to-end encryption per channel, Argon2id,
+TOTP with recovery codes, passkeys, OIDC single sign-on, session management,
+RBAC, rate limiting, strict security headers and a tamper-evident audit log.
+
+</td>
+<td valign="top">
+
+**🛠️ Easy to run**<br>
+One-command installer for all major Linux distributions, automatic
+Let's Encrypt certificates, admin dashboard with live metrics, update
+notifications, backups, invite links and moderation tools.
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
+
+**📱 Installable web app**<br>
+Works in any modern browser and installs as a PWA on desktop and mobile, with
+Web Push notifications and an English and German interface.
+
+</td>
+</tr>
+</table>
+
+## How it works
+
+```mermaid
+flowchart LR
+  B["Browser / PWA"] -- "HTTPS + WSS :443" --> C["Caddy<br>TLS, Let's Encrypt"]
+  C --> S["Helium server (Go)<br>API, signaling, SFU"]
+  B -- "WebRTC media UDP :50000" --> S
+  B -. "TURN :3478 (fallback)" .-> T["coturn"]
+  S --> P[("PostgreSQL")]
+  S --> R[("Redis")]
+```
+
+A single Go binary serves the REST API and WebSocket signaling and forwards
+media through its built-in SFU. Caddy terminates TLS and serves the React web
+app, coturn relays media for clients behind strict NATs. Everything runs with
+Docker Compose on one server. Details: [architecture and security design](docs/architecture.md).
 
 ## Requirements
 
@@ -83,7 +150,8 @@ The installer
 6. builds and starts the stack, waits for the health checks and creates the
    administrator account.
 
-### Unattended installation
+<details>
+<summary><b>Unattended installation</b></summary>
 
 ```bash
 printf '%s' 'a-long-admin-password' > /root/helium-admin.pw
@@ -99,7 +167,10 @@ generated and printed once. Run `install.sh --help` for all options
 (`--public-ip`, `--dir`, `--version`, `--channel`, `--tls-mode`, `--no-firewall`,
 `--skip-docker-install`).
 
-### Local test installation
+</details>
+
+<details>
+<summary><b>Local test installation</b></summary>
 
 ```bash
 sudo ./scripts/install.sh --domain localhost
@@ -109,10 +180,13 @@ Caddy then issues a certificate from its internal CA; accept the browser
 warning or import the root certificate from the `caddy-data` volume
 (`/data/caddy/pki/authorities/local/root.crt`).
 
-## Ports
+</details>
+
+### Ports
 
 Open these ports in the host firewall **and** in your cloud provider's
-security group or router (port forwarding):
+security group or router (port forwarding). Firewall commands for `ufw` and
+`firewalld` are in the [operations guide](docs/operations.md#firewall).
 
 | Port | Protocol | Purpose |
 |---|---|---|
@@ -123,135 +197,35 @@ security group or router (port forwarding):
 | 50000 | UDP | WebRTC media (SFU) |
 | 50001-50200 | UDP | TURN relay |
 
-```bash
-# ufw (Debian/Ubuntu)
-sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw allow 443/udp
-sudo ufw allow 3478 && sudo ufw allow 50000:50200/udp
-
-# firewalld (Fedora/RHEL/openSUSE)
-sudo firewall-cmd --permanent --add-port={80/tcp,443/tcp,443/udp,3478/tcp,3478/udp,50000-50200/udp}
-sudo firewall-cmd --reload
-```
-
-Note: ports published by Docker (80, 443, 50000) bypass `ufw` rules because
-Docker manages its own iptables chains; coturn uses the host network and is
-subject to the host firewall. Behind NAT, set `HELIUM_PUBLIC_IP` to the
-public address and forward all ports above to the server.
-
-## Configuration
-
-All settings live in `.env` (see [.env.example](.env.example) for every
-option with comments). After editing it, apply changes with:
-
-```bash
-cd /opt/helium && sudo docker compose up -d
-```
-
-Most runtime settings (registration mode, MFA enforcement, upload limits,
-retention, voice defaults) are managed in the admin panel after the first
-start. Never change the generated secrets of a running installation unless you
-know the consequences: `POSTGRES_*` passwords are stored in the database, and
-`ENCRYPTION_KEY` protects TOTP secrets and encrypted uploads. **Back up `.env`
-to a safe place.**
-
-Optional components:
-
-- **ClamAV:** `COMPOSE_PROFILES=clamav` and `HELIUM_CLAMAV_ADDR=tcp://clamav:3310`.
-- **SSO (OIDC):** set `HELIUM_OIDC_*`; register the redirect URI
-  `https://<domain>/api/auth/oidc/callback` at your identity provider
-  (Authentik, Keycloak, Authelia, ...).
-- **Overrides:** put local changes into `docker-compose.override.yml`, never
-  into tracked files, so updates stay conflict free.
-
 ## Updates
 
-Administrators see a banner in the web interface when a new release is
-published on GitHub. To update:
+Administrators see a banner in the web interface as soon as a new release is
+published on GitHub. Updating is one command:
 
 ```bash
-cd /opt/helium
-sudo ./scripts/update.sh            # update to the latest release
-sudo ./scripts/update.sh --check    # only check (exit code 10 = update available)
-sudo ./scripts/update.sh --rollback # undo the last update
+cd /opt/helium && sudo ./scripts/update.sh
 ```
 
-`update.sh` creates a backup (`backups/pre-update-<timestamp>/` with database
-dump, `.env` and configuration), checks out the new release, pulls base images,
-rebuilds and restarts the containers, runs database migrations, checks
-`/api/health` and **rolls back automatically** (code, images and database) if
-the new version does not come up healthy. Finally it prunes unused images.
-Use `--version vX.Y.Z` for a specific release and `--channel main` to follow the
-development branch (not recommended for production).
-
-## Backups
-
-```bash
-sudo ./scripts/backup.sh                    # database + .env + config + uploads
-sudo ./scripts/backup.sh --no-uploads       # without uploaded files
-sudo ./scripts/restore.sh backups/manual-20260101-033000 --with-uploads
-```
-
-Schedule daily backups:
-
-```bash
-echo "30 3 * * * root /opt/helium/scripts/backup.sh --kind scheduled --quiet" | sudo tee /etc/cron.d/helium-backup
-```
-
-Backups are stored in `/opt/helium/backups` (mode 0700). Copy them off the
-server regularly, for example with `rsync` or `restic`. The `env` file inside
-each backup contains all secrets: treat backups as sensitive data.
-
-## Administration CLI
-
-Run these from the installation directory (`/opt/helium` by default):
-
-```bash
-# Create a user (exit code 3 if the name is taken)
-printf '%s\n' 'a-long-password' | docker compose exec -T server helium admin create \
-  --username alice --role moderator --password-stdin
-
-# Reset a password (signs the user out everywhere)
-printf '%s\n' 'a-new-long-password' | docker compose exec -T server helium admin reset-password \
-  --username alice --password-stdin
-
-# Remove all second factors of a user who lost their devices
-docker compose exec server helium admin disable-mfa --username alice
-
-# Verify the tamper-evident audit log
-docker compose exec server helium audit verify
-```
-
-## Security notes
-
-- Enable two-factor authentication for every administrator (enforced by
-  default) and consider passkeys.
-- Keep registration on `invite` or `closed` unless you need open signups;
-  combine `open` with admin approval.
-- Run `update.sh` promptly when security releases are announced.
-- Keep the host patched (`unattended-upgrades`, `dnf-automatic`, ...) and
-  restrict SSH (keys only).
-- Upload encryption at rest (`HELIUM_ENCRYPT_UPLOADS=true`) protects files on
-  stolen disks or leaked volume backups; it does not protect against a
-  compromised running server.
-- Voice and video are always transport-encrypted (DTLS-SRTP). Enable E2EE per
-  channel if the server operator must not be able to listen in.
-- Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
-
-## Troubleshooting
-
-| Symptom | Check |
-|---|---|
-| No certificate | `docker compose logs caddy`; DNS must point to the server, ports 80/443 open; test with `HELIUM_ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory` |
-| Voice connects but no audio | UDP 50000 and 3478 open? `HELIUM_PUBLIC_IP` correct? Connection HUD shows candidate type |
-| Works on Wi-Fi, not on mobile data | TURN ports 3478 and 50001-50200/udp reachable? |
-| Server unhealthy | `docker compose logs --tail 200 server migrate` |
+It backs up the database, `.env` and configuration first, rebuilds the
+containers, runs migrations, checks `/api/health` and **rolls back
+automatically** if the new version does not come up healthy. Options, backups
+and restore are described in the [operations guide](docs/operations.md#updates).
 
 ## Documentation
 
-- [Architecture and security design](docs/architecture.md)
-- [REST API reference](docs/api.md)
-- [Development and tests](docs/development.md)
-- [Security policy](SECURITY.md)
+| Guide | Contents |
+|---|---|
+| [Operations](docs/operations.md) | Configuration, firewall, updates, backups, admin CLI, troubleshooting |
+| [Architecture](docs/architecture.md) | System and security design, data flows, SFU, data model |
+| [API reference](docs/api.md) | REST endpoints and the WebSocket protocol |
+| [Development](docs/development.md) | Running the server and web app locally, tests |
+| [Brand assets](docs/brand/README.md) | Logo files, colours and usage |
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Read the
+[contributing guide](CONTRIBUTING.md) before opening a pull request, and report
+security problems privately as described in the [security policy](SECURITY.md).
 
 ## License
 

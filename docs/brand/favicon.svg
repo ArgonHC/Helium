@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 4.5 54 54">
+  <!-- Favicon: the mark cropped tight, without the highlight, with bolder bars
+       for 16-32 px. Exported to web/public/icons/favicon.svg and favicon.ico. -->
+  <defs>
+    <linearGradient id="helium-gradient" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#67e8f9"/>
+      <stop offset="0.5" stop-color="#5b8cff"/>
+      <stop offset="1" stop-color="#a26bfa"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(-0.9 1)">
+    <path transform="rotate(12 32 31)" fill="url(#helium-gradient)" d="M32 5C44.4 5 54 14.6 54 26.8C54 38.6 44.3 47.4 33.2 50.3L34.6 54.4Q35 55.6 33.8 55.6H30.2Q29 55.6 29.4 54.4L30.8 50.3C19.7 47.4 10 38.6 10 26.8C10 14.6 19.6 5 32 5Z"/>
+    <path d="M24.6 24.5v7M33 18.5v19M41.4 22.5v11" fill="none" stroke="#fff" stroke-width="5.4" stroke-linecap="round"/>
+  </g>
+</svg>
