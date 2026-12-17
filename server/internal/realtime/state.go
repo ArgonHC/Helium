@@ -20,14 +20,24 @@ const (
 
 // UserView is the public profile of a user.
 type UserView struct {
-	ID          string   `json:"id"`
-	Username    string   `json:"username"`
-	DisplayName *string  `json:"display_name"`
-	AvatarURL   *string  `json:"avatar_url"`
-	StatusText  *string  `json:"status_text"`
-	IsGuest     bool     `json:"is_guest"`
-	RoleIDs     []string `json:"role_ids"`
-	Presence    string   `json:"presence"`
+	ID          string  `json:"id"`
+	Username    string  `json:"username"`
+	DisplayName *string `json:"display_name"`
+	AvatarURL   *string `json:"avatar_url"`
+	StatusText  *string `json:"status_text"`
+	// SocialLinks maps a platform key to the account the user entered.
+	SocialLinks map[string]string `json:"social_links"`
+	IsGuest     bool              `json:"is_guest"`
+	RoleIDs     []string          `json:"role_ids"`
+	Presence    string            `json:"presence"`
+}
+
+// nonNilLinks keeps social_links a JSON object for clients.
+func nonNilLinks(m map[string]string) map[string]string {
+	if m == nil {
+		return map[string]string{}
+	}
+	return m
 }
 
 // RoleView is the public part of a role (for colours and grouping).
@@ -113,7 +123,7 @@ func (h *Hub) directoryUser(u *store.User, presence string) UserView {
 	}
 	return UserView{
 		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, AvatarURL: h.avatarURL(u.AvatarFileID),
-		StatusText: u.StatusText, IsGuest: u.IsGuest, RoleIDs: ids, Presence: presence,
+		StatusText: u.StatusText, SocialLinks: nonNilLinks(u.SocialLinks), IsGuest: u.IsGuest, RoleIDs: ids, Presence: presence,
 	}
 }
 
@@ -132,7 +142,8 @@ func (h *Hub) Directory(ctx context.Context) ([]UserView, error) {
 	for i, u := range list {
 		out[i] = UserView{
 			ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, AvatarURL: h.avatarURL(u.AvatarFileID),
-			StatusText: u.StatusText, IsGuest: u.IsGuest, RoleIDs: u.RoleIDs, Presence: presenceFor(h.users[u.ID]),
+			StatusText: u.StatusText, SocialLinks: nonNilLinks(u.SocialLinks), IsGuest: u.IsGuest, RoleIDs: u.RoleIDs,
+			Presence: presenceFor(h.users[u.ID]),
 		}
 		if out[i].RoleIDs == nil {
 			out[i].RoleIDs = []string{}

@@ -4,16 +4,18 @@
 import { create } from 'zustand'
 import {
   ackConversation,
+  addReaction,
   conversationKey,
   deleteMessage,
   editMessage,
   listMessages,
   parseConversationKey,
+  removeReaction,
   sendMessage,
   type Conversation,
 } from '../api/chat'
 import { isApiError } from '../api/errors'
-import type { AttachmentView, MessageView } from '../api/types'
+import type { AttachmentView, MessageView, ReactionEvent, ReactionView } from '../api/types'
 import { randomId } from '../lib/id'
 import { useRealtime } from './realtime'
 
@@ -69,6 +71,21 @@ export function mergePage(items: LocalMessage[], page: MessageView[]): LocalMess
   return [...map.values()].sort(compareMessages)
 }
 
+/** Adds or removes one user's reaction; set semantics, so events may repeat. */
+export function applyReaction(reactions: ReactionView[], emoji: string, userId: string, added: boolean): ReactionView[] {
+  const idx = reactions.findIndex((r) => r.emoji === emoji)
+  if (added) {
+    if (idx < 0) return [...reactions, { emoji, user_ids: [userId] }]
+    if (reactions[idx].user_ids.includes(userId)) return reactions
+    const next = reactions.slice()
+    next[idx] = { emoji, user_ids: [...reactions[idx].user_ids, userId] }
+    return next
+  }
+  if (idx < 0 || !reactions[idx].user_ids.includes(userId)) return reactions
+  const users = reactions[idx].user_ids.filter((id) => id !== userId)
+  return users.length > 0 ? reactions.map((r, i) => (i === idx ? { emoji, user_ids: users } : r)) : reactions.filter((_, i) => i !== idx)
+}
+
 interface MessagesState {
   threads: Record<string, Thread>
   /** The conversation the user is looking at (acks new messages). */
@@ -91,6 +108,9 @@ interface MessagesState {
   applyCreated: (msg: MessageView) => void
   applyUpdated: (msg: MessageView) => void
   applyDeleted: (d: { id: string; channel_id?: string; dm_id?: string }) => void
+  applyReaction: (ev: ReactionEvent, added: boolean) => void
+  /** Adds or removes the own reaction, shown at once and undone if the request fails. */
+  toggleReaction: (message: MessageView, emoji: string) => Promise<void>
   /** After a reconnect: loaded threads may have missed events. */
   invalidate: () => void
   reset: () => void
@@ -242,6 +262,7 @@ export const useMessages = create<MessagesState>((set, get) => {
         mentions: [],
         attachments: opts.attachments ?? [],
         embeds: [],
+        reactions: [],
         created_at: new Date().toISOString(),
         edited_at: null,
         nonce,
@@ -331,6 +352,32 @@ export const useMessages = create<MessagesState>((set, get) => {
       const thread = get().threads[key]
       if (!thread) return
       patch(key, (t) => ({ items: t.items.filter((m) => m.id !== d.id) }))
+    },
+
+    applyReaction(ev, added) {
+      const key = keyOf(ev)
+      if (!key) return
+      const thread = get().threads[key]
+      if (!thread?.items.some((m) => m.id === ev.message_id)) return
+      patch(key, (t) => ({
+        items: t.items.map((m) => (m.id === ev.message_id ? { ...m, reactions: applyReaction(m.reactions, ev.emoji, ev.user_id, added) } : m)),
+      }))
+    },
+
+    async toggleReaction(message, emoji) {
+      const selfId = useRealtime.getState().selfId
+      if (!selfId) return
+      const ev: ReactionEvent = { message_id: message.id, channel_id: message.channel_id, dm_id: message.dm_id, user_id: selfId, emoji }
+      const key = keyOf(message)
+      const current = key ? get().threads[key]?.items.find((m) => m.id === message.id) : undefined
+      const had = (current ?? message).reactions.some((r) => r.emoji === emoji && r.user_ids.includes(selfId))
+      get().applyReaction(ev, !had)
+      try {
+        await (had ? removeReaction(message.id, emoji) : addReaction(message.id, emoji))
+      } catch (err) {
+        get().applyReaction(ev, had)
+        throw err
+      }
     },
 
     invalidate() {

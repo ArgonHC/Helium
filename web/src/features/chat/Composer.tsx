@@ -1,6 +1,6 @@
-// Message composer: Markdown text with @mention autocomplete, replies,
-// attachments with upload progress (picker, paste, drag and drop) and
-// "arrow up to edit the last message".
+// Message composer: Markdown text with @mention and :emoji autocomplete, an
+// emoji picker, replies, attachments with upload progress (picker, paste,
+// drag and drop) and "arrow up to edit the last message".
 
 import { useId, useRef, useState, type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,6 +13,9 @@ import { formatBytes } from '../../lib/format'
 import { markdownToText } from '../../lib/markdown'
 import { encodeMentions, mentionQuery } from '../../lib/mentions'
 import { useMessages, type LocalMessage } from '../../stores/messages'
+import { emojiQuery, searchEmojis, withTone } from '../emoji/data'
+import { EmojiPicker } from '../emoji/EmojiPicker'
+import { useEmojiData, useEmojiPrefs } from '../emoji/store'
 import { displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import type { Uploads } from './useUploads'
@@ -26,6 +29,8 @@ interface Suggestion {
   detail: string
   insert: string
   avatar?: string | null
+  /** Emoji suggestions show the emoji instead of an avatar. */
+  emoji?: string
 }
 
 export interface ComposerProps {
@@ -54,9 +59,21 @@ export function Composer({ conversation, placeholder, maxLength, uploads, canAtt
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const lastTyping = useRef(0)
+  const [emojiButton, setEmojiButton] = useState<HTMLButtonElement | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const tone = useEmojiPrefs((s) => s.tone)
 
   const mention = mentionQuery(text, caret)
+  const emoji = mention ? null : emojiQuery(text, caret)
+  const { data: emojiData } = useEmojiData(i18n.language, emoji !== null)
+  const token = mention ?? emoji
   const suggestions: Suggestion[] = []
+  if (emoji && emojiData && emoji.start !== dismissed) {
+    for (const e of searchEmojis(emojiData, emoji.query, 8)) {
+      const glyph = withTone(e, tone)
+      suggestions.push({ id: `emoji:${e.emoji}`, label: e.label, detail: '', insert: glyph, emoji: glyph })
+    }
+  }
   if (mention && mention.start !== dismissed) {
     const q = mention.query.toLowerCase()
     if (conversation.kind === 'channel' && hasPermission(channelPerms, Permission.MentionEveryone) && 'everyone'.startsWith(q)) {
@@ -93,16 +110,29 @@ export function Composer({ conversation, placeholder, maxLength, uploads, canAtt
     typing(e.target.value)
   }
 
-  const insert = (s: Suggestion) => {
-    if (!mention) return
-    const next = text.slice(0, mention.start) + s.insert + text.slice(caret)
-    const pos = mention.start + s.insert.length
+  const replace = (start: number, end: number, value: string, focus = true) => {
+    const next = text.slice(0, start) + value + text.slice(end)
+    const pos = start + value.length
     setValue(next)
     setCaret(pos)
+    if (!focus) return
     requestAnimationFrame(() => {
       inputRef.current?.focus()
       inputRef.current?.setSelectionRange(pos, pos)
     })
+  }
+
+  const insert = (s: Suggestion) => {
+    if (!token) return
+    if (s.emoji) useEmojiPrefs.getState().used(s.emoji)
+    replace(token.start, caret, s.insert)
+  }
+
+  /** Inserts a picked emoji at the caret (or over the selection). */
+  const insertEmoji = (value: string, keepOpen: boolean) => {
+    const el = inputRef.current
+    replace(el?.selectionStart ?? text.length, el?.selectionEnd ?? text.length, value, !keepOpen)
+    if (!keepOpen) setPickerOpen(false)
   }
 
   const send = async (e?: FormEvent) => {
@@ -137,7 +167,7 @@ export function Composer({ conversation, placeholder, maxLength, uploads, canAtt
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        setDismissed(mention?.start ?? null)
+        setDismissed(token?.start ?? null)
         return
       }
     }
@@ -217,7 +247,7 @@ export function Composer({ conversation, placeholder, maxLength, uploads, canAtt
         </ul>
       )}
       {open && (
-        <ul id={listId} role="listbox" aria-label={t('chat.mentionSuggestions')} className="absolute right-4 bottom-full left-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-border bg-surface-2 p-1 shadow-xl">
+        <ul id={listId} role="listbox" aria-label={t(emoji ? 'emoji.suggestions' : 'chat.mentionSuggestions')} className="absolute right-4 bottom-full left-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-border bg-surface-2 p-1 shadow-xl">
           {suggestions.map((s, i) => (
             <li
               key={s.id}
@@ -231,7 +261,13 @@ export function Composer({ conversation, placeholder, maxLength, uploads, canAtt
               onMouseEnter={() => setActive(i)}
               className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm ${i === selected ? 'bg-surface-3' : ''}`}
             >
-              {s.id === 'everyone' ? <Icon name="users" size={20} className="text-faint" /> : <Avatar name={s.label} url={s.avatar} size={20} />}
+              {s.emoji ? (
+                <span className="w-5 text-center font-emoji text-lg leading-none">{s.emoji}</span>
+              ) : s.id === 'everyone' ? (
+                <Icon name="users" size={20} className="text-faint" />
+              ) : (
+                <Avatar name={s.label} url={s.avatar} size={20} />
+              )}
               <span className="truncate">{s.label}</span>
               <span className="ml-auto truncate text-xs text-muted">{s.detail}</span>
             </li>
@@ -265,6 +301,15 @@ export function Composer({ conversation, placeholder, maxLength, uploads, canAtt
           aria-autocomplete="list"
           className="max-h-60 min-h-10 flex-1 resize-none rounded-md border border-border bg-surface-2 px-3 py-2 text-sm focus:border-accent focus:outline-none"
         />
+        <IconButton
+          ref={setEmojiButton}
+          icon="smile"
+          label={t('emoji.insert')}
+          aria-expanded={pickerOpen}
+          aria-haspopup="dialog"
+          onClick={() => setPickerOpen((v) => !v)}
+        />
+        {pickerOpen && emojiButton && <EmojiPicker anchor={emojiButton} label={t('emoji.insert')} onSelect={insertEmoji} onClose={() => setPickerOpen(false)} />}
         <Button type="submit" disabled={!canSend}>
           {t('chat.send')}
         </Button>

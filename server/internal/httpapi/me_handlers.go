@@ -12,6 +12,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/apperr"
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
+	"github.com/ArgonHC/Helium/server/internal/profile"
 	"github.com/ArgonHC/Helium/server/internal/rbac"
 	"github.com/ArgonHC/Helium/server/internal/store"
 )
@@ -96,6 +97,8 @@ func (a *API) updateMe(w http.ResponseWriter, r *http.Request) {
 		StatusText  *string `json:"status_text"`
 		Presence    *string `json:"presence"`
 		Locale      *string `json:"locale"`
+		// SocialLinks replaces all links of the profile when present.
+		SocialLinks *map[string]string `json:"social_links"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		a.fail(w, r, err)
@@ -103,7 +106,7 @@ func (a *API) updateMe(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	u := userFrom(ctx)
-	displayName, statusText, presence, locale := u.DisplayName, u.StatusText, u.PresencePreference, u.Locale
+	displayName, statusText, presence, locale, links := u.DisplayName, u.StatusText, u.PresencePreference, u.Locale, u.SocialLinks
 	var err error
 	if req.DisplayName != nil {
 		if !a.permissions(r).Has(rbac.ChangeNickname) {
@@ -137,7 +140,15 @@ func (a *API) updateMe(w http.ResponseWriter, r *http.Request) {
 		}
 		locale = *req.Locale
 	}
-	updated, err := a.Store.UpdateProfile(ctx, u.ID, displayName, statusText, presence, locale)
+	if req.SocialLinks != nil {
+		if links, err = profile.NormalizeLinks(*req.SocialLinks); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+	}
+	updated, err := a.Store.UpdateProfile(ctx, u.ID, store.Profile{
+		DisplayName: displayName, StatusText: statusText, Presence: presence, Locale: locale, SocialLinks: links,
+	})
 	if err != nil {
 		a.fail(w, r, err)
 		return

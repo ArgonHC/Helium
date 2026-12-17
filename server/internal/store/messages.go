@@ -41,6 +41,7 @@ type Message struct {
 	Mentions         []string
 	Attachments      []File
 	LinkPreviews     []LinkPreview
+	Reactions        []Reaction
 }
 
 const messageColumns = `m.id::text, m.channel_id::text, m.dm_id::text, m.author_id::text, m.kind, m.content,
@@ -230,7 +231,7 @@ func collectMessages(rows pgx.Rows) ([]*Message, error) {
 	return out, mapErr(rows.Err())
 }
 
-// loadMessageExtras loads mentions, attachments and link previews.
+// loadMessageExtras loads mentions, attachments, link previews and reactions.
 func (s *Store) loadMessageExtras(ctx context.Context, msgs []*Message) error {
 	if len(msgs) == 0 {
 		return nil
@@ -240,7 +241,10 @@ func (s *Store) loadMessageExtras(ctx context.Context, msgs []*Message) error {
 	for i, m := range msgs {
 		ids[i] = m.ID
 		byID[m.ID] = m
-		m.Mentions, m.Attachments, m.LinkPreviews = nil, nil, nil
+		m.Mentions, m.Attachments, m.LinkPreviews, m.Reactions = nil, nil, nil, nil
+	}
+	if err := s.loadReactions(ctx, ids, byID); err != nil {
+		return err
 	}
 	rows, err := s.q.Query(ctx, `SELECT message_id::text, user_id::text FROM message_mentions WHERE message_id = ANY($1::uuid[])`, ids)
 	if err != nil {

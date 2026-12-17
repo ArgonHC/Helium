@@ -29,6 +29,7 @@ var (
 	Refresh        = Limit{Rate: 30, Period: time.Minute, Burst: 30}
 	PasskeyBegin   = Limit{Rate: 20, Period: time.Minute, Burst: 20}
 	MessageSend    = Limit{Rate: 20, Period: 10 * time.Second, Burst: 10}
+	Reaction       = Limit{Rate: 30, Period: 10 * time.Second, Burst: 20}
 	Upload         = Limit{Rate: 30, Period: time.Minute, Burst: 10}
 	WSConnect      = Limit{Rate: 30, Period: time.Minute, Burst: 10}
 	WSMessage      = Limit{Rate: 600, Period: time.Minute, Burst: 120}

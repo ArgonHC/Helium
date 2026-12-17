@@ -2,7 +2,10 @@ package httpapi
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/ArgonHC/Helium/server/internal/apperr"
 	"github.com/ArgonHC/Helium/server/internal/chat"
@@ -285,4 +288,28 @@ func (a *API) openDM(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusCreated
 	}
 	writeJSON(w, status, v)
+}
+
+// react adds (PUT) or removes (DELETE) the caller's reaction. The emoji is
+// the last path segment, percent-encoded as UTF-8.
+func (a *API) react(add bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := pathID(r, "id")
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		emoji := chi.URLParam(r, "emoji")
+		if strings.Contains(emoji, "%") {
+			if emoji, err = url.PathUnescape(emoji); err != nil {
+				a.fail(w, r, chat.ErrBadEmoji)
+				return
+			}
+		}
+		if err := a.Chat.React(r.Context(), a.actor(r), id, emoji, add); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		noContent(w)
+	}
 }

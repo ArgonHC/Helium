@@ -308,20 +308,21 @@ func (s *Store) SetVoiceRestrictions(ctx context.Context, userID string, muted, 
 
 // DirectoryUser is the public view of a user for other members.
 type DirectoryUser struct {
-	ID           string   `json:"id"`
-	Username     string   `json:"username"`
-	DisplayName  *string  `json:"display_name"`
-	AvatarFileID *string  `json:"-"`
-	StatusText   *string  `json:"status_text"`
-	IsGuest      bool     `json:"is_guest"`
-	Presence     string   `json:"-"`
-	RoleIDs      []string `json:"role_ids"`
+	ID           string            `json:"id"`
+	Username     string            `json:"username"`
+	DisplayName  *string           `json:"display_name"`
+	AvatarFileID *string           `json:"-"`
+	StatusText   *string           `json:"status_text"`
+	SocialLinks  map[string]string `json:"social_links"`
+	IsGuest      bool              `json:"is_guest"`
+	Presence     string            `json:"-"`
+	RoleIDs      []string          `json:"role_ids"`
 }
 
 // Directory returns all active users with their roles.
 func (s *Store) Directory(ctx context.Context) ([]DirectoryUser, error) {
 	rows, err := s.q.Query(ctx, `
-		SELECT u.id::text, u.username::text, u.display_name, u.avatar_file_id::text, u.status_text, u.is_guest,
+		SELECT u.id::text, u.username::text, u.display_name, u.avatar_file_id::text, u.status_text, u.social_links, u.is_guest,
 			u.presence_preference, COALESCE(array_agg(ur.role_id::text) FILTER (WHERE ur.role_id IS NOT NULL), '{}')
 		FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id
 		WHERE u.account_status = 'active'
@@ -333,7 +334,7 @@ func (s *Store) Directory(ctx context.Context) ([]DirectoryUser, error) {
 	var out []DirectoryUser
 	for rows.Next() {
 		var d DirectoryUser
-		if err := rows.Scan(&d.ID, &d.Username, &d.DisplayName, &d.AvatarFileID, &d.StatusText, &d.IsGuest, &d.Presence, &d.RoleIDs); err != nil {
+		if err := rows.Scan(&d.ID, &d.Username, &d.DisplayName, &d.AvatarFileID, &d.StatusText, &d.SocialLinks, &d.IsGuest, &d.Presence, &d.RoleIDs); err != nil {
 			return nil, mapErr(err)
 		}
 		out = append(out, d)

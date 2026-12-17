@@ -31,6 +31,7 @@ type User struct {
 	StatusText         *string
 	AvatarFileID       *string
 	Locale             string
+	SocialLinks        map[string]string
 	TOTPSecretEnc      []byte
 	TOTPEnabledAt      *time.Time
 	MFARequired        bool
@@ -59,20 +60,24 @@ func (u *User) Name() string {
 
 const userColumns = `u.id::text, u.username::text, u.email::text, u.email_verified_at, u.display_name,
 	u.password_hash, u.password_changed_at, u.account_status, u.is_guest, u.guest_expires_at,
-	u.presence_preference, u.status_text, u.avatar_file_id::text, u.locale, u.totp_secret_enc,
+	u.presence_preference, u.status_text, u.avatar_file_id::text, u.locale, u.social_links, u.totp_secret_enc,
 	u.totp_enabled_at, u.mfa_required, u.server_muted, u.server_deafened, u.security_stamp::text,
 	u.failed_login_count, u.locked_until, u.last_login_at, u.last_seen_at, u.approved_at,
 	u.created_at, u.updated_at`
 
-func scanUser(row pgx.Row) (*User, error) {
-	u := &User{}
-	err := row.Scan(&u.ID, &u.Username, &u.Email, &u.EmailVerifiedAt, &u.DisplayName,
+// scanTargets returns the destinations for userColumns, in order.
+func (u *User) scanTargets() []any {
+	return []any{&u.ID, &u.Username, &u.Email, &u.EmailVerifiedAt, &u.DisplayName,
 		&u.PasswordHash, &u.PasswordChangedAt, &u.AccountStatus, &u.IsGuest, &u.GuestExpiresAt,
-		&u.PresencePreference, &u.StatusText, &u.AvatarFileID, &u.Locale, &u.TOTPSecretEnc,
+		&u.PresencePreference, &u.StatusText, &u.AvatarFileID, &u.Locale, &u.SocialLinks, &u.TOTPSecretEnc,
 		&u.TOTPEnabledAt, &u.MFARequired, &u.ServerMuted, &u.ServerDeafened, &u.SecurityStamp,
 		&u.FailedLoginCount, &u.LockedUntil, &u.LastLoginAt, &u.LastSeenAt, &u.ApprovedAt,
-		&u.CreatedAt, &u.UpdatedAt)
-	if err != nil {
+		&u.CreatedAt, &u.UpdatedAt}
+}
+
+func scanUser(row pgx.Row) (*User, error) {
+	u := &User{}
+	if err := row.Scan(u.scanTargets()...); err != nil {
 		return nil, mapErr(err)
 	}
 	return u, nil
@@ -170,12 +175,7 @@ func (s *Store) ListUsers(ctx context.Context, f UserFilter) ([]UserWithRoles, i
 	for rows.Next() {
 		var r UserWithRoles
 		u := &r.User
-		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &u.EmailVerifiedAt, &u.DisplayName,
-			&u.PasswordHash, &u.PasswordChangedAt, &u.AccountStatus, &u.IsGuest, &u.GuestExpiresAt,
-			&u.PresencePreference, &u.StatusText, &u.AvatarFileID, &u.Locale, &u.TOTPSecretEnc,
-			&u.TOTPEnabledAt, &u.MFARequired, &u.ServerMuted, &u.ServerDeafened, &u.SecurityStamp,
-			&u.FailedLoginCount, &u.LockedUntil, &u.LastLoginAt, &u.LastSeenAt, &u.ApprovedAt,
-			&u.CreatedAt, &u.UpdatedAt, &r.RoleIDs); err != nil {
+		if err := rows.Scan(append(u.scanTargets(), &r.RoleIDs)...); err != nil {
 			return nil, 0, mapErr(err)
 		}
 		out = append(out, r)
@@ -188,11 +188,24 @@ func escapeLike(s string) string {
 	return r.Replace(strings.TrimSpace(s))
 }
 
+// Profile holds the self-service profile fields of a user.
+type Profile struct {
+	DisplayName *string
+	StatusText  *string
+	Presence    string
+	Locale      string
+	SocialLinks map[string]string
+}
+
 // UpdateProfile updates the self-service profile fields.
-func (s *Store) UpdateProfile(ctx context.Context, id string, displayName, statusText *string, presence, locale string) (*User, error) {
+func (s *Store) UpdateProfile(ctx context.Context, id string, p Profile) (*User, error) {
+	links := p.SocialLinks
+	if links == nil {
+		links = map[string]string{}
+	}
 	return scanUser(s.q.QueryRow(ctx, `
-		UPDATE users u SET display_name = $2, status_text = $3, presence_preference = $4, locale = $5
-		WHERE u.id = $1 RETURNING `+userColumns, id, displayName, statusText, presence, locale))
+		UPDATE users u SET display_name = $2, status_text = $3, presence_preference = $4, locale = $5, social_links = $6
+		WHERE u.id = $1 RETURNING `+userColumns, id, p.DisplayName, p.StatusText, p.Presence, p.Locale, links))
 }
 
 // AdminUpdateUser updates administrative fields.

@@ -58,9 +58,10 @@ sound packs.
 <td valign="top">
 
 **💬 Chat and files**<br>
-Channel chat and direct messages with Markdown, mentions, typing indicators,
-unread counters, drag-and-drop uploads with EXIF stripping, image lightbox,
-media player, privacy-preserving link previews and retention policies.
+Channel chat and direct messages with Markdown, mentions, emoji picker and
+reactions, typing indicators, unread counters, drag-and-drop uploads with
+EXIF stripping, image lightbox, media player, privacy-preserving link
+previews and retention policies.
 
 </td>
 </tr>

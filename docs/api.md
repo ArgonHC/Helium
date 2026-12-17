@@ -155,7 +155,7 @@ never removed automatically).
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/` | – | `{user, permissions, permission_names, mfa_enrollment_required}` |
-| PATCH | `/` | `{display_name?, status_text?, presence?: online\|away\|dnd\|invisible, locale?: en\|de}` | `{user}` |
+| PATCH | `/` | `{display_name?, status_text?, presence?: online\|away\|dnd\|invisible, locale?: en\|de, social_links?}` | `{user}` |
 | GET | `/permissions` | – | `{permissions, permission_names}` (server-wide) |
 | POST | `/password` | `{current_password, new_password}` | Fresh token; all other sessions are signed out |
 | GET | `/sessions` | – | `{sessions: [{id, device_label, ip_address, auth_method, created_at, last_seen_at, current, …}]}` |
@@ -257,9 +257,31 @@ start only; afterwards the admin UI is authoritative.
 | GET | `/api/users` | `{users: [UserView]}`: all active users |
 | GET | `/api/users/{id}` | `{user: UserView, voice_channel_id}` (`voice_channel_id` only if the viewer can see that channel) |
 
-`UserView` = `{id, username, display_name, avatar_url, status_text, is_guest,
-role_ids, presence: online|idle|dnd|offline}`. Users with the `invisible`
-preference appear `offline`.
+`UserView` = `{id, username, display_name, avatar_url, status_text,
+social_links, is_guest, role_ids, presence: online|idle|dnd|offline}`. Users
+with the `invisible` preference appear `offline`.
+
+### Social links
+
+`social_links` is an object that maps a platform to the account the user
+entered. `PATCH /api/users/me` with `social_links` replaces all links; empty
+values remove a platform. Values are validated and stored in canonical form
+(`422 validation_failed` with `field: social_links.<platform>` otherwise):
+
+| Key | Accepted input | Stored value | Link built by the client |
+|---|---|---|---|
+| `battlenet` | BattleTag `Name#1234` | as entered | – (copy) |
+| `steam` | profile URL, SteamID64 or custom profile name | SteamID64 or custom name | `steamcommunity.com/profiles/<id>` or `/id/<name>` |
+| `epic` | display name | as entered | – (copy) |
+| `riot` | Riot ID `Name#TAG` | as entered | – (copy) |
+| `ea` | EA ID | as entered | – (copy) |
+| `ubisoft` | Ubisoft name | as entered | – (copy) |
+| `xbox` | gamertag (optional `#1234` suffix) | as entered | – (copy) |
+| `playstation` | online ID | as entered | – (copy) |
+| `nintendo` | friend code, with or without `SW-` and separators | `SW-1234-5678-9012` | – (copy) |
+| `discord` | user name, optional leading `@` | lower case | – (copy) |
+| `twitch` | channel URL or name | channel name | `twitch.tv/<name>` |
+| `youtube` | channel URL, `@handle` or handle | `@handle` | `youtube.com/@handle` |
 
 ## Channels (`/api/channels`)
 
@@ -306,6 +328,8 @@ joined).
 | GET | `/api/messages/{id}` | MessageView |
 | PATCH | `/api/messages/{id}` | `{content}` (author only) → MessageView |
 | DELETE | `/api/messages/{id}` | 204 (author, or MANAGE_MESSAGES in the channel; audited) |
+| PUT | `/api/messages/{id}/reactions/{emoji}` | 204: adds the caller's reaction (emoji percent-encoded as UTF-8) |
+| DELETE | `/api/messages/{id}/reactions/{emoji}` | 204: removes the caller's reaction |
 | GET | `/api/search?q=&channel_id=&author_id=&before=&limit=` | `{messages}`: full-text search over visible channels and own DMs |
 | GET | `/api/read-states` | `{read_states: [{channel_id \| dm_id, last_read_message_id, last_message_id, unread_count (≤100), mention_count}]}` |
 | GET | `/api/dms` | `{dms: [{id, user_id, last_message_at}]}` |
@@ -316,7 +340,9 @@ joined).
 MessageView: `{id, channel_id | dm_id, author_id, kind: default|system|call,
 content, reply_to_id, mentions_everyone, mentions: [user_id], attachments:
 [{id, name, mime_type, size, width?, height?, url}], embeds: [{url, title,
-description, site_name, image_url}], created_at, edited_at, nonce?}`.
+description, site_name, image_url}], reactions: [{emoji, user_ids}],
+created_at, edited_at, nonce?}`. `reactions` are ordered by the first use of
+each emoji, `user_ids` by the time of the reaction.
 
 Content rules: up to 4000 characters of Markdown (rendered and sanitised by
 the client), control characters are removed. Mentions are written as
@@ -324,6 +350,13 @@ the client), control characters are removed. Mentions are written as
 spans or blocks are ignored. Sending needs SEND_MESSAGES (and ATTACH_FILES for
 attachments); slow mode applies unless the sender has MANAGE_MESSAGES
 (`429 slowmode` with `retry_after`). Messages are rate limited per user.
+Reactions are single Unicode emojis (pictographs with optional skin tone,
+keycaps, flags and ZWJ sequences; `422 validation_failed` with `field: emoji`
+otherwise). Adding one needs SEND_MESSAGES in channels or DIRECT_MESSAGES in
+conversations; removing one's own reaction only needs access to the message.
+A message holds at most 20 different emojis (`400 reaction_limit`); repeated
+calls that change nothing return 204 without an event. Reactions are rate
+limited per user.
 Link previews are added asynchronously (`message.updated`) when
 `link_previews.enabled` is on and the sender has EMBED_LINKS; URLs in angle
 brackets (`<https://…>`) are not previewed. Offline recipients of DMs and
@@ -420,6 +453,7 @@ protocol error, 4010 server shutdown.
 | `typing.start` | `{user_id, channel_id \| dm_id}` |
 | `message.created` / `message.updated` | MessageView |
 | `message.deleted` | `{id, channel_id \| dm_id}` |
+| `reaction.added` / `reaction.removed` | `{message_id, channel_id \| dm_id, user_id, emoji}` |
 | `read_state.updated` | `{channel_id \| dm_id, last_read_message_id, mention_count}` (other tabs of the same user) |
 | `dm.created` | `{id, user_id, last_message_at}` |
 | `channels.update` | `{channels, permissions}`: complete visible tree after any change |

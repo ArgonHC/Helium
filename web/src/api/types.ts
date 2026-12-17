@@ -20,6 +20,7 @@ export interface SelfUser {
   guest_expires_at?: ISODate
   presence: PresencePreference
   status_text: string | null
+  social_links: SocialLinks
   avatar_file_id: string | null
   locale: Locale
   totp_enabled: boolean
@@ -33,6 +34,9 @@ export interface SelfUser {
   role_ids?: UUID[]
 }
 
+/** Platform key → account name or id (see features/users/social.ts). */
+export type SocialLinks = Partial<Record<string, string>>
+
 /** Public view of any user (directory, WebSocket events). */
 export interface UserView {
   id: UUID
@@ -40,6 +44,7 @@ export interface UserView {
   display_name: string | null
   avatar_url: string | null
   status_text: string | null
+  social_links: SocialLinks
   is_guest: boolean
   role_ids: UUID[]
   presence: Presence
@@ -174,9 +179,24 @@ export interface MessageView {
   mentions: UUID[]
   attachments: AttachmentView[]
   embeds: EmbedView[]
+  /** Ordered by the first use of each emoji; user ids oldest first. */
+  reactions: ReactionView[]
   created_at: ISODate
   edited_at: ISODate | null
   nonce?: string
+}
+
+export interface ReactionView {
+  emoji: string
+  user_ids: UUID[]
+}
+
+export interface ReactionEvent {
+  message_id: UUID
+  channel_id?: UUID
+  dm_id?: UUID
+  user_id: UUID
+  emoji: string
 }
 
 export interface ReadState {
@@ -306,6 +326,8 @@ export interface ServerEvents {
   'message.created': MessageView
   'message.updated': MessageView
   'message.deleted': { id: UUID; channel_id?: UUID; dm_id?: UUID }
+  'reaction.added': ReactionEvent
+  'reaction.removed': ReactionEvent
   'read_state.updated': { channel_id?: UUID; dm_id?: UUID; last_read_message_id: UUID; mention_count: number }
   'dm.created': DMView
   'channels.update': { channels: ChannelView[]; permissions: number }

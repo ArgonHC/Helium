@@ -152,6 +152,8 @@ func (a *API) Router() http.Handler {
 		r.Get("/api/messages/{id}", a.getMessage)
 		r.Patch("/api/messages/{id}", a.editMessage)
 		r.Delete("/api/messages/{id}", a.deleteMessage)
+		r.Put("/api/messages/{id}/reactions/{emoji}", a.react(true))
+		r.Delete("/api/messages/{id}/reactions/{emoji}", a.react(false))
 		r.Get("/api/search", a.searchMessages)
 		r.Get("/api/read-states", a.readStates)
 
