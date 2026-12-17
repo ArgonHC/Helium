@@ -1,4 +1,4 @@
-// User settings: account, security, audio, video and notifications. The
+// User settings: account, security, appearance, audio, video and notifications. The
 // dialog is opened from the account panel and stays open across navigation.
 
 import { useTranslation } from 'react-i18next'
@@ -6,6 +6,7 @@ import { Dialog } from '../../components/Dialog'
 import { Tabs } from '../../components/Tabs'
 import { useUi, type SettingsTab } from '../../stores/ui'
 import { AccountTab } from './AccountTab'
+import { AppearanceTab } from './AppearanceTab'
 import { AudioTab, VideoTab } from './MediaTabs'
 import { NotificationsTab } from './NotificationsTab'
 import { SecurityTab } from './SecurityTab'
@@ -27,6 +28,7 @@ export function SettingsDialog() {
         tabs={[
           { id: 'account', label: t('settings.tabs.account'), icon: 'user' },
           { id: 'security', label: t('settings.tabs.security'), icon: 'shield' },
+          { id: 'appearance', label: t('settings.tabs.appearance'), icon: 'sun' },
           { id: 'audio', label: t('settings.tabs.audio'), icon: 'mic' },
           { id: 'video', label: t('settings.tabs.video'), icon: 'camera' },
           { id: 'notifications', label: t('settings.tabs.notifications'), icon: 'bell' },
@@ -35,6 +37,7 @@ export function SettingsDialog() {
         <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4 sm:p-6">
           {tab === 'account' && <AccountTab />}
           {tab === 'security' && <SecurityTab />}
+          {tab === 'appearance' && <AppearanceTab />}
           {tab === 'audio' && <AudioTab />}
           {tab === 'video' && <VideoTab />}
           {tab === 'notifications' && <NotificationsTab />}

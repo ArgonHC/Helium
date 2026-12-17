@@ -1,4 +1,4 @@
-// Grouping of the member list.
+// Grouping and ranking of the member list.
 
 import type { RoleView, UserView } from '../../api/types'
 import { displayName } from '../../stores/realtime'
@@ -9,7 +9,31 @@ export interface Group {
   members: UserView[]
 }
 
-/** Groups users: each online user under their highest hoisted role. */
+/** The user's highest role (their rank), if any role is known. */
+export function topRole(user: UserView, roles: Record<string, RoleView>): RoleView | undefined {
+  let top: RoleView | undefined
+  for (const id of user.role_ids) {
+    const r = roles[id]
+    if (r && (!top || r.position > top.position)) top = r
+  }
+  return top
+}
+
+/** The highest role with a color, which colors the user's name. */
+export function colorRole(user: UserView, roles: Record<string, RoleView>): RoleView | undefined {
+  let top: RoleView | undefined
+  for (const id of user.role_ids) {
+    const r = roles[id]
+    if (r && r.color !== null && (!top || r.position > top.position)) top = r
+  }
+  return top
+}
+
+/**
+ * Groups users: each online user under their highest hoisted role, the
+ * others under online or offline. Within a group, higher ranks come first,
+ * then names in alphabetical order.
+ */
 export function groupMembers(users: UserView[], roles: Record<string, RoleView>, onlineLabel: string, offlineLabel: string): Group[] {
   const hoisted = Object.values(roles)
     .filter((r) => r.hoist)
@@ -25,6 +49,7 @@ export function groupMembers(users: UserView[], roles: Record<string, RoleView>,
     const top = hoisted.find((r) => u.role_ids.includes(r.id))
     ;(top ? (groups.get(top.id) as Group) : online).members.push(u)
   }
-  const byName = (a: UserView, b: UserView) => displayName(a).localeCompare(displayName(b))
-  return [...groups.values(), online, offline].filter((g) => g.members.length > 0).map((g) => ({ ...g, members: g.members.sort(byName) }))
+  const rank = (u: UserView) => topRole(u, roles)?.position ?? -1
+  const order = (a: UserView, b: UserView) => rank(b) - rank(a) || displayName(a).localeCompare(displayName(b))
+  return [...groups.values(), online, offline].filter((g) => g.members.length > 0).map((g) => ({ ...g, members: g.members.sort(order) }))
 }

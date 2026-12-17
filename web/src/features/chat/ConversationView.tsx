@@ -9,6 +9,7 @@ import { conversationKey, type Conversation } from '../../api/chat'
 import { Permission, hasPermission } from '../../api/permissions'
 import { Icon } from '../../components/icons'
 import type { MentionInfo } from '../../components/Markdown'
+import { MembersToggle } from '../../components/MembersToggle'
 import { SidebarToggle } from '../../components/SidebarToggle'
 import { IconButton, Spinner } from '../../components/ui'
 import { apiErrorText, errorText } from '../../i18n'
@@ -16,8 +17,6 @@ import { formatDay } from '../../lib/format'
 import { useMessages, type LocalMessage } from '../../stores/messages'
 import { displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
-import { useUi } from '../../stores/ui'
-import { MemberList } from '../users/MemberList'
 import { Composer } from './Composer'
 import { buildRows } from './grouping'
 import { MessageItem } from './MessageItem'
@@ -46,7 +45,6 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
   const channel = useRealtime((s) => (conversation.kind === 'channel' ? s.channels[conversation.id] : undefined))
   const basePerms = useRealtime((s) => s.permissions)
   const limits = useRealtime((s) => s.limits)
-  const membersVisible = useUi((s) => s.membersVisible)
   const [params, setParams] = useSearchParams()
   const [searchOpen, setSearchOpen] = useState(false)
   const [replyTo, setReplyTo] = useState<LocalMessage | null>(null)
@@ -205,9 +203,7 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
         <div className="ml-auto flex items-center gap-1">
           {actions}
           <IconButton icon="search" label={t('search.title')} pressed={searchOpen} onClick={() => setSearchOpen((v) => !v)} />
-          {conversation.kind === 'channel' && (
-            <IconButton icon="users" label={t('members.toggle')} pressed={membersVisible} className="hidden lg:inline-flex" onClick={() => useUi.getState().toggleMembers()} />
-          )}
+          <MembersToggle />
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
@@ -298,7 +294,6 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
           )}
         </div>
         {searchOpen && <SearchPanel channelId={conversation.kind === 'channel' ? conversation.id : undefined} onClose={() => setSearchOpen(false)} />}
-        {!searchOpen && conversation.kind === 'channel' && membersVisible && <MemberList />}
       </div>
     </section>
   )

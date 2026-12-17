@@ -5,7 +5,7 @@ import { fromDateTimeLocal, parseColor, roleColor, toDateTimeLocal } from '../li
 import { parseMimeList, SETTING_GROUPS, settingId, settingsDiff } from './admin/serverSettings'
 import { computeMove, computeStep, dropParent } from './channels/tree'
 import { buildRows, GROUP_GAP_MS } from './chat/grouping'
-import { groupMembers } from './users/members'
+import { colorRole, groupMembers, topRole } from './users/members'
 
 function channel(id: string, kind: ChannelView['kind'], parent: string | null, position: number): ChannelView {
   return {
@@ -145,6 +145,24 @@ describe('groupMembers', () => {
       ['Online', ['zoe']],
       ['Offline', ['cat']],
     ])
+  })
+
+  it('orders members by rank, then by name', () => {
+    const groups = groupMembers(
+      [user('zed', ['user'], 'offline'), user('ann', ['user'], 'offline'), user('max', ['mod'], 'offline'), user('eve', [], 'offline')],
+      roles,
+      'Online',
+      'Offline',
+    )
+    expect(groups.map((g) => [g.label, g.members.map((m) => m.id)])).toEqual([['Offline', ['max', 'ann', 'zed', 'eve']]])
+  })
+
+  it('finds the rank and the name color', () => {
+    const colored = { ...roles, user: { ...roles.user, color: 0x3fbf7f } }
+    const u = user('amy', ['user', 'mod'], 'online')
+    expect(topRole(u, colored)?.id).toBe('mod')
+    expect(colorRole(u, colored)?.id).toBe('user')
+    expect(topRole(user('ghost', ['gone'], 'online'), colored)).toBeUndefined()
   })
 })
 

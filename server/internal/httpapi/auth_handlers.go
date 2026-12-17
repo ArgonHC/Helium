@@ -327,6 +327,8 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusAccepted, map[string]any{"status": "pending_approval"})
 		return
 	}
+	// Everyone's member list shows the new account right away.
+	a.Hub.UserChanged(r.Context(), res.User.ID)
 	a.writeSession(w, res.Session)
 }
 
@@ -474,6 +476,7 @@ func (a *API) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		a.oidcError(w, r, err)
 		return
 	}
+	a.Hub.UserChanged(ctx, u.ID)
 	a.oidcFinishLogin(w, r, client, u)
 }
 

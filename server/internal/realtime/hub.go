@@ -496,7 +496,13 @@ func (h *Hub) RolesChanged(ctx context.Context) {
 
 // UserDeleted tells everyone that a user is gone.
 func (h *Hub) UserDeleted(userID string) {
-	h.DisconnectUser(userID, "account_deleted")
+	h.UserRemoved(userID, "account_deleted")
+}
+
+// UserRemoved disconnects a user whose account left the directory (deleted,
+// disabled or expired) and removes it from everyone's member list.
+func (h *Hub) UserRemoved(userID, reason string) {
+	h.DisconnectUser(userID, reason)
 	h.PublishAll("user.deleted", map[string]string{"id": userID})
 }
 

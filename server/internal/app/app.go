@@ -231,7 +231,7 @@ func (a *App) Serve(ctx context.Context) error {
 	var wg sync.WaitGroup
 	w := &workers.Workers{Store: a.Store, Auth: a.Auth, Updates: a.Updates, Log: a.Log, Audit: a.Audit,
 		UpdateInterval: a.Config.UpdateCheckInterval, Settings: a.Settings, Files: a.Files,
-		OnGuestExpired: func(id string) { a.Hub.DisconnectUser(id, "guest_expired") }}
+		OnGuestExpired: func(id string) { a.Hub.UserRemoved(id, "guest_expired") }}
 	w.Start(wctx, &wg)
 
 	errCh := make(chan error, 1)

@@ -355,7 +355,7 @@ func (a *API) adminSetStatus(status, action, from string) http.HandlerFunc {
 		a.Audit.Log(ctx, audit.Event{Action: action, TargetType: "user", TargetID: u.ID,
 			Metadata: map[string]any{"username": u.Username, "previous_status": target.AccountStatus}})
 		if status == store.StatusDisabled {
-			a.Hub.DisconnectUser(u.ID, "account_disabled")
+			a.Hub.UserRemoved(u.ID, "account_disabled")
 		} else {
 			a.Hub.UserChanged(ctx, u.ID)
 		}

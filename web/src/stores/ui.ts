@@ -1,10 +1,10 @@
 // UI state shared between distant components: the open modal, the settings
-// dialog, panel visibility and collapsed channel categories.
+// dialog, the member list layout and collapsed channel categories.
 
 import { create } from 'zustand'
 import type { ChannelKind } from '../api/types'
 
-export type SettingsTab = 'account' | 'security' | 'audio' | 'video' | 'notifications'
+export type SettingsTab = 'account' | 'security' | 'appearance' | 'audio' | 'video' | 'notifications'
 
 export type Modal =
   | { kind: 'profile'; userId: string }
@@ -19,7 +19,8 @@ const STORAGE_KEY = 'helium.ui'
 
 interface Persisted {
   collapsed: Record<string, true>
-  membersVisible: boolean
+  /** Large screens: the member list shows avatars only. */
+  membersCompact: boolean
 }
 
 function load(): Persisted {
@@ -29,9 +30,9 @@ function load(): Persisted {
     if (raw && raw.collapsed && typeof raw.collapsed === 'object') {
       for (const id of Object.keys(raw.collapsed).slice(0, 500)) collapsed[id] = true
     }
-    return { collapsed, membersVisible: raw?.membersVisible !== false }
+    return { collapsed, membersCompact: raw?.membersCompact === true }
   } catch {
-    return { collapsed: {}, membersVisible: true }
+    return { collapsed: {}, membersCompact: false }
   }
 }
 
@@ -48,13 +49,16 @@ interface UiState extends Persisted {
   settings: SettingsTab | null
   /** Mobile layout: the channel sidebar is shown over the content. */
   sidebarOpen: boolean
+  /** Small screens: the member list is shown over the content. */
+  membersOpen: boolean
   openModal: (m: Modal) => void
   closeModal: () => void
   openSettings: (tab?: SettingsTab) => void
   closeSettings: () => void
   toggleCollapsed: (categoryId: string) => void
-  toggleMembers: () => void
+  setMembersCompact: (compact: boolean) => void
   setSidebarOpen: (open: boolean) => void
+  setMembersOpen: (open: boolean) => void
 }
 
 export const useUi = create<UiState>((set, get) => ({
@@ -62,6 +66,7 @@ export const useUi = create<UiState>((set, get) => ({
   modal: null,
   settings: null,
   sidebarOpen: false,
+  membersOpen: false,
   openModal: (modal) => set({ modal }),
   closeModal: () => set({ modal: null }),
   openSettings: (tab = 'account') => set({ settings: tab }),
@@ -71,12 +76,12 @@ export const useUi = create<UiState>((set, get) => ({
     if (collapsed[categoryId]) delete collapsed[categoryId]
     else collapsed[categoryId] = true
     set({ collapsed })
-    save({ collapsed, membersVisible: get().membersVisible })
+    save({ collapsed, membersCompact: get().membersCompact })
   },
-  toggleMembers() {
-    const membersVisible = !get().membersVisible
-    set({ membersVisible })
-    save({ collapsed: get().collapsed, membersVisible })
+  setMembersCompact(membersCompact) {
+    set({ membersCompact })
+    save({ collapsed: get().collapsed, membersCompact })
   },
-  setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
+  setSidebarOpen: (sidebarOpen) => set({ sidebarOpen, membersOpen: sidebarOpen ? false : get().membersOpen }),
+  setMembersOpen: (membersOpen) => set({ membersOpen, sidebarOpen: membersOpen ? false : get().sidebarOpen }),
 }))

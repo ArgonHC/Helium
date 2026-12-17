@@ -5,6 +5,7 @@ import { Suspense, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, NavLink, Outlet } from 'react-router'
 import { Icon } from '../../components/icons'
+import { MembersToggle } from '../../components/MembersToggle'
 import { SidebarToggle } from '../../components/SidebarToggle'
 import { Alert, Spinner } from '../../components/ui'
 import { allowedSections, canOpenSection, type AdminSection } from '../../features/admin/access'
@@ -28,6 +29,7 @@ export function AdminLayout() {
           <SidebarToggle />
           <Icon name="shield" size={18} className="text-muted" />
           <h1 className="font-semibold">{t('admin.title')}</h1>
+          <MembersToggle className="ml-auto" />
         </div>
         <ul className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible">
           {sections.map((s) => (

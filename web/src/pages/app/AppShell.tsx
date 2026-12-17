@@ -3,12 +3,14 @@ import { useTranslation } from 'react-i18next'
 import { Link, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { Permission, hasPermission } from '../../api/permissions'
 import { Icon } from '../../components/icons'
+import { MembersToggle } from '../../components/MembersToggle'
 import { SidebarToggle } from '../../components/SidebarToggle'
 import { Alert, IconButton, Spinner } from '../../components/ui'
 import { Sidebar } from '../../features/channels/Sidebar'
 import { ConversationView } from '../../features/chat/ConversationView'
 import { GlobalModals } from '../../features/GlobalModals'
 import { SettingsDialog } from '../../features/settings/SettingsDialog'
+import { MemberList } from '../../features/users/MemberList'
 import { UserAvatar } from '../../features/users/UserAvatar'
 import { VoiceStage } from '../../features/voice/VoiceStage'
 import { useCalls } from '../../stores/calls'
@@ -48,15 +50,41 @@ function UpdateNotice() {
   )
 }
 
+/** Shows unread mentions and direct messages in the browser tab and app badge. */
+function useUnreadTitle() {
+  const name = useRealtime((s) => s.server?.name) ?? 'Helium'
+  const count = useRealtime((s) => {
+    let n = 0
+    for (const rs of Object.values(s.readStates)) n += rs.mention_count
+    return n
+  })
+  useEffect(() => {
+    document.title = count > 0 ? `(${count > 99 ? '99+' : count}) ${name}` : name
+    if ('setAppBadge' in navigator) {
+      const badge = count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge()
+      badge.catch(() => undefined)
+    }
+  }, [name, count])
+  useEffect(
+    () => () => {
+      document.title = 'Helium'
+      if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => undefined)
+    },
+    [],
+  )
+}
+
 export function AppShell() {
   const { t } = useTranslation()
   const ready = useRealtime((s) => s.ready)
   const sidebarOpen = useUi((s) => s.sidebarOpen)
   const location = useLocation()
+  useUnreadTitle()
 
-  // Navigation closes the sidebar overlay on small screens.
+  // Navigation closes the overlays on small screens.
   useEffect(() => {
     useUi.getState().setSidebarOpen(false)
+    useUi.getState().setMembersOpen(false)
   }, [location.pathname])
 
   if (!ready) {
@@ -81,6 +109,7 @@ export function AppShell() {
         <CallLayer />
         <Outlet />
       </main>
+      <MemberList />
       <GlobalModals />
       <SettingsDialog />
     </div>
@@ -92,8 +121,9 @@ export function HomeView() {
   const server = useRealtime((s) => s.server)
   return (
     <div className="flex flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center border-b border-border px-4 md:hidden">
+      <header className="flex h-12 shrink-0 items-center border-b border-border px-4 lg:hidden">
         <SidebarToggle />
+        <MembersToggle className="ml-auto" />
       </header>
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
         <Icon name="home" size={40} className="text-faint" />

@@ -14,6 +14,7 @@ import { UpdatePrompt } from '../pwa/UpdatePrompt'
 import { useSession } from '../stores/session'
 import { audioEngine } from '../audio/engine'
 import './connection'
+import './theme'
 
 // The admin dashboard is only loaded by those who open it.
 const AuditPage = lazy(() => import('../pages/admin/AuditPage').then((m) => ({ default: m.AuditPage })))
