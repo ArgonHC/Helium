@@ -290,7 +290,8 @@ func (h *Hub) notifyMissed(callerID, calleeID, dmID string) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		h.Notifier.Notify(ctx, []string{calleeID}, chat.Notification{
-			Title: name, Body: "Missed call", URL: "/dm/" + dmID, Tag: "call:" + dmID, Kind: "missed_call",
+			Title: name, Body: "Missed call", URL: "/dms/" + dmID, Tag: "call:" + dmID, Kind: "missed_call",
+			Target: store.Target{DMID: dmID},
 		})
 	}()
 }

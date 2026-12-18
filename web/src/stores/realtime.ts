@@ -9,6 +9,8 @@ import type {
   DMView,
   Limits,
   MessageView,
+  NotificationOverride,
+  QuietHours,
   ReadState,
   ReadyPayload,
   RoleView,
@@ -44,6 +46,9 @@ export interface RealtimeData {
   dms: Record<string, DMView>
   /** Custom server emojis by id. */
   emojis: Record<string, CustomEmoji>
+  /** Notification settings by conversation key ("c:<id>" or "d:<id>"). */
+  notifications: Record<string, NotificationOverride>
+  quietHours: QuietHours | null
   /** conversation key → user id → expiry (ms since epoch) */
   typing: Record<string, Record<string, number>>
   updateNotice: UpdateNotice | null
@@ -64,6 +69,8 @@ export const initialRealtime: RealtimeData = {
   readStates: {},
   dms: {},
   emojis: {},
+  notifications: {},
+  quietHours: null,
   typing: {},
   updateNotice: null,
 }
@@ -85,6 +92,14 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   const next = { ...record }
   delete next[key]
   return next
+}
+
+function withOverride(record: Record<string, NotificationOverride>, o: NotificationOverride): Record<string, NotificationOverride> {
+  const key = readStateKey(o)
+  if (!key) return record
+  // The default setting has no row on the server.
+  if (o.level === 'default' && !o.muted) return without(record, key)
+  return { ...record, [key]: o }
 }
 
 export function applyReady(d: ReadyPayload): Partial<RealtimeData> {
@@ -109,6 +124,8 @@ export function applyReady(d: ReadyPayload): Partial<RealtimeData> {
     readStates,
     dms: byId(d.dms),
     emojis: byId(d.emojis ?? []),
+    notifications: (d.notifications?.overrides ?? []).reduce(withOverride, {}),
+    quietHours: d.notifications?.quiet_hours ?? null,
     typing: {},
   }
 }
@@ -167,6 +184,12 @@ export function reduceEvent(state: RealtimeData, type: string, payload: unknown)
     case 'emojis.update': {
       const d = payload as EventPayload<'emojis.update'>
       return { emojis: byId(d.emojis) }
+    }
+    case 'notifications.updated': {
+      const d = payload as EventPayload<'notifications.updated'>
+      if (d.override) return { notifications: withOverride(state.notifications, d.override) }
+      if (d.quiet_hours) return { quietHours: d.quiet_hours }
+      return null
     }
     case 'voice.state': {
       const vs = payload as VoiceState
@@ -237,6 +260,18 @@ export function reduceEvent(state: RealtimeData, type: string, payload: unknown)
   }
 }
 
+/** Ends timed mutes that ran out; returns null when nothing changed. */
+export function pruneMutes(notifications: Record<string, NotificationOverride>, now: number): Record<string, NotificationOverride> | null {
+  let next: Record<string, NotificationOverride> | null = null
+  for (const [key, o] of Object.entries(notifications)) {
+    if (!o.muted || !o.muted_until || Date.parse(o.muted_until) > now) continue
+    next ??= { ...notifications }
+    if (o.level === 'default') delete next[key]
+    else next[key] = { ...o, muted: false, muted_until: null }
+  }
+  return next
+}
+
 /** Removes expired typing entries; returns null when nothing changed. */
 export function pruneTyping(typing: RealtimeData['typing'], now: number): RealtimeData['typing'] | null {
   let changed = false
@@ -257,7 +292,8 @@ interface RealtimeActions {
   setStatus: (s: SocketStatus) => void
   apply: (type: string, payload: unknown) => void
   markRead: (key: string, messageId: string) => void
-  tickTyping: () => void
+  /** Drops expired typing indicators and ends timed mutes that ran out. */
+  tick: () => void
   dismissUpdate: () => void
   /** Replaces the DM list (after GET /api/dms). */
   setDMs: (dms: DMView[]) => void
@@ -290,9 +326,11 @@ export const useRealtime = create<RealtimeData & RealtimeActions>((set, get) => 
       },
     })
   },
-  tickTyping() {
-    const next = pruneTyping(get().typing, Date.now())
-    if (next) set({ typing: next })
+  tick() {
+    const now = Date.now()
+    const typing = pruneTyping(get().typing, now)
+    const notifications = pruneMutes(get().notifications, now)
+    if (typing || notifications) set({ ...(typing && { typing }), ...(notifications && { notifications }) })
   },
   dismissUpdate: () => set({ updateNotice: null }),
   setDMs: (dms) => set({ dms: byId(dms) }),

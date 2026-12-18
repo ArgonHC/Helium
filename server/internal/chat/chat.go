@@ -62,7 +62,11 @@ type Notification struct {
 	Body  string `json:"body"`
 	URL   string `json:"url"`
 	Tag   string `json:"tag"`
-	Kind  string `json:"kind"`
+	// Kind is dm, mention, message (a channel the user follows completely),
+	// event or missed_call.
+	Kind string `json:"kind"`
+	// Target is the conversation, whose mute and level settings apply.
+	Target store.Target `json:"-"`
 }
 
 // Notifier sends push notifications.
@@ -414,7 +418,10 @@ func (s *Service) attachPreviews(messageID string, t store.Target, urls []string
 	s.publishUpdate(ctx, EventMessageUpdated, s.View(m), t)
 }
 
-// notify sends push notifications to recipients that are not connected.
+// notify sends push notifications to recipients that are not connected:
+// mentioned users and DM partners, and in channels the members that follow
+// every message (level "all"). The push service applies mutes, quiet hours
+// and do not disturb.
 func (s *Service) notify(a Actor, v View, t store.Target, recipients []string) {
 	if s.Notifier == nil {
 		return
@@ -425,7 +432,7 @@ func (s *Service) notify(a Actor, v View, t store.Target, recipients []string) {
 			offline = append(offline, id)
 		}
 	}
-	if len(offline) == 0 {
+	if len(offline) == 0 && t.ChannelID == "" {
 		return
 	}
 	body := v.Content
@@ -435,7 +442,7 @@ func (s *Service) notify(a Actor, v View, t store.Target, recipients []string) {
 	if utf8.RuneCountInString(body) > 140 {
 		body = string([]rune(body)[:139]) + "…"
 	}
-	n := Notification{Title: a.Name, Body: body}
+	n := Notification{Title: a.Name, Body: body, Target: t}
 	if t.ChannelID != "" {
 		c, _ := s.Channels.Get(t.ChannelID)
 		n.Title = a.Name + " · #" + c.Name
@@ -443,14 +450,33 @@ func (s *Service) notify(a Actor, v View, t store.Target, recipients []string) {
 		n.Tag = "channel:" + t.ChannelID
 		n.Kind = "mention"
 	} else {
-		n.URL = "/dm/" + t.DMID
+		n.URL = "/dms/" + t.DMID + "?message=" + v.ID
 		n.Tag = "dm:" + t.DMID
 		n.Kind = "dm"
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		s.Notifier.Notify(ctx, offline, n)
+		if len(offline) > 0 {
+			s.Notifier.Notify(ctx, offline, n)
+		}
+		if t.ChannelID == "" {
+			return
+		}
+		ids, err := s.Store.ChannelFollowers(ctx, t.ChannelID)
+		if err != nil {
+			return
+		}
+		var followers []string
+		for _, id := range ids {
+			if id != a.UserID && !slices.Contains(recipients, id) && !s.Publisher.Online(id) && s.userCanView(ctx, id, t.ChannelID) {
+				followers = append(followers, id)
+			}
+		}
+		if len(followers) > 0 {
+			n.Kind = "message"
+			s.Notifier.Notify(ctx, followers, n)
+		}
 	}()
 }
 

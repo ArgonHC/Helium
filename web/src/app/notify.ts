@@ -1,7 +1,8 @@
 // Sounds and desktop notifications for new messages while the app is open.
 // Web Push only reaches users without a live connection (docs/api.md), so
 // this module covers everyone who is online, following the "message sounds"
-// and "desktop notifications" preferences.
+// and "desktop notifications" preferences, the conversation's notification
+// level and mute, and the quiet hours.
 
 import type { EventView, MessageView } from '../api/types'
 import { audioEngine } from '../audio/engine'
@@ -13,7 +14,7 @@ import { usePrefs } from '../stores/prefs'
 import { displayName, useRealtime } from '../stores/realtime'
 import { useSession } from '../stores/session'
 import { useToasts } from '../stores/toasts'
-import { conversationOf, decideNotification } from './notifyRules'
+import { conversationOf, decideNotification, inQuietHours, isMuted } from './notifyRules'
 
 const BODY_MAX = 160
 
@@ -59,11 +60,17 @@ async function showDesktopNotification(msg: MessageView): Promise<void> {
 /** Announces a message received over the WebSocket. */
 export function announceMessage(msg: MessageView): void {
   const rt = useRealtime.getState()
+  const key = conversationOf(msg)
+  const setting = key ? rt.notifications[key] : undefined
+  const now = Date.now()
   const decision = decideNotification(msg, {
     selfId: rt.selfId,
     presence: useSession.getState().user?.presence,
     focused: useMessages.getState().focused,
     attentive: attentive(),
+    level: setting?.level,
+    muted: isMuted(setting, now),
+    quiet: inQuietHours(rt.quietHours, now),
   })
   const prefs = usePrefs.getState().synced
   if (decision.sound && prefs.messageSounds) {
@@ -96,6 +103,9 @@ export function announceEvent(ev: EventView): void {
     id: `event:${ev.id}`,
     action: { label: 'events.show', run: () => openPath(path) },
   })
+  // The toast stays; sounds and desktop notifications respect do not
+  // disturb and the quiet hours.
+  if (useSession.getState().user?.presence === 'dnd' || inQuietHours(useRealtime.getState().quietHours, Date.now())) return
   const prefs = usePrefs.getState().synced
   if (prefs.messageSounds) {
     audioEngine

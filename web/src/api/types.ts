@@ -343,6 +343,33 @@ export interface Limits {
   temp_channels: boolean
 }
 
+/** Which messages of a channel notify (DMs always use "default"). */
+export type NotificationLevel = 'default' | 'all' | 'mentions' | 'none'
+
+/** The user's notification setting for one channel or DM. */
+export interface NotificationOverride {
+  channel_id?: UUID
+  dm_id?: UUID
+  level: NotificationLevel
+  muted: boolean
+  /** End of the mute; null with muted = true mutes until turned off. */
+  muted_until: ISODate | null
+}
+
+/** Daily quiet window in minutes after midnight in `timezone`; `days` bit 0 = Monday … bit 6 = Sunday. */
+export interface QuietHours {
+  enabled: boolean
+  start: number
+  end: number
+  days: number
+  timezone: string
+}
+
+export interface NotificationSettings {
+  overrides: NotificationOverride[]
+  quiet_hours: QuietHours
+}
+
 export interface ReadyPayload {
   user_id: UUID
   session_id: UUID
@@ -357,6 +384,7 @@ export interface ReadyPayload {
   read_states: ReadState[]
   dms: DMView[]
   emojis: CustomEmoji[]
+  notifications: NotificationSettings
 }
 
 export interface CallIncoming {
@@ -390,6 +418,7 @@ export interface ServerEvents {
   'channels.update': { channels: ChannelView[]; permissions: number }
   'roles.update': { roles: RoleView[] }
   'emojis.update': { emojis: CustomEmoji[] }
+  'notifications.updated': { override?: NotificationOverride; quiet_hours?: QuietHours }
   'event.updated': EventView
   'event.deleted': { id: UUID }
   'event.reminder': EventView

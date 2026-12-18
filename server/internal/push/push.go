@@ -114,13 +114,48 @@ func (s *Service) Unsubscribe(ctx context.Context, userID, endpoint string) erro
 	return s.store.DeletePushSubscription(ctx, userID, endpoint)
 }
 
-// Notify implements chat.Notifier.
+// Allowed decides whether a notification of the given kind reaches a user:
+// never in do not disturb or during quiet hours, never for a muted
+// conversation or the level "none", and plain channel messages only with
+// the level "all".
+func Allowed(p store.PushPref, kind string, now time.Time) bool {
+	if p.DND || p.Quiet.QuietAt(now) {
+		return false
+	}
+	o := p.Override
+	if o.MutedAt(now) {
+		return false
+	}
+	level := store.LevelDefault
+	if o != nil {
+		level = o.Level
+	}
+	switch {
+	case level == store.LevelNone:
+		return false
+	case kind == "message":
+		return level == store.LevelAll
+	}
+	return true
+}
+
+// Notify implements chat.Notifier. Users whose preferences exclude the
+// notification (see Allowed) are skipped.
 func (s *Service) Notify(ctx context.Context, userIDs []string, n chat.Notification) {
 	payload, err := json.Marshal(n)
 	if err != nil {
 		return
 	}
+	prefs, err := s.store.PushPrefs(ctx, userIDs, n.Target)
+	if err != nil {
+		s.log.Error("load notification preferences", "error", err)
+		return
+	}
+	now := time.Now()
 	for _, uid := range userIDs {
+		if p, ok := prefs[uid]; !ok || !Allowed(p, n.Kind, now) {
+			continue
+		}
 		subs, err := s.store.PushSubscriptions(ctx, uid)
 		if err != nil {
 			s.log.Error("load push subscriptions", "error", err)

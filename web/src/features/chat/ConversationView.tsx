@@ -23,6 +23,7 @@ import { Composer } from './Composer'
 import { buildRows, seenMessageId } from './grouping'
 import { MediaPanel } from './MediaPanel'
 import { MessageItem } from './MessageItem'
+import { NotificationButton } from '../notifications/NotificationMenu'
 import type { PanelState } from './panels'
 import { PinsPanel } from './PinsPanel'
 import { SearchPanel } from './SearchPanel'
@@ -218,6 +219,7 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
         {topic && <p className="hidden min-w-0 truncate border-l border-border pl-3 text-sm text-muted lg:block">{topic}</p>}
         <div className="ml-auto flex items-center gap-1">
           {actions}
+          <NotificationButton conversation={conversation} name={title} />
           <IconButton icon="pin" label={t('pins.title')} pressed={panel?.kind === 'pins'} onClick={() => togglePanel('pins')} />
           <IconButton icon="image" label={t('gallery.title')} pressed={panel?.kind === 'media'} onClick={() => togglePanel('media')} />
           <IconButton icon="search" label={t('search.title')} pressed={panel?.kind === 'search'} onClick={() => togglePanel('search')} />

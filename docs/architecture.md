@@ -472,7 +472,7 @@ abused to scan internal networks.
 | `realtime` | WebSocket hub: authentication, presence, typing, event fan-out, emoji and event updates, event reminders, voice signaling, moves, AFK mover, temporary channel cleanup, P2P call signaling, E2EE key relay |
 | `sfu` | Pion rooms, active-speaker routing, simulcast layer switching |
 | `turn` | TURN credential issuing |
-| `push` | Web Push (VAPID key derived from `ENCRYPTION_KEY`) |
+| `push` | Web Push (VAPID key derived from `ENCRYPTION_KEY`); skips users in do not disturb, in their quiet hours, or who muted the conversation |
 | `updates` | GitHub release checker |
 | `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders |
 
@@ -896,6 +896,8 @@ erDiagram
     users ||--o{ webauthn_credentials : owns
     users ||--o{ oidc_identities : links
     users ||--o{ push_subscriptions : owns
+    users ||--o{ notification_overrides : sets
+    users ||--o| notification_prefs : has
     users ||--o| user_settings : has
     users ||--o{ user_volume_overrides : sets
     invites ||--o{ invite_uses : "used by"
@@ -926,12 +928,15 @@ erDiagram
 | `channels`, `channel_permission_overwrites` | Category/voice/text tree with audio settings, limits, passwords, temporary/AFK flags |
 | `dm_conversations`, `calls` | Direct messages and P2P call history |
 | `messages`, `message_mentions`, `message_attachments` | Chat with full-text index (`search_vector`) |
+| `message_reactions`, `custom_emojis` | Emoji reactions and the server's own emojis |
+| `events`, `event_rsvps` | Scheduled events with answers and reminder state |
 | `link_previews`, `message_link_previews` | Cached, proxied OpenGraph data |
 | `read_states` | Unread markers and mention counters |
 | `files` | Uploaded file metadata, scan status, encryption metadata |
 | `bans` | Account and IP range bans (temporary or permanent) |
 | `user_settings`, `user_volume_overrides` | Client preferences and per-user volume (0-200 %) |
 | `push_subscriptions` | Web Push endpoints |
+| `notification_overrides`, `notification_prefs` | Notification level and mute per channel or DM, quiet hours |
 | `audit_log` | Append-only, hash-chained security log |
 
 Database roles: `POSTGRES_USER` (default `helium`) owns the schema and runs

@@ -22,6 +22,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/db"
 	"github.com/ArgonHC/Helium/server/internal/keys"
 	"github.com/ArgonHC/Helium/server/internal/mfa"
+	"github.com/ArgonHC/Helium/server/internal/store"
 )
 
 // The integration test needs a disposable PostgreSQL database and Redis:
@@ -252,6 +253,39 @@ func TestIntegration(t *testing.T) {
 	admin.expect(admin.do("PATCH", "/api/admin/settings", map[string]any{"registration.mode": "invite"}), 200, "setting")
 	admin.expect(admin.do("PATCH", "/api/admin/settings", map[string]any{"registration.mode": "everyone"}), 422, "invalid setting")
 	anon.expect(anon.do("POST", "/api/auth/register", map[string]string{"username": "dave", "password": "Daves-Strong-Pass-12"}), 403, "invite required")
+
+	// --- Notification settings: quiet hours, channel level and DM mute.
+	user.expect(user.do("PUT", "/api/users/me/quiet-hours", map[string]any{"enabled": true, "start": 600, "end": 600, "days": 127, "timezone": "UTC"}), 422, "empty quiet window")
+	user.expect(user.do("PUT", "/api/users/me/quiet-hours", map[string]any{"enabled": true, "start": 1320, "end": 420, "days": 31, "timezone": "Mars/Base"}), 422, "unknown time zone")
+	user.expect(user.do("PUT", "/api/users/me/quiet-hours", map[string]any{"enabled": true, "start": 1320, "end": 420, "days": 31, "timezone": "Europe/Berlin"}), 200, "quiet hours")
+	r = user.expect(user.do("GET", "/api/channels", nil), 200, "channels")
+	general := str(r.body["channels"].([]any)[0].(map[string]any), "id")
+	user.expect(user.do("PUT", "/api/channels/"+general+"/notifications", map[string]any{"level": "loud"}), 422, "unknown level")
+	user.expect(user.do("PUT", "/api/channels/"+general+"/notifications", map[string]any{"muted": true, "muted_until": time.Now().Add(-time.Minute)}), 422, "mute in the past")
+	user.expect(user.do("PUT", "/api/channels/"+general+"/notifications", map[string]any{"level": "all"}), 200, "follow channel")
+	r = user.expect(user.do("POST", "/api/dms", map[string]any{"user_id": adminID}), 201, "open DM")
+	dm := str(r.body, "id")
+	user.expect(user.do("PUT", "/api/dms/"+dm+"/notifications", map[string]any{"level": "all"}), 422, "DM level")
+	user.expect(user.do("PUT", "/api/dms/"+dm+"/notifications", map[string]any{"muted": true}), 200, "mute DM")
+	r = user.expect(user.do("GET", "/api/users/me/notifications", nil), 200, "notification settings")
+	if q := r.body["quiet_hours"].(map[string]any); q["timezone"] != "Europe/Berlin" || q["days"] != float64(31) {
+		t.Fatalf("quiet hours = %v", q)
+	}
+	if n := len(r.body["overrides"].([]any)); n != 2 {
+		t.Fatalf("overrides = %d, want 2", n)
+	}
+	ctx := context.Background()
+	if ids, err := a.Store.ChannelFollowers(ctx, general); err != nil || len(ids) != 1 || ids[0] != alice {
+		t.Fatalf("followers = %v, %v", ids, err)
+	}
+	prefs, err := a.Store.PushPrefs(ctx, []string{alice, adminID}, store.Target{DMID: dm})
+	if err != nil || !prefs[alice].Override.Muted || prefs[adminID].Override != nil || !prefs[alice].Quiet.Enabled {
+		t.Fatalf("push prefs = %+v, %v", prefs, err)
+	}
+	user.expect(user.do("PUT", "/api/channels/"+general+"/notifications", map[string]any{"level": "default"}), 200, "reset channel")
+	if ids, _ := a.Store.ChannelFollowers(ctx, general); len(ids) != 0 {
+		t.Fatalf("followers after reset = %v", ids)
+	}
 
 	// --- Disabling revokes access immediately.
 	admin.expect(admin.do("POST", "/api/admin/users/"+alice+"/disable", nil), 200, "disable")

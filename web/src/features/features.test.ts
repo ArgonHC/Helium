@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChannelView, MessageView, RoleView, UserView } from '../api/types'
-import { decideNotification, type NotifyContext } from '../app/notifyRules'
+import { decideNotification, inQuietHours, isMuted, zonedClock, type NotifyContext } from '../app/notifyRules'
 import { fromDateTimeLocal, parseColor, roleColor, toDateTimeLocal } from '../lib/format'
 import { parseList, SETTING_GROUPS, settingId, settingsDiff } from './admin/serverSettings'
 import { computeMove, computeStep, dropParent } from './channels/tree'
@@ -328,6 +328,45 @@ describe('decideNotification', () => {
 
   it('stays silent in do not disturb', () => {
     expect(decideNotification(msg({ channel_id: undefined, dm_id: 'd1' }), { ...base, presence: 'dnd', attentive: false })).toEqual({ sound: null, notify: false })
+  })
+
+  it('follows the conversation level, mute and quiet hours', () => {
+    const away = { ...base, attentive: false }
+    const silent = { sound: null, notify: false }
+    expect(decideNotification(msg({ channel_id: 'c2' }), { ...away, level: 'all' })).toEqual({ sound: 'message', notify: true })
+    expect(decideNotification(msg({ channel_id: 'c2', mentions_everyone: true }), { ...away, level: 'mentions' })).toEqual(silent)
+    expect(decideNotification(msg({ channel_id: 'c2', mentions: ['me'] }), { ...away, level: 'mentions' })).toEqual({ sound: 'mention', notify: true })
+    expect(decideNotification(msg({ channel_id: 'c2', mentions: ['me'] }), { ...away, level: 'none' })).toEqual(silent)
+    expect(decideNotification(msg({ channel_id: undefined, dm_id: 'd1' }), { ...away, muted: true })).toEqual(silent)
+    expect(decideNotification(msg({ channel_id: undefined, dm_id: 'd1' }), { ...away, quiet: true })).toEqual(silent)
+  })
+})
+
+describe('notification settings', () => {
+  it('ends timed mutes', () => {
+    const now = Date.parse('2026-12-16T12:00:00Z')
+    expect(isMuted(null, now)).toBe(false)
+    expect(isMuted({ muted: true, muted_until: null }, now)).toBe(true)
+    expect(isMuted({ muted: true, muted_until: '2026-12-16T13:00:00Z' }, now)).toBe(true)
+    expect(isMuted({ muted: true, muted_until: '2026-12-16T11:00:00Z' }, now)).toBe(false)
+  })
+
+  it('reads the clock in the quiet hours time zone', () => {
+    // 2026-12-16 is a Wednesday; Berlin is UTC+1 in winter.
+    expect(zonedClock(Date.parse('2026-12-16T23:30:00Z'), 'Europe/Berlin')).toEqual({ minute: 30, day: 3 })
+    expect(zonedClock(Date.parse('2026-12-16T23:30:00Z'), 'Not/AZone')).toEqual({ minute: 23 * 60 + 30, day: 2 })
+  })
+
+  it('applies overnight windows to the day they start on', () => {
+    const q = { enabled: true, start: 22 * 60, end: 7 * 60, days: 0b0011111, timezone: 'Europe/Berlin' } // Monday to Friday
+    const at = (iso: string) => inQuietHours(q, Date.parse(iso))
+    expect(at('2026-12-16T22:30:00Z')).toBe(true) // Wednesday 23:30
+    expect(at('2026-12-17T05:00:00Z')).toBe(true) // Thursday 06:00, from Wednesday
+    expect(at('2026-12-17T06:00:00Z')).toBe(false) // Thursday 07:00
+    expect(at('2026-12-19T22:00:00Z')).toBe(false) // Saturday 23:00
+    expect(at('2026-12-19T02:00:00Z')).toBe(true) // Saturday 03:00, from Friday
+    expect(at('2026-12-21T02:00:00Z')).toBe(false) // Monday 03:00, from Sunday
+    expect(inQuietHours({ ...q, enabled: false }, Date.parse('2026-12-16T22:30:00Z'))).toBe(false)
   })
 })
 

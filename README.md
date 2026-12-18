@@ -89,7 +89,8 @@ notifications, backups, invite links and moderation tools (timeouts, word filter
 
 **📱 Installable web app**<br>
 Works in any modern browser and installs as a PWA on desktop and mobile, with
-Web Push notifications and an English and German interface.
+Web Push notifications (per-channel levels, muting and quiet hours) and an
+English and German interface.
 
 </td>
 </tr>
