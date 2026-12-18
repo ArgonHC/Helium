@@ -73,7 +73,7 @@ http://:2080 {
 	# -------------------------------------------------------------------
 	# Backend: REST API and WebSocket signaling
 	# -------------------------------------------------------------------
-	@backend path /api/* /ws
+	@backend path /api/* /ws /metrics
 	handle @backend {
 		reverse_proxy server:8080 {
 			header_up X-Real-IP {remote_host}

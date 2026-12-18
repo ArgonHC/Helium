@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -101,7 +102,11 @@ type Service struct {
 	Log       *slog.Logger
 
 	filter wordFilter
+	sent   atomic.Uint64
 }
+
+// MessagesSent counts messages created since the server started.
+func (s *Service) MessagesSent() uint64 { return s.sent.Load() }
 
 // Actor is the user performing an action.
 type Actor struct {
@@ -366,6 +371,7 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 	if err != nil {
 		return nil, err
 	}
+	s.sent.Add(1)
 	v := s.View(m)
 	v.Nonce = in.Nonce
 	s.publishCreated(ctx, v, in.Target)

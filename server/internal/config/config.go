@@ -53,6 +53,10 @@ type Config struct {
 
 	SMTPURL  string
 	SMTPFrom string
+
+	// MetricsToken enables GET /metrics (Prometheus) for requests that
+	// send it as a bearer token; empty disables the endpoint.
+	MetricsToken string
 }
 
 // OIDCConfig configures optional single sign-on.
@@ -294,6 +298,11 @@ func Load() (*Config, error) {
 
 	c.SMTPURL = l.str("HELIUM_SMTP_URL", "")
 	c.SMTPFrom = l.str("HELIUM_SMTP_FROM", "")
+
+	c.MetricsToken = l.str("HELIUM_METRICS_TOKEN", "")
+	if c.MetricsToken != "" && len(c.MetricsToken) < 24 {
+		l.fail("HELIUM_METRICS_TOKEN must be at least 24 characters")
+	}
 
 	if len(l.errs) > 0 {
 		return nil, errors.Join(l.errs...)

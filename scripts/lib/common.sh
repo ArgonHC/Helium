@@ -497,7 +497,9 @@ backup_verify() {
 	fi
 }
 
-# backup_prune KIND KEEP
+# backup_prune KIND KEEP: keeps the newest KEEP backups of KIND. Backups
+# made by the server's own schedule follow the retention set in the admin
+# panel and are skipped here.
 backup_prune() {
 	local kind="$1" keep="$2" old
 	[[ "$keep" =~ ^[0-9]+$ ]] && ((keep > 0)) || return 0
@@ -505,7 +507,16 @@ backup_prune() {
 		[[ -n "$old" ]] || continue
 		log_info "Removing old backup ${old}"
 		rm -rf -- "$old"
-	done < <(find "$HELIUM_BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name "${kind}-*" | sort -r | tail -n "+$((keep + 1))")
+	done < <(backup_dirs "$kind" | sort -r | tail -n "+$((keep + 1))")
+}
+
+# backup_dirs KIND: lists backup directories of KIND not made by the
+# server's schedule.
+backup_dirs() {
+	local dir
+	while IFS= read -r dir; do
+		grep -qs '"source": *"schedule"' "${dir}/manifest.json" || printf '%s\n' "$dir"
+	done < <(find "$HELIUM_BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name "${1}-*")
 }
 
 # backup_restore_database DIR: replaces the database with the dump in DIR.

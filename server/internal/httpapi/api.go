@@ -23,6 +23,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/chat"
 	"github.com/ArgonHC/Helium/server/internal/config"
 	"github.com/ArgonHC/Helium/server/internal/files"
+	"github.com/ArgonHC/Helium/server/internal/metrics"
 	"github.com/ArgonHC/Helium/server/internal/oidc"
 	"github.com/ArgonHC/Helium/server/internal/passkeys"
 	"github.com/ArgonHC/Helium/server/internal/push"
@@ -60,10 +61,13 @@ type API struct {
 	TURN     *turn.Issuer
 	Backups  *backups.Manager
 	Schedule *backups.Scheduler
+
+	httpStats *metrics.HTTP
 }
 
 // Router builds the HTTP handler.
 func (a *API) Router() http.Handler {
+	a.httpStats = metrics.NewHTTP()
 	r := chi.NewRouter()
 	r.Use(a.requestID, a.realIP, a.recoverer, a.baseHeaders, a.accessLog)
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) { writeError(w, r, a.Log, apperr.ErrNotFound) })
@@ -72,6 +76,8 @@ func (a *API) Router() http.Handler {
 	})
 
 	r.Get("/api/health", a.health)
+	// Prometheus scrapes authenticate with HELIUM_METRICS_TOKEN.
+	r.Get("/metrics", a.prometheus)
 	// Signed download links work without a bearer token (for <img> tags).
 	r.Get("/api/files/{id}", a.downloadFile)
 	// Backup dumps are downloaded the same way (links from the admin panel).
@@ -237,6 +243,7 @@ func (a *API) Router() http.Handler {
 
 			r.With(a.requireAny(rbac.ManageServer, rbac.ManageUpdates)).Get("/system", a.adminSystem)
 			r.With(a.require(rbac.ManageServer)).Get("/metrics", a.adminMetrics)
+			r.With(a.require(rbac.ManageServer)).Get("/status", a.adminStatus)
 
 			r.With(a.require(rbac.ManageBackups)).Get("/backups", a.adminListBackups)
 			r.With(a.require(rbac.ManageBackups)).Post("/backups", a.adminCreateBackup)

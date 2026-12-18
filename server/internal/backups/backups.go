@@ -38,10 +38,15 @@ import (
 
 // Kinds of backups made by the server: from the admin panel (same as
 // scripts/backup.sh without options, so pruning with --keep treats them
-// alike) and by the schedule (same as backup.sh --kind scheduled).
+// alike) and by the schedule (same as backup.sh --kind scheduled). The
+// manifest's source tells them apart from script backups; the schedule and
+// the script each prune only their own scheduled backups.
 const (
 	panelKind     = "manual"
 	ScheduledKind = "scheduled"
+
+	PanelSource    = "admin-panel"
+	ScheduleSource = "schedule"
 )
 
 // DumpFile is the database archive inside a backup directory.
@@ -73,8 +78,8 @@ type Manifest struct {
 	Commit          string    `json:"commit"`
 	Database        string    `json:"database"`
 	IncludesUploads bool      `json:"includes_uploads"`
-	// Source is "admin-panel" for backups made by the server; scripts leave
-	// it empty.
+	// Source is "admin-panel" or "schedule" for backups made by the
+	// server; scripts leave it empty.
 	Source string `json:"source,omitempty"`
 }
 
@@ -264,7 +269,7 @@ func (m *Manager) Start() (*Job, error) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), createLimit)
 		defer cancel()
-		m.finish(name, started, m.create(ctx, name, panelKind, "admin-panel", started))
+		m.finish(name, started, m.create(ctx, name, panelKind, PanelSource, started))
 	}()
 	return job, nil
 }
@@ -277,7 +282,7 @@ func (m *Manager) CreateScheduled(ctx context.Context) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, createLimit)
 	defer cancel()
-	err = m.create(ctx, name, ScheduledKind, "schedule", started)
+	err = m.create(ctx, name, ScheduledKind, ScheduleSource, started)
 	m.finish(name, started, err)
 	return name, err
 }
@@ -325,9 +330,10 @@ func (m *Manager) finish(name string, started time.Time, err error) {
 	m.log.Info("backup created", "backup", name, "duration", finished.Sub(started).Round(time.Millisecond))
 }
 
-// Prune deletes the oldest backups of a kind so that keep remain. It returns
-// the deleted names.
-func (m *Manager) Prune(kind string, keep int) ([]string, error) {
+// Prune deletes the oldest backups of a kind made by source so that keep
+// remain; backups made elsewhere (scripts) follow their own retention. It
+// returns the deleted names.
+func (m *Manager) Prune(kind, source string, keep int) ([]string, error) {
 	list, err := m.List()
 	if err != nil {
 		return nil, err
@@ -335,7 +341,7 @@ func (m *Manager) Prune(kind string, keep int) ([]string, error) {
 	var deleted []string
 	n := 0
 	for _, b := range list {
-		if b.Kind != kind {
+		if b.Kind != kind || b.Source != source {
 			continue
 		}
 		if n++; n <= keep {

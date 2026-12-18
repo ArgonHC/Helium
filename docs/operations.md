@@ -143,6 +143,36 @@ for example with cron:
 echo "30 3 * * * root /opt/helium/scripts/backup.sh --kind scheduled --quiet" | sudo tee /etc/cron.d/helium-backup
 ```
 
+## Monitoring
+
+**Administration → Overview** shows a status list (database, Redis, disk
+space, backups, updates, metrics endpoint) and live load figures. For
+external monitoring:
+
+- `GET https://<domain>/api/health` answers `200` when the database and
+  Redis are reachable and `503` otherwise (for uptime checks).
+- `GET https://<domain>/metrics` serves Prometheus metrics once
+  `HELIUM_METRICS_TOKEN` is set in `.env` (at least 24 characters, for
+  example `openssl rand -hex 32`, then `docker compose up -d`). Without the
+  token the endpoint does not exist.
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: helium
+    scheme: https
+    metrics_path: /metrics
+    authorization:
+      credentials: <HELIUM_METRICS_TOKEN>
+    static_configs:
+      - targets: ["chat.example.com"]
+```
+
+Useful alerts: `helium_disk_free_bytes / helium_disk_size_bytes < 0.1`,
+`time() - helium_backup_last_success_timestamp_seconds > 2 * 86400`,
+`helium_backup_schedule_failing == 1` and `helium_update_available == 1`.
+The full list of metrics is in [api.md](api.md#metrics).
+
 ## Administration CLI
 
 Run these from the installation directory (`/opt/helium` by default):

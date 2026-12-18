@@ -165,6 +165,9 @@ func (a *API) accessLog(next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
+		if r.URL.Path != "/ws" {
+			a.httpStats.Observe(rec.status, time.Since(start))
+		}
 		if r.URL.Path == "/api/health" && rec.status == http.StatusOK {
 			return
 		}

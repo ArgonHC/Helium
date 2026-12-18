@@ -112,6 +112,35 @@ responses (429) also send a `Retry-After` header.
 |---|---|---|
 | GET | `/api/health` | `{status: "ok"\|"degraded", checks: {database, redis}}`; 503 when degraded. No version (anti-fingerprinting). |
 
+### Metrics
+
+`GET /metrics` (outside `/api`) serves the Prometheus text format (0.0.4).
+It exists only when `HELIUM_METRICS_TOKEN` is set and needs
+`Authorization: Bearer <token>`; without the variable it answers 404, with a
+wrong token 401.
+
+| Metric | Type | Description |
+|---|---|---|
+| `helium_build_info{version,commit,go_version}` | gauge | Always 1 |
+| `process_start_time_seconds` | gauge | Server start (Unix time) |
+| `helium_websocket_connections`, `helium_online_users` | gauge | Open sockets, users with at least one |
+| `helium_users` | gauge | Registered accounts |
+| `helium_messages_sent_total` | counter | Messages sent since start (webhooks included) |
+| `helium_voice_rooms`, `helium_voice_participants`, `helium_video_tracks` | gauge | SFU load |
+| `helium_media_received_bytes_total`, `helium_media_sent_bytes_total` | counter | SFU RTP traffic |
+| `helium_http_requests_total{code="1xx".."5xx"}` | counter | Requests by status class |
+| `helium_http_request_duration_seconds` | histogram | Request duration (WebSocket sessions excluded) |
+| `helium_db_pool_connections{state="idle"\|"acquired"}`, `helium_db_pool_max_connections` | gauge | Database pool |
+| `helium_db_pool_acquires_total` | counter | Pool acquisitions |
+| `helium_uploads_bytes` | gauge | Size of uploaded files |
+| `helium_disk_size_bytes`, `helium_disk_free_bytes` | gauge | Disk of the data directory |
+| `helium_backup_last_success_timestamp_seconds` | gauge | Newest complete backup of any kind (0 if none) |
+| `helium_backup_schedule_enabled`, `helium_backup_schedule_failing` | gauge | Automatic backups on; last run or upload failed |
+| `helium_backup_last_upload_timestamp_seconds` | gauge | Last successful off-site copy (0 if none) |
+| `helium_update_available` | gauge | A newer release exists |
+| `go_goroutines`, `go_memstats_heap_alloc_bytes`, `go_memstats_sys_bytes` | gauge | Go runtime |
+| `go_gc_cycles_total` | counter | Garbage collections |
+
 ## Authentication (`/api/auth`)
 
 All endpoints are rate limited per IP.
@@ -222,6 +251,7 @@ log.
 | POST | `/updates/check` | MANAGE_UPDATES | Same, after checking GitHub now (max once per minute) |
 | GET | `/system` | MANAGE_SERVER or MANAGE_UPDATES | Build info, uptime, user count, PostgreSQL version, memory, DB pool |
 | GET | `/metrics` | MANAGE_SERVER | `{uptime_seconds, connections, online_users, media: {rooms, participants, video_tracks, bytes_in, bytes_out}, storage: {files_bytes, disk}, runtime, database}` |
+| GET | `/status` | MANAGE_SERVER | `{status, checked_at, checks: [{name, status, ...}]}`: `name` database\|redis (`latency_ms`), disk (`total_bytes`, `free_bytes`; warning below 15 % free, error below 5 %), backups (`at` of the newest complete backup, `scheduled`, `error`; warning when older than twice the schedule interval or 48 h without schedule, error when the last scheduled run failed), updates (`version` when newer, `at`, `error`), metrics; `status` ok\|warning\|error\|off |
 | GET | `/backups` | MANAGE_BACKUPS | `{backups: [{name, kind, created_at, version, commit, source: script\|admin-panel, includes_uploads, includes_config, database_bytes, total_bytes, complete}], job, available, disk: {free_bytes, total_bytes} \| null}`, newest first |
 | POST | `/backups` | MANAGE_BACKUPS | Starts a database backup in the background → `202 {job: {name, running, started_at, finished_at?, error?}}`; `409 backup_running`, `503 backup_unavailable` |
 | POST | `/backups/{name}/download` | MANAGE_BACKUPS | `{url, expires_at}`: signed link to the database dump, valid 5 minutes |

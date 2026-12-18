@@ -367,6 +367,13 @@ func TestIntegration(t *testing.T) {
 		t.Fatalf("stored secret was not kept: %v", r.body)
 	}
 
+	// --- Status overview and the Prometheus endpoint (off without a token).
+	r = admin.expect(admin.do("GET", "/api/admin/status", nil), 200, "status")
+	if checks := r.body["checks"].([]any); len(checks) < 4 || checks[0].(map[string]any)["status"] != "ok" {
+		t.Fatalf("unexpected status: %v", r.body)
+	}
+	anon.expect(anon.do("GET", "/metrics", nil), 404, "metrics without token configured")
+
 	// --- Problem details and security headers.
 	r = anon.expect(anon.do("GET", "/api/does-not-exist", nil), 404, "not found")
 	if str(r.body, "code") != "not_found" || r.header.Get("Cache-Control") != "no-store" ||

@@ -125,7 +125,7 @@ func (a *API) scheduleView(r *http.Request, sc backups.Schedule) map[string]any 
 		"state":               st,
 		"running":             a.Schedule.Running(),
 		"next_run_at":         a.Schedule.Next(sc, st),
-		"time_zone":           time.Local.String(),
+		"time_zone":           a.Schedule.TimeZone(),
 		"available":           a.Backups.Available(),
 	}
 }

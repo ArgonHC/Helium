@@ -155,7 +155,7 @@ export interface BackupInfo {
   created_at: ISODate
   version: string
   commit: string
-  source: 'script' | 'admin-panel'
+  source: 'script' | 'admin-panel' | 'schedule'
   includes_uploads: boolean
   includes_config: boolean
   database_bytes: number
@@ -363,6 +363,32 @@ export function getSystemInfo(): Promise<SystemInfo> {
 
 export function getMetrics(): Promise<Metrics> {
   return request('/api/admin/metrics')
+}
+
+export type CheckStatus = 'ok' | 'warning' | 'error' | 'off'
+
+export interface StatusCheck {
+  name: 'database' | 'redis' | 'disk' | 'backups' | 'updates' | 'metrics'
+  status: CheckStatus
+  latency_ms?: number
+  total_bytes?: number
+  free_bytes?: number
+  /** backups: newest complete backup; updates: last check. */
+  at?: ISODate
+  scheduled?: boolean
+  /** updates: the newer release. */
+  version?: string
+  error?: string
+}
+
+export interface ServerStatus {
+  status: CheckStatus
+  checked_at: ISODate
+  checks: StatusCheck[]
+}
+
+export function getServerStatus(): Promise<ServerStatus> {
+  return request('/api/admin/status')
 }
 
 // ---------------------------------------------------------------------------

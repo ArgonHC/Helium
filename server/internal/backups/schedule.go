@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -177,6 +178,21 @@ func (sc Schedule) Remote(client *http.Client) (Remote, error) {
 		return &WebDAV{URL: u, Username: sc.WebDAV.Username, Password: sc.WebDAV.Password, Client: client}, nil
 	}
 	return nil, nil
+}
+
+// TimeZone names the zone that runs are aligned to: the TZ variable (as
+// set by docker-compose.yml) or the current abbreviation, such as "CET".
+func (s *Scheduler) TimeZone() string {
+	if s.loc == time.Local {
+		if tz := strings.TrimPrefix(os.Getenv("TZ"), ":"); tz != "" {
+			return tz
+		}
+	}
+	if name := s.loc.String(); name != "Local" {
+		return name
+	}
+	name, _ := s.now().In(s.loc).Zone()
+	return name
 }
 
 // NextRun returns the first scheduled time after the given time.
@@ -387,7 +403,7 @@ func (s *Scheduler) Run(ctx context.Context) State {
 	}
 	done := s.now().UTC()
 	st.LastBackup, st.LastSuccessAt = name, &done
-	if deleted, err := s.m.Prune(ScheduledKind, sc.Keep); err != nil {
+	if deleted, err := s.m.Prune(ScheduledKind, ScheduleSource, sc.Keep); err != nil {
 		s.log.Warn("pruning scheduled backups failed", "error", err)
 	} else if len(deleted) > 0 {
 		s.log.Info("pruned scheduled backups", "deleted", deleted)

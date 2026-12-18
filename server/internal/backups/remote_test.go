@@ -272,16 +272,23 @@ func TestWebDAVUploadAndPrune(t *testing.T) {
 
 func TestPruneLocal(t *testing.T) {
 	m := newManager(t)
-	for _, n := range []string{"scheduled-20250101-000000", "scheduled-20250102-000000", "scheduled-20250103-000000", "manual-20250101-000000"} {
-		if err := os.MkdirAll(filepath.Join(m.dir, n), 0o700); err != nil {
+	// The oldest scheduled backup comes from backup.sh and is not pruned.
+	for _, n := range []string{"scheduled-20241231-000000", "scheduled-20250101-000000", "scheduled-20250102-000000", "scheduled-20250103-000000", "manual-20250101-000000"} {
+		dir := filepath.Join(m.dir, n)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
+		if n != "scheduled-20241231-000000" {
+			if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(`{"format":1,"source":"schedule"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	deleted, err := m.Prune(ScheduledKind, 2)
+	deleted, err := m.Prune(ScheduledKind, ScheduleSource, 2)
 	if err != nil || len(deleted) != 1 || deleted[0] != "scheduled-20250101-000000" {
 		t.Fatalf("pruned %v, %v", deleted, err)
 	}
-	if list, _ := m.List(); len(list) != 3 {
+	if list, _ := m.List(); len(list) != 4 {
 		t.Fatalf("left %d backups", len(list))
 	}
 }
