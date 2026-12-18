@@ -13,7 +13,7 @@ export type SettingField =
 export type SettingUnit = 'characters' | 'hours' | 'days' | 'minutes' | 'kbps' | 'fps' | 'mib' | 'count' | 'speakers'
 
 export interface SettingGroup {
-  id: 'general' | 'registration' | 'security' | 'uploads' | 'retention' | 'voice' | 'video' | 'updates'
+  id: 'general' | 'registration' | 'security' | 'moderation' | 'uploads' | 'retention' | 'voice' | 'video' | 'updates'
   fields: SettingField[]
 }
 
@@ -48,6 +48,13 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'security.session_ttl_hours', kind: 'int', min: 1, max: 8760, unit: 'hours' },
       { key: 'security.session_idle_timeout_hours', kind: 'int', min: 1, max: 8760, unit: 'hours' },
       { key: 'security.ban_ip_on_ban', kind: 'bool' },
+    ],
+  },
+  {
+    id: 'moderation',
+    fields: [
+      { key: 'moderation.word_filter_enabled', kind: 'bool' },
+      { key: 'moderation.blocked_words', kind: 'list', maxItems: 500 },
     ],
   },
   {
@@ -115,8 +122,8 @@ export function settingsDiff(saved: Record<string, unknown>, draft: Record<strin
   return out
 }
 
-/** Parses the MIME type list text area (one type per line or comma separated). */
-export function parseMimeList(text: string): string[] {
+/** Parses a list text area (one entry per line or comma separated, lowercased). */
+export function parseList(text: string): string[] {
   const seen = new Set<string>()
   for (const part of text.split(/[\n,]/)) {
     const v = part.trim().toLowerCase()

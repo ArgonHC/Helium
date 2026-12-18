@@ -213,7 +213,7 @@ func (h *Hub) loadSubject(ctx context.Context, userID string) (*store.User, chan
 		return nil, channels.Subject{}, err
 	}
 	return u, channels.Subject{UserID: u.ID, Roles: roles, IsGuest: u.IsGuest,
-		ServerMuted: u.ServerMuted, ServerDeafened: u.ServerDeafened}, nil
+		ServerMuted: u.ServerMuted, ServerDeafened: u.ServerDeafened, TimeoutUntil: u.TimeoutUntil}, nil
 }
 
 // ---------------------------------------------------------------------------

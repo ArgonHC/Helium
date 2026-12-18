@@ -9,7 +9,7 @@
 // ordered lists (1. or 1)), nested by indentation.
 // Inline: `code`, **bold**, *italic* / _italic_, __underline__, ~~strike~~,
 // ||spoiler||, [text](url), bare URLs, <url> (no preview), <@user-id>
-// mentions, @everyone and backslash escapes.
+// mentions, <:name:emoji-id> custom emojis, @everyone and backslash escapes.
 
 export type Inline =
   | { type: 'text'; text: string }
@@ -17,6 +17,7 @@ export type Inline =
   | { type: 'strong' | 'em' | 'u' | 'del' | 'spoiler'; children: Inline[] }
   | { type: 'link'; href: string; children: Inline[] }
   | { type: 'mention'; userId: string }
+  | { type: 'emoji'; id: string; name: string }
   | { type: 'everyone' }
   | { type: 'br' }
 
@@ -147,6 +148,7 @@ function parseList(lines: string[], start: number, depth: number): [Block, numbe
 
 const ESCAPABLE = /[\\`*_{}[\]()#+\-.!|~<>@]/
 const MENTION = /^<@([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})>/
+const CUSTOM_EMOJI = /^<:([a-z0-9_]{2,32}):([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})>/
 const ANGLE_URL = /^<(https?:\/\/[^\s<>]+)>/
 const BARE_URL = /^https?:\/\/[^\s<]+/
 const EVERYONE = /^@everyone\b/
@@ -311,6 +313,13 @@ class InlineParser {
           i += mention[0].length
           continue
         }
+        const emoji = CUSTOM_EMOJI.exec(rest)
+        if (emoji) {
+          flush()
+          out.push({ type: 'emoji', name: emoji[1], id: emoji[2].toLowerCase() })
+          i += emoji[0].length
+          continue
+        }
         const angle = ANGLE_URL.exec(rest)
         const href = angle ? safeUrl(angle[1]) : null
         if (angle && href) {
@@ -454,6 +463,9 @@ function inlineText(nodes: Inline[], name: (userId: string) => string): string {
         break
       case 'everyone':
         out += '@everyone'
+        break
+      case 'emoji':
+        out += `:${n.name}:`
         break
       case 'spoiler':
         out += '▒▒▒'

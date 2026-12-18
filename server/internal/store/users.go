@@ -33,19 +33,21 @@ type User struct {
 	Locale             string
 	SocialLinks        map[string]string
 	ReadReceipts       bool
-	TOTPSecretEnc      []byte
-	TOTPEnabledAt      *time.Time
-	MFARequired        bool
-	ServerMuted        bool
-	ServerDeafened     bool
-	SecurityStamp      string
-	FailedLoginCount   int
-	LockedUntil        *time.Time
-	LastLoginAt        *time.Time
-	LastSeenAt         *time.Time
-	ApprovedAt         *time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	// TimeoutUntil is set while the user is timed out (see TimedOut).
+	TimeoutUntil     *time.Time
+	TOTPSecretEnc    []byte
+	TOTPEnabledAt    *time.Time
+	MFARequired      bool
+	ServerMuted      bool
+	ServerDeafened   bool
+	SecurityStamp    string
+	FailedLoginCount int
+	LockedUntil      *time.Time
+	LastLoginAt      *time.Time
+	LastSeenAt       *time.Time
+	ApprovedAt       *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // TOTPEnabled reports whether TOTP is active.
@@ -61,7 +63,7 @@ func (u *User) Name() string {
 
 const userColumns = `u.id::text, u.username::text, u.email::text, u.email_verified_at, u.display_name,
 	u.password_hash, u.password_changed_at, u.account_status, u.is_guest, u.guest_expires_at,
-	u.presence_preference, u.status_text, u.avatar_file_id::text, u.locale, u.social_links, u.read_receipts, u.totp_secret_enc,
+	u.presence_preference, u.status_text, u.avatar_file_id::text, u.locale, u.social_links, u.read_receipts, u.timeout_until, u.totp_secret_enc,
 	u.totp_enabled_at, u.mfa_required, u.server_muted, u.server_deafened, u.security_stamp::text,
 	u.failed_login_count, u.locked_until, u.last_login_at, u.last_seen_at, u.approved_at,
 	u.created_at, u.updated_at`
@@ -70,7 +72,7 @@ const userColumns = `u.id::text, u.username::text, u.email::text, u.email_verifi
 func (u *User) scanTargets() []any {
 	return []any{&u.ID, &u.Username, &u.Email, &u.EmailVerifiedAt, &u.DisplayName,
 		&u.PasswordHash, &u.PasswordChangedAt, &u.AccountStatus, &u.IsGuest, &u.GuestExpiresAt,
-		&u.PresencePreference, &u.StatusText, &u.AvatarFileID, &u.Locale, &u.SocialLinks, &u.ReadReceipts, &u.TOTPSecretEnc,
+		&u.PresencePreference, &u.StatusText, &u.AvatarFileID, &u.Locale, &u.SocialLinks, &u.ReadReceipts, &u.TimeoutUntil, &u.TOTPSecretEnc,
 		&u.TOTPEnabledAt, &u.MFARequired, &u.ServerMuted, &u.ServerDeafened, &u.SecurityStamp,
 		&u.FailedLoginCount, &u.LockedUntil, &u.LastLoginAt, &u.LastSeenAt, &u.ApprovedAt,
 		&u.CreatedAt, &u.UpdatedAt}

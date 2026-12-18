@@ -13,7 +13,7 @@ interface PushPayload {
   body?: string
   url?: string
   tag?: string
-  kind?: 'dm' | 'mention' | 'missed_call'
+  kind?: 'dm' | 'mention' | 'missed_call' | 'event'
 }
 
 cleanupOutdatedCaches()

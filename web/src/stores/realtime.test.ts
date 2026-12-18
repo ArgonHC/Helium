@@ -10,6 +10,7 @@ import {
   pruneTyping,
   readStateForMessage,
   reduceEvent,
+  timeoutEnd,
   type RealtimeData,
 } from './realtime'
 
@@ -102,6 +103,7 @@ function readyState(): RealtimeData {
     voice_states: [voice('u2', 'v1')],
     read_states: [{ channel_id: 'c1', last_read_message_id: 'm0', last_message_id: 'm0', unread_count: 0, mention_count: 0 }],
     dms: [{ id: 'd1', user_id: 'u2', last_message_at: null }],
+    emojis: [{ id: 'e1', name: 'party', url: '/api/files/f1' }],
   }
   return { ...initialRealtime, ...applyReady(ready) }
 }
@@ -115,6 +117,7 @@ describe('applyReady', () => {
     expect(s.voice.u2.channel_id).toBe('v1')
     expect(s.readStates['c:c1'].last_read_message_id).toBe('m0')
     expect(s.dms.d1.user_id).toBe('u2')
+    expect(s.emojis.e1.name).toBe('party')
   })
 })
 
@@ -185,8 +188,23 @@ describe('reduceEvent', () => {
     expect(reduceEvent(s, 'dm.read', { dm_id: 'zz', user_id: peer, last_read_message_id: 'm9' })).toBeNull()
   })
 
+  it('replaces the custom emojis', () => {
+    const next = reduceEvent(readyState(), 'emojis.update', { emojis: [{ id: 'e2', name: 'wave', url: '/x' }] })
+    expect(Object.keys(next?.emojis ?? {})).toEqual(['e2'])
+  })
+
   it('ignores unknown events', () => {
     expect(reduceEvent(readyState(), 'something.else', {})).toBeNull()
+  })
+})
+
+describe('timeoutEnd', () => {
+  it('reports only timeouts that have not ended', () => {
+    const now = Date.parse('2026-12-17T12:00:00Z')
+    expect(timeoutEnd({ timeout_until: '2026-12-17T12:10:00Z' }, now)?.toISOString()).toBe('2026-12-17T12:10:00.000Z')
+    expect(timeoutEnd({ timeout_until: '2026-12-17T11:59:00Z' }, now)).toBeNull()
+    expect(timeoutEnd({ timeout_until: null }, now)).toBeNull()
+    expect(timeoutEnd(undefined, now)).toBeNull()
   })
 })
 

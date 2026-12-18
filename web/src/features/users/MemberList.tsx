@@ -5,12 +5,13 @@
 
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Permission, hasPermission } from '../../api/permissions'
 import type { RoleView, UserView } from '../../api/types'
 import { Icon } from '../../components/icons'
 import { IconButton } from '../../components/ui'
 import { useMenu } from '../../components/useMenu'
-import { roleColor } from '../../lib/format'
-import { displayName, useRealtime } from '../../stores/realtime'
+import { formatDateTime, roleColor } from '../../lib/format'
+import { displayName, timeoutEnd, useRealtime } from '../../stores/realtime'
 import { useUi } from '../../stores/ui'
 import { colorRole, filterMembers, groupMembers, topRole } from './members'
 import { UserAvatar } from './UserAvatar'
@@ -138,9 +139,13 @@ function rankStyle(color: string | null): CSSProperties | undefined {
 }
 
 function Member({ user, roles, layout }: { user: UserView; roles: Record<string, RoleView>; layout: Layout }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const menu = useMenu()
   const [row, setRow] = useState<HTMLButtonElement | null>(null)
+  // Only moderators see who is timed out.
+  const canModerate = useRealtime((s) => hasPermission(s.permissions, Permission.MuteMembers))
+  const timeout = canModerate ? timeoutEnd(user) : null
+  const timeoutText = timeout ? t('members.timedOut', { until: formatDateTime(timeout.toISOString(), i18n.language) }) : null
   const voiceChannel = useRealtime((s) => {
     const vs = s.voice[user.id]
     return vs ? s.channels[vs.channel_id]?.name : undefined
@@ -150,7 +155,7 @@ function Member({ user, roles, layout }: { user: UserView; roles: Record<string,
   const nameColor = roleColor(colorRole(user, roles)?.color)
   const presence = t(`presence.state.${user.presence}`)
   const inVoice = voiceChannel ? t('members.inVoice', { channel: voiceChannel }) : null
-  const details = [name, rank?.name, presence, user.status_text, inVoice].filter(Boolean).join(' · ')
+  const details = [name, rank?.name, presence, user.status_text, inVoice, timeoutText].filter(Boolean).join(' · ')
   return (
     <li>
       <button
@@ -170,6 +175,11 @@ function Member({ user, roles, layout }: { user: UserView; roles: Record<string,
               {name}
             </span>
             {inVoice && <Icon name="volume" size={14} className="text-success" />}
+            {timeoutText && (
+              <span className="text-warning" role="img" aria-label={timeoutText}>
+                <Icon name="hourglass" size={13} />
+              </span>
+            )}
           </span>
           <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
             {rank && (

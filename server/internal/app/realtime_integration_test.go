@@ -421,6 +421,111 @@ func TestRealtime(t *testing.T) {
 		t.Fatalf("unexpected second media page: %v", r.body)
 	}
 
+	// --- Word filter: whole words and wildcards, MANAGE_MESSAGES bypasses it.
+	if err := a.Settings.Update(ctx, map[string]json.RawMessage{
+		"moderation.word_filter_enabled": json.RawMessage(`true`), "moderation.blocked_words": json.RawMessage(`["darn", "*heck*"]`),
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	r = ulla.expect(ulla.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"content": "Oh DARN it"}), 422, "blocked word")
+	if r.body["code"] != "blocked_word" {
+		t.Fatalf("unexpected error: %v", r.body)
+	}
+	ulla.expect(ulla.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"content": "darning socks"}), 201, "word inside another word")
+	ulla.expect(ulla.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"content": "what the hecking"}), 422, "wildcard word")
+	ulla.expect(ulla.do("POST", "/api/dms/"+dmID+"/messages", map[string]any{"content": "darn"}), 422, "blocked word in DM")
+	mod.expect(mod.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"content": "darn"}), 201, "moderator bypass")
+
+	// --- Custom emojis: MANAGE_SERVER uploads, everyone reacts, deleting removes reactions.
+	emojiRole, err := a.Store.CreateRole(ctx, store.RoleInput{Name: "Emoji Manager", Permissions: 1 << 1, Position: 450})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store.AddUserRole(ctx, modUser.ID, emojiRole.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	a.Hub.UserChanged(ctx, modUser.ID)
+	ulla.expect(ulla.upload("/api/emojis?name=nope", "nope.png", pngWithText(t, "x")), 403, "member uploads emoji")
+	r = mod.expect(mod.upload("/api/emojis?name=Party_Blob", "blob.png", pngWithText(t, "x")), 201, "upload emoji")
+	emojiID := str(r.body, "id")
+	if r.body["name"] != "party_blob" || str(r.body, "url") == "" {
+		t.Fatalf("unexpected emoji: %v", r.body)
+	}
+	if ev = ws.waitFor("emojis.update"); len(ev.D["emojis"].([]any)) != 1 {
+		t.Fatalf("emoji list not published: %v", ev.D)
+	}
+	mod.expect(mod.upload("/api/emojis?name=party_blob", "blob.png", pngWithText(t, "x")), 409, "duplicate emoji name")
+	mod.expect(mod.upload("/api/emojis?name=x", "blob.png", pngWithText(t, "x")), 422, "short emoji name")
+	custom := "/api/messages/" + rootID + "/reactions/" + url.PathEscape("c:"+emojiID)
+	ulla.expect(ulla.do("PUT", custom, nil), 204, "react with custom emoji")
+	ulla.expect(ulla.do("PUT", "/api/messages/"+rootID+"/reactions/"+url.PathEscape("c:"+modID), nil), 422, "unknown custom emoji")
+	mod.expect(mod.do("PATCH", "/api/emojis/"+emojiID, map[string]string{"name": "blob"}), 200, "rename emoji")
+	mod.expect(mod.do("DELETE", "/api/emojis/"+emojiID, nil), 204, "delete emoji")
+	r = ulla.expect(ulla.do("GET", "/api/messages/"+rootID, nil), 200, "message after emoji deletion")
+	if len(r.body["reactions"].([]any)) != 0 {
+		t.Fatalf("custom reaction kept: %v", r.body["reactions"])
+	}
+
+	// --- Events: members create, others answer, reminders reach going and maybe.
+	start := time.Now().Add(10 * time.Minute).UTC().Format(time.RFC3339)
+	r = ulla.expect(ulla.do("POST", "/api/events", map[string]any{"title": "Raid night", "starts_at": start, "channel_id": textID}), 201, "create event")
+	eventID := str(r.body, "id")
+	if rs := r.body["rsvps"].([]any); len(rs) != 1 || rs[0].(map[string]any)["status"] != "going" {
+		t.Fatalf("creator not going: %v", r.body)
+	}
+	ws.waitFor("event.updated")
+	ulla.expect(ulla.do("POST", "/api/events", map[string]any{"title": "Old", "starts_at": "2020-01-01T10:00:00Z"}), 422, "event in the past")
+	uwe.expect(uwe.do("PUT", "/api/events/"+eventID+"/rsvp", map[string]string{"status": "maybe"}), 200, "rsvp maybe")
+	uwe.expect(uwe.do("PUT", "/api/events/"+eventID+"/rsvp", map[string]string{"status": "sure"}), 422, "invalid rsvp")
+	uwe.expect(uwe.do("PUT", "/api/events/"+eventID, map[string]any{"title": "Mine now", "starts_at": start}), 403, "edit foreign event")
+	r = uwe.expect(uwe.do("GET", "/api/events", nil), 200, "list events")
+	if evs := r.body["events"].([]any); len(evs) != 1 || len(evs[0].(map[string]any)["rsvps"].([]any)) != 2 {
+		t.Fatalf("unexpected events: %v", r.body)
+	}
+	due, err := a.Store.ClaimReminders(ctx)
+	if err != nil || len(due) != 1 || len(due[0].UserIDs) != 2 {
+		t.Fatalf("reminders: %v %v", due, err)
+	}
+	a.Hub.SendEventReminders(ctx, due)
+	if ev = ws.waitFor("event.reminder"); ev.D["id"] != eventID {
+		t.Fatalf("unexpected reminder: %v", ev.D)
+	}
+	if again, _ := a.Store.ClaimReminders(ctx); len(again) != 0 {
+		t.Fatalf("reminder sent twice: %v", again)
+	}
+	ulla.expect(ulla.do("DELETE", "/api/events/"+eventID, nil), 204, "delete event")
+	if ev = ws.waitFor("event.deleted"); ev.D["id"] != eventID {
+		t.Fatalf("unexpected deletion: %v", ev.D)
+	}
+
+	// --- Timeouts: MUTE_MEMBERS and a higher role; the member can read but not write.
+	ulla.expect(ulla.do("PUT", "/api/moderation/users/"+uweID+"/timeout", map[string]any{"duration_seconds": 600}), 403, "member times out")
+	mod.expect(mod.do("PUT", "/api/moderation/users/"+uweID+"/timeout", map[string]any{"duration_seconds": 10}), 422, "too short timeout")
+	r = mod.expect(mod.do("PUT", "/api/moderation/users/"+uweID+"/timeout", map[string]any{"duration_seconds": 600, "reason": "spam"}), 200, "timeout")
+	if r.body["timeout_until"] == nil {
+		t.Fatalf("timeout not returned: %v", r.body)
+	}
+	for ev = ws.waitFor("user.updated"); ev.D["id"] != uweID; ev = ws.waitFor("user.updated") {
+	}
+	if ev.D["timeout_until"] == nil {
+		t.Fatalf("timeout not published: %v", ev.D)
+	}
+	r = uwe.expect(uwe.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"content": "let me talk"}), 403, "timed out member writes")
+	if r.body["code"] != "timed_out" {
+		t.Fatalf("unexpected error: %v", r.body)
+	}
+	uwe.expect(uwe.do("PUT", "/api/messages/"+rootID+"/reactions/"+url.PathEscape("👍"), nil), 403, "timed out member reacts")
+	uwe.expect(uwe.do("GET", "/api/channels/"+textID+"/messages", nil), 200, "timed out member reads")
+	mod.expect(mod.do("DELETE", "/api/moderation/users/"+uweID+"/timeout", nil), 200, "lift timeout")
+	uwe.expect(uwe.do("POST", "/api/channels/"+textID+"/messages", map[string]any{"content": "thanks"}), 201, "write after timeout")
+	past := time.Now().Add(-time.Second)
+	if err := a.Store.SetTimeout(ctx, uweID, &past); err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := a.Store.ExpireTimeouts(ctx); err != nil || len(ids) != 1 || ids[0] != uweID {
+		t.Fatalf("expired timeouts: %v %v", ids, err)
+	}
+
 	// --- Voice: password, join reply, SFU offer, moderation kick.
 	f := ws.request("voice.join", "j1", map[string]any{"channel_id": voiceID})
 	if f.T != "error" || f.D["code"] != "wrong_password" {

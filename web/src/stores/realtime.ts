@@ -5,6 +5,7 @@
 import { create } from 'zustand'
 import type {
   ChannelView,
+  CustomEmoji,
   DMView,
   Limits,
   MessageView,
@@ -41,6 +42,8 @@ export interface RealtimeData {
   voice: Record<string, VoiceState>
   readStates: Record<string, ReadState>
   dms: Record<string, DMView>
+  /** Custom server emojis by id. */
+  emojis: Record<string, CustomEmoji>
   /** conversation key → user id → expiry (ms since epoch) */
   typing: Record<string, Record<string, number>>
   updateNotice: UpdateNotice | null
@@ -60,6 +63,7 @@ export const initialRealtime: RealtimeData = {
   voice: {},
   readStates: {},
   dms: {},
+  emojis: {},
   typing: {},
   updateNotice: null,
 }
@@ -104,6 +108,7 @@ export function applyReady(d: ReadyPayload): Partial<RealtimeData> {
     voice,
     readStates,
     dms: byId(d.dms),
+    emojis: byId(d.emojis ?? []),
     typing: {},
   }
 }
@@ -158,6 +163,10 @@ export function reduceEvent(state: RealtimeData, type: string, payload: unknown)
     case 'roles.update': {
       const d = payload as EventPayload<'roles.update'>
       return { roles: byId(d.roles) }
+    }
+    case 'emojis.update': {
+      const d = payload as EventPayload<'emojis.update'>
+      return { emojis: byId(d.emojis) }
     }
     case 'voice.state': {
       const vs = payload as VoiceState
@@ -252,6 +261,8 @@ interface RealtimeActions {
   dismissUpdate: () => void
   /** Replaces the DM list (after GET /api/dms). */
   setDMs: (dms: DMView[]) => void
+  /** Replaces the custom emojis (after GET /api/emojis, renews their URLs). */
+  setEmojis: (emojis: CustomEmoji[]) => void
   reset: () => void
 }
 
@@ -285,12 +296,20 @@ export const useRealtime = create<RealtimeData & RealtimeActions>((set, get) => 
   },
   dismissUpdate: () => set({ updateNotice: null }),
   setDMs: (dms) => set({ dms: byId(dms) }),
+  setEmojis: (emojis) => set({ emojis: byId(emojis) }),
   reset: () => set({ ...initialRealtime }),
 }))
 
 // ---------------------------------------------------------------------------
 // Selectors and helpers
 // ---------------------------------------------------------------------------
+
+/** The end of an active timeout, or null. */
+export function timeoutEnd(user: Pick<UserView, 'timeout_until'> | null | undefined, now = Date.now()): Date | null {
+  if (!user?.timeout_until) return null
+  const end = new Date(user.timeout_until)
+  return end.getTime() > now ? end : null
+}
 
 export function displayName(user: Pick<UserView, 'username' | 'display_name'> | null | undefined): string {
   if (!user) return '?'

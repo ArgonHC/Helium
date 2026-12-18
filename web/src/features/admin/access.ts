@@ -4,7 +4,7 @@
 import { hasPermission, Permission } from '../../api/permissions'
 import type { IconName } from '../../components/icons'
 
-export type AdminSection = 'overview' | 'updates' | 'users' | 'roles' | 'invites' | 'settings' | 'audit' | 'backups' | 'bans'
+export type AdminSection = 'overview' | 'updates' | 'users' | 'roles' | 'invites' | 'emojis' | 'settings' | 'audit' | 'backups' | 'bans'
 
 export interface AdminSectionInfo {
   id: AdminSection
@@ -19,6 +19,7 @@ export const ADMIN_SECTIONS: AdminSectionInfo[] = [
   { id: 'users', icon: 'users', anyOf: [Permission.ManageUsers] },
   { id: 'roles', icon: 'shield', anyOf: [Permission.ManageRoles] },
   { id: 'invites', icon: 'ticket', anyOf: [Permission.ManageInvites] },
+  { id: 'emojis', icon: 'smile', anyOf: [Permission.ManageServer] },
   { id: 'settings', icon: 'sliders', anyOf: [Permission.ManageServer] },
   { id: 'audit', icon: 'list', anyOf: [Permission.ViewAuditLog] },
   { id: 'backups', icon: 'archive', anyOf: [Permission.ManageBackups] },

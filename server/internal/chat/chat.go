@@ -95,6 +95,8 @@ type Service struct {
 	Previewer Previewer // optional
 	Roles     Roles
 	Log       *slog.Logger
+
+	filter wordFilter
 }
 
 // Actor is the user performing an action.
@@ -114,6 +116,7 @@ var (
 	ErrNotAuthor      = apperr.Forbidden("not_author", "Only the author can edit this message.")
 	ErrBadEmoji       = apperr.Invalid("emoji", "This is not a supported emoji.")
 	ErrReactionLimit  = apperr.BadRequest("reaction_limit", "This message already has the maximum number of different reactions.")
+	ErrTimedOut       = apperr.Forbidden("timed_out", "You are timed out and cannot do this right now.")
 )
 
 var (
@@ -268,6 +271,9 @@ type SendInput struct {
 
 // Send validates and stores a message and publishes it.
 func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error) {
+	if a.TimedOut() {
+		return nil, ErrTimedOut
+	}
 	if ok, retry, err := s.Limiter.Allow(ctx, "msg:"+a.UserID, ratelimit.MessageSend); err == nil && !ok {
 		return nil, apperr.RateLimited(retry)
 	}
@@ -284,6 +290,7 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 	mentions, everyoneMention := parseMentions(content)
 	embed := true
 	var recipients []string // users to notify by push
+	bypassFilter := a.Base().Has(rbac.ManageMessages)
 
 	if in.Target.ChannelID != "" {
 		c, perms, err := s.channelPerms(a, in.Target.ChannelID)
@@ -300,6 +307,7 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 			everyoneMention = false
 		}
 		embed = perms.Has(rbac.EmbedLinks)
+		bypassFilter = perms.Has(rbac.ManageMessages)
 		if c.SlowmodeSeconds > 0 && !perms.Has(rbac.ManageMessages) {
 			last, err := s.Store.LastMessageAt(ctx, c.ID, a.UserID)
 			if err != nil {
@@ -337,6 +345,9 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 		// Only the participants can be mentioned in a DM.
 		mentions = slices.DeleteFunc(mentions, func(id string) bool { return id != other && id != a.UserID })
 		recipients = []string{other}
+	}
+	if err := s.checkWords(ctx, content, bypassFilter); err != nil {
+		return nil, err
 	}
 
 	authorID := a.UserID
@@ -479,6 +490,9 @@ func (s *Service) Edit(ctx context.Context, a Actor, id, content string) (*View,
 	if m.AuthorID == nil || *m.AuthorID != a.UserID || m.Kind != "default" {
 		return nil, ErrNotAuthor
 	}
+	if a.TimedOut() {
+		return nil, ErrTimedOut
+	}
 	if ok, retry, err := s.Limiter.Allow(ctx, "msg:"+a.UserID, ratelimit.MessageSend); err == nil && !ok {
 		return nil, apperr.RateLimited(retry)
 	}
@@ -504,6 +518,10 @@ func (s *Service) Edit(ctx context.Context, a Actor, id, content string) (*View,
 		everyoneMention = false
 		d, _ := s.Store.GetDM(ctx, t.DMID)
 		mentions = slices.DeleteFunc(mentions, func(id string) bool { return d == nil || !d.Has(id) })
+	}
+	bypass := a.Base().Has(rbac.ManageMessages) || (t.ChannelID != "" && perms.Has(rbac.ManageMessages))
+	if err := s.checkWords(ctx, content, bypass); err != nil {
+		return nil, err
 	}
 	updated, err := s.Store.EditMessage(ctx, id, content, everyoneMention, mentions)
 	if err != nil {
@@ -557,7 +575,7 @@ func (s *Service) Delete(ctx context.Context, a Actor, id string) error {
 // removing one's own reaction is always possible while the message is
 // visible. Repeating a call that changes nothing succeeds without an event.
 func (s *Service) React(ctx context.Context, a Actor, id, emoji string, add bool) error {
-	if !ValidEmoji(emoji) {
+	if !s.validReaction(ctx, emoji) {
 		return ErrBadEmoji
 	}
 	m, perms, err := s.load(ctx, a, id)
@@ -566,6 +584,9 @@ func (s *Service) React(ctx context.Context, a Actor, id, emoji string, add bool
 	}
 	t := targetOf(m)
 	if add {
+		if a.TimedOut() {
+			return ErrTimedOut
+		}
 		if t.ChannelID != "" && !perms.Has(rbac.SendMessages) {
 			return apperr.ErrForbidden
 		}
@@ -687,6 +708,9 @@ func (s *Service) ReadStates(ctx context.Context, a Actor) ([]store.ReadState, e
 func (s *Service) OpenDM(ctx context.Context, a Actor, otherID string) (*store.DM, bool, error) {
 	if otherID == a.UserID {
 		return nil, false, apperr.BadRequest("dm_self", "You cannot message yourself.")
+	}
+	if a.TimedOut() {
+		return nil, false, ErrTimedOut
 	}
 	if !a.Base().Has(rbac.DirectMessages) {
 		return nil, false, ErrDMUnavailable

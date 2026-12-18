@@ -4,6 +4,7 @@
 
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { CustomEmoji } from '../api/types'
 import { parseMarkdown, type Block, type Inline } from '../lib/markdown'
 import { Icon } from './icons'
 
@@ -17,6 +18,8 @@ export interface MarkdownProps {
   source: string
   resolveMention?: (userId: string) => MentionInfo | null
   onMentionClick?: (userId: string, target: HTMLElement) => void
+  /** Custom server emojis; unknown ones are shown as ":name:". */
+  resolveEmoji?: (id: string) => CustomEmoji | undefined
   /** "document" renders real headings (release notes). */
   variant?: 'chat' | 'document'
   className?: string
@@ -25,14 +28,15 @@ export interface MarkdownProps {
 interface Ctx {
   resolveMention?: MarkdownProps['resolveMention']
   onMentionClick?: MarkdownProps['onMentionClick']
+  resolveEmoji?: MarkdownProps['resolveEmoji']
   variant: 'chat' | 'document'
   unknownUser: string
 }
 
-export function Markdown({ source, resolveMention, onMentionClick, variant = 'chat', className = '' }: MarkdownProps) {
+export function Markdown({ source, resolveMention, onMentionClick, resolveEmoji, variant = 'chat', className = '' }: MarkdownProps) {
   const { t } = useTranslation()
   const blocks = useMemo(() => parseMarkdown(source), [source])
-  const ctx: Ctx = { resolveMention, onMentionClick, variant, unknownUser: t('markdown.unknownUser') }
+  const ctx: Ctx = { resolveMention, onMentionClick, resolveEmoji, variant, unknownUser: t('markdown.unknownUser') }
   return <div className={`flex min-w-0 flex-col gap-1 break-words ${className}`}>{renderBlocks(blocks, ctx)}</div>
 }
 
@@ -103,6 +107,22 @@ function renderInline(nodes: Inline[], ctx: Ctx): ReactNode[] {
         )
       case 'mention':
         return <Mention key={i} userId={n.userId} ctx={ctx} />
+      case 'emoji': {
+        const emoji = ctx.resolveEmoji?.(n.id)
+        if (!emoji) return <Fragment key={i}>{`:${n.name}:`}</Fragment>
+        return (
+          <img
+            key={i}
+            src={emoji.url}
+            alt={`:${emoji.name}:`}
+            title={`:${emoji.name}:`}
+            draggable={false}
+            loading="lazy"
+            decoding="async"
+            className="inline-block h-[1.375em] w-[1.375em] object-contain align-text-bottom"
+          />
+        )
+      }
       case 'everyone':
         return (
           <span key={i} className="rounded bg-warning/20 px-0.5 font-medium text-warning">

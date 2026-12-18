@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ChannelView, MessageView, RoleView, UserView } from '../api/types'
 import { decideNotification, type NotifyContext } from '../app/notifyRules'
 import { fromDateTimeLocal, parseColor, roleColor, toDateTimeLocal } from '../lib/format'
-import { parseMimeList, SETTING_GROUPS, settingId, settingsDiff } from './admin/serverSettings'
+import { parseList, SETTING_GROUPS, settingId, settingsDiff } from './admin/serverSettings'
 import { computeMove, computeStep, dropParent } from './channels/tree'
 import { buildRows, GROUP_GAP_MS, seenMessageId } from './chat/grouping'
 import { applyPinUpdate, applyThreadEvent, mediaPageMessages, type ThreadData } from './chat/panels'
@@ -340,7 +340,7 @@ describe('server settings form', () => {
   })
 
   it('parses MIME type lists', () => {
-    expect(parseMimeList(' Application/X-MSDownload \n\ntext/html, text/html ')).toEqual(['application/x-msdownload', 'text/html'])
+    expect(parseList(' Application/X-MSDownload \n\ntext/html, text/html ')).toEqual(['application/x-msdownload', 'text/html'])
   })
 
   it('has unique keys with translation ids', () => {

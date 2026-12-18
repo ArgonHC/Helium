@@ -271,3 +271,31 @@ func TestParseClamReply(t *testing.T) {
 		t.Fatal("error reply treated as clean")
 	}
 }
+
+func TestMakeEmoji(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, testImage(600, 300)); err != nil {
+		t.Fatal(err)
+	}
+	out, err := makeEmoji(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(out))
+	if err != nil || format != "webp" || cfg.Width != emojiSize || cfg.Height != emojiSize/2 {
+		t.Fatalf("emoji: %v %s %+v", err, format, cfg)
+	}
+	buf.Reset()
+	if err := png.Encode(&buf, testImage(40, 20)); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = makeEmoji(buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, _, err = image.DecodeConfig(bytes.NewReader(out)); err != nil || cfg.Width != 40 || cfg.Height != 20 {
+		t.Fatalf("small emoji was scaled: %v %+v", err, cfg)
+	}
+	if _, err := makeEmoji([]byte("not an image")); err == nil {
+		t.Fatal("garbage accepted")
+	}
+}

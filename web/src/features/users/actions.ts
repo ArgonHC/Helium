@@ -18,6 +18,8 @@ export interface ModerationRights {
   /** Server-wide (base) permissions. */
   kick: boolean
   ban: boolean
+  /** Time out or lift a timeout (MUTE_MEMBERS server-wide). */
+  timeout: boolean
   manageUsers: boolean
   /** Rights in the voice channel the target is in. */
   mute: boolean
@@ -37,6 +39,7 @@ export function moderationRights(userId: string): ModerationRights {
   return {
     kick: can(base, Permission.KickMembers),
     ban: can(base, Permission.BanMembers),
+    timeout: can(base, Permission.MuteMembers),
     manageUsers: can(base, Permission.ManageUsers),
     mute: !!vs && can(channelPerms, Permission.MuteMembers),
     deafen: !!vs && can(channelPerms, Permission.DeafenMembers),

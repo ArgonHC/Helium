@@ -353,3 +353,65 @@ func (a *API) modRevokeBan(w http.ResponseWriter, r *http.Request) {
 	a.Audit.Log(ctx, audit.Event{Action: "moderation.unban", Outcome: audit.Success, TargetType: "ban", TargetID: id})
 	noContent(w)
 }
+
+// MaxTimeout is the longest timeout a moderator can give (28 days).
+const MaxTimeout = 28 * 24 * time.Hour
+
+// modTimeout times a member out (PUT {duration_seconds, reason?}) or lifts
+// the timeout (DELETE). Needs MUTE_MEMBERS server-wide and a higher role;
+// administrators cannot be timed out.
+func (a *API) modTimeout(set bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.subject(r).Base().Has(rbac.MuteMembers) {
+			a.fail(w, r, apperr.ErrForbidden)
+			return
+		}
+		var req struct {
+			DurationSeconds int64   `json:"duration_seconds"`
+			Reason          *string `json:"reason"`
+		}
+		if set {
+			if err := decode(w, r, &req); err != nil {
+				a.fail(w, r, err)
+				return
+			}
+			if req.DurationSeconds < 60 || req.DurationSeconds > int64(MaxTimeout/time.Second) {
+				a.fail(w, r, apperr.Invalid("duration_seconds", "The duration must be between 1 minute and 28 days."))
+				return
+			}
+		}
+		reason, err := cleanReason(req.Reason)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		target, roles, err := a.loadTarget(r, false)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		if isAdminRoles(roles, target.IsGuest) {
+			a.fail(w, r, apperr.Forbidden("hierarchy", "Administrators cannot be timed out."))
+			return
+		}
+		ctx := r.Context()
+		var until *time.Time
+		action := "moderation.timeout_lifted"
+		meta := map[string]any{}
+		if set {
+			t := time.Now().Add(time.Duration(req.DurationSeconds) * time.Second).UTC().Truncate(time.Second)
+			until = &t
+			action = "moderation.timeout"
+			meta["until"] = t
+			meta["reason"] = reason
+		}
+		if err := a.Store.SetTimeout(ctx, target.ID, until); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		// Reloads permissions: the member leaves voice and loses write access.
+		a.Hub.UserChanged(ctx, target.ID)
+		a.Audit.Log(ctx, audit.Event{Action: action, Outcome: audit.Success, TargetType: "user", TargetID: target.ID, Metadata: meta})
+		writeJSON(w, http.StatusOK, map[string]any{"timeout_until": until})
+	}
+}

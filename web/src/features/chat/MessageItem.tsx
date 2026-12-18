@@ -18,6 +18,8 @@ import { markdownToText } from '../../lib/markdown'
 import { useMessages, type LocalMessage } from '../../stores/messages'
 import { displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
+import { emojiByName, emojiLabel, encodeCustomEmojis, knownTokens } from '../emoji/custom'
+import { EmojiGlyph } from '../emoji/EmojiGlyph'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import { DEFAULT_RECENT, useEmojiPrefs } from '../emoji/store'
 import { UserMenu } from '../users/UserMenu'
@@ -68,6 +70,7 @@ export const MessageItem = memo(function MessageItem({
   const { t, i18n } = useTranslation()
   const author = useRealtime((s) => (m.author_id ? s.users[m.author_id] : undefined))
   const selfId = useRealtime((s) => s.selfId)
+  const emojis = useRealtime((s) => s.emojis)
   const userMenu = useMenu()
   const moreMenu = useMenu()
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -148,6 +151,7 @@ export const MessageItem = memo(function MessageItem({
               <Markdown
                 source={m.content}
                 resolveMention={resolveMention}
+                resolveEmoji={(id) => emojis[id]}
                 onMentionClick={(userId, el) => setMention({ userId, anchor: { rect: el.getBoundingClientRect() } })}
               />
               {m.edited_at && (
@@ -262,17 +266,20 @@ function PinMarker() {
 function QuickReactions({ onReact }: { onReact: (emoji: string) => void }) {
   const { t } = useTranslation()
   const recent = useEmojiPrefs((s) => s.recent)
-  const quick = [...recent, ...DEFAULT_RECENT].filter((e, i, all) => all.indexOf(e) === i).slice(0, 3)
+  const emojis = useRealtime((s) => s.emojis)
+  const quick = knownTokens([...recent, ...DEFAULT_RECENT], emojis)
+    .filter((e, i, all) => all.indexOf(e) === i)
+    .slice(0, 3)
   return quick.map((emoji) => (
     <button
       key={emoji}
       type="button"
-      title={t('reactions.reactWith', { emoji })}
-      aria-label={t('reactions.reactWith', { emoji })}
+      title={t('reactions.reactWith', { emoji: emojiLabel(emoji, emojis) })}
+      aria-label={t('reactions.reactWith', { emoji: emojiLabel(emoji, emojis) })}
       onClick={() => onReact(emoji)}
-      className="flex h-7 w-7 items-center justify-center rounded-md font-emoji text-base leading-none hover:bg-surface-3 max-sm:hidden"
+      className="flex h-7 w-7 items-center justify-center rounded-md text-base hover:bg-surface-3 max-sm:hidden"
     >
-      {emoji}
+      <EmojiGlyph value={emoji} />
     </button>
   ))
 }
@@ -309,7 +316,7 @@ function EditBox({ message, onDone }: { message: LocalMessage; onDone: () => voi
   const [text, setText] = useState(message.content)
   const [busy, setBusy] = useState(false)
   const save = async () => {
-    const content = text.trim()
+    const content = encodeCustomEmojis(text.trim(), emojiByName(useRealtime.getState().emojis))
     if (content === message.content) {
       onDone()
       return

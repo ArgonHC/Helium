@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyReaction } from '../../stores/messages'
+import { customId, customToken, decodeCustomEmojis, emojiByName, emojiLabel, emojiNameFromFile, encodeCustomEmojis, knownTokens, searchCustom, validEmojiName } from './custom'
 import { buildEmojiData, emojiQuery, searchEmojis, withTone, type RawEmoji, type RawMessages } from './data'
 import { MAX_RECENT, pushRecent } from './store'
 
@@ -90,5 +91,46 @@ describe('reactions', () => {
     r = applyReaction(r, '🎉', 'a', false)
     expect(r).toEqual([{ emoji: '👍', user_ids: ['b'] }])
     expect(applyReaction(r, '🎉', 'a', false)).toBe(r)
+  })
+})
+
+describe('custom emojis', () => {
+  const party = { id: 'e1', name: 'party', url: '/a' }
+  const parrot = { id: 'e2', name: 'party_parrot', url: '/b' }
+  const wave = { id: 'e3', name: 'wave', url: '/c' }
+  const byName = emojiByName({ e1: party, e2: parrot, e3: wave })
+
+  it('encodes known :names: outside of code', () => {
+    expect(encodeCustomEmojis('hi :wave::PARTY: and :nope: `:wave:`', byName)).toBe('hi <:wave:e3><:party:e1> and :nope: `:wave:`')
+    expect(encodeCustomEmojis('at 12:30:45 or <:wave:e3>', byName)).toBe('at 12:30:45 or <:wave:e3>')
+  })
+
+  it('finds names by prefix first', () => {
+    expect(searchCustom([wave, parrot, party], 'par').map((e) => e.name)).toEqual(['party', 'party_parrot'])
+    expect(searchCustom([wave, parrot, party], 'rot').map((e) => e.name)).toEqual(['party_parrot'])
+    expect(searchCustom([wave], ':')).toEqual([])
+  })
+
+  it('maps picker values', () => {
+    expect(customId(customToken('e1'))).toBe('e1')
+    expect(customId('👍')).toBeNull()
+    expect(emojiLabel('c:e1', { e1: party })).toBe(':party:')
+    expect(knownTokens(['c:e1', 'c:gone', '👍'], { e1: party })).toEqual(['c:e1', '👍'])
+  })
+
+  it('suggests names from file names', () => {
+    expect(emojiNameFromFile('Party Parrot (2).GIF')).toBe('party_parrot_2')
+    expect(emojiNameFromFile('Überraschung.png')).toBe('uberraschung')
+    expect(emojiNameFromFile('😀.png')).toBe('')
+    expect(validEmojiName('ok_1')).toBe(true)
+    expect(validEmojiName('Nope')).toBe(false)
+  })
+})
+
+describe('custom emoji decoding', () => {
+  it('turns stored emojis back into :names:', () => {
+    const id = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+    const known = { id, name: 'renamed', url: '/a' }
+    expect(decodeCustomEmojis(`hi <:old:${id}> \`<:old:${id}>\``, (x) => (x === id ? known : undefined))).toBe(`hi :renamed: \`<:old:${id}>\``)
   })
 })

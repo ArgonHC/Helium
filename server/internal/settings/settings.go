@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ArgonHC/Helium/server/internal/store"
 )
@@ -52,6 +54,8 @@ const (
 	VideoScreenShareMaxFPS     = "video.screen_share_max_fps"
 	UpdatesCheckEnabled        = "updates.check_enabled"
 	UpdatesCheckIntervalHours  = "updates.check_interval_hours"
+	WordFilterEnabled          = "moderation.word_filter_enabled"
+	BlockedWords               = "moderation.blocked_words"
 
 	// Internal keys, not editable through the admin API.
 	UpdatesState    = "updates.state"
@@ -185,6 +189,22 @@ var definitions = map[string]validator{
 	VideoScreenShareMaxFPS:    intRange(5, 60),
 	UpdatesCheckEnabled:       boolean,
 	UpdatesCheckIntervalHours: intRange(1, 168),
+	WordFilterEnabled:         boolean,
+	BlockedWords: func(raw json.RawMessage, _ Limits) error {
+		var list []string
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return errors.New("must be a list of words")
+		}
+		if len(list) > 500 {
+			return errors.New("too many entries (at most 500)")
+		}
+		for _, w := range list {
+			if n := utf8.RuneCountInString(strings.TrimSpace(w)); n < 1 || n > 64 {
+				return fmt.Errorf("entry %q must have 1 to 64 characters", w)
+			}
+		}
+		return nil
+	},
 }
 
 // EditableKeys returns all keys administrators may change, sorted.

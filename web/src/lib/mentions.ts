@@ -4,7 +4,7 @@
 const USERNAME = /^[A-Za-z0-9._-]{3,32}$/
 
 /** Splits text into code (``` blocks and `spans`) and other parts. */
-function splitCode(text: string): { code: boolean; text: string }[] {
+export function splitCode(text: string): { code: boolean; text: string }[] {
   const parts: { code: boolean; text: string }[] = []
   const re = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g
   let last = 0

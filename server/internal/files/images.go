@@ -19,6 +19,7 @@ const (
 	maxImagePixels = 50_000_000 // decompression bomb guard
 	maxImageSide   = 20_000
 	avatarSize     = 256
+	emojiSize      = 128
 )
 
 var errBadImage = errors.New("files: invalid or unsupported image")
@@ -377,6 +378,34 @@ func makeAvatar(data []byte) ([]byte, error) {
 	size := min(avatarSize, side)
 	dst := image.NewNRGBA(image.Rect(0, 0, size, size))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, crop, draw.Src, nil)
+	var buf bytes.Buffer
+	if err := nativewebp.Encode(&buf, dst, nil); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// makeEmoji decodes an image and encodes it as a lossless WebP that fits
+// into emojiSize x emojiSize (keeping the aspect ratio, never upscaling).
+// Animations are reduced to their first frame.
+func makeEmoji(data []byte) ([]byte, error) {
+	if _, _, err := checkDimensions(data); err != nil {
+		return nil, err
+	}
+	src, format, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, errBadImage
+	}
+	if format == "jpeg" {
+		if o := jpegOrientation(data); o > 1 && o <= 8 {
+			src = orient(src, o)
+		}
+	}
+	b := src.Bounds()
+	scale := min(1, float64(emojiSize)/float64(b.Dx()), float64(emojiSize)/float64(b.Dy()))
+	w, h := max(1, int(float64(b.Dx())*scale+0.5)), max(1, int(float64(b.Dy())*scale+0.5))
+	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, b, draw.Src, nil)
 	var buf bytes.Buffer
 	if err := nativewebp.Encode(&buf, dst, nil); err != nil {
 		return nil, err
