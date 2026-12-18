@@ -30,7 +30,7 @@ const STATE_EVENTS = [
 ] as const
 
 let started = false
-let typingTimer: ReturnType<typeof setInterval> | undefined
+let tickTimer: ReturnType<typeof setInterval> | undefined
 let emojiTimer: ReturnType<typeof setInterval> | undefined
 let readyCount = 0
 
@@ -77,7 +77,7 @@ export function startRealtime(): void {
   started = true
   readyCount = 0
   socket.start()
-  typingTimer = setInterval(() => useRealtime.getState().tickTyping(), 2000)
+  tickTimer = setInterval(() => useRealtime.getState().tick(), 2000)
   emojiTimer = setInterval(renewEmojiUrls, EMOJI_RENEW_MS)
   usePrefs
     .getState()
@@ -89,7 +89,7 @@ export function startRealtime(): void {
 export function stopRealtime(): void {
   if (!started) return
   started = false
-  clearInterval(typingTimer)
+  clearInterval(tickTimer)
   clearInterval(emojiTimer)
   socket.stop()
   useRealtime.getState().reset()

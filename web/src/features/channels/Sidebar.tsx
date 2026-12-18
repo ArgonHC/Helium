@@ -3,7 +3,7 @@
 // voice channel members (drag a member onto a channel to move them),
 // direct messages, the voice connection panel and the account panel.
 
-import { useState, type DragEvent, type FormEvent } from 'react'
+import { useState, type DragEvent, type FormEvent, type MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useMatch, useNavigate } from 'react-router'
 import { create } from 'zustand'
@@ -16,13 +16,14 @@ import { Icon } from '../../components/icons'
 import { KeyCombo } from '../../components/Kbd'
 import { Menu, MenuItem, MenuSeparator } from '../../components/Menu'
 import { Badge, Button, IconButton, TextField, Alert, Logo } from '../../components/ui'
-import { useMenu } from '../../components/useMenu'
+import { useMenu, type MenuAnchor } from '../../components/useMenu'
 import { apiErrorText } from '../../i18n'
 import { channelTree, channelVoiceStates, displayName, useRealtime, type ChannelNode } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import { useUi } from '../../stores/ui'
 import { useVoice } from '../../stores/voice'
 import { adminAccess } from '../admin/access'
+import { NotificationMenu } from '../notifications/NotificationMenu'
 import { UserAvatar } from '../users/UserAvatar'
 import { UserMenu } from '../users/UserMenu'
 import { NewMessageDialog } from '../users/UserDialogs'
@@ -294,9 +295,12 @@ function CategoryRow({ channel, collapsed }: { channel: ChannelView; collapsed: 
 function TextChannelRow({ channel, indent }: { channel: ChannelView; indent: { paddingLeft: string } }) {
   const { t } = useTranslation()
   const rs = useRealtime((s) => s.readStates[`c:${channel.id}`])
+  const muted = useRealtime((s) => !!s.notifications[`c:${channel.id}`]?.muted)
   const menu = useMenu()
+  const [notifyAnchor, setNotifyAnchor] = useState<MenuAnchor | null>(null)
   const dnd = useChannelDnd(channel)
-  const unread = !!rs && rs.unread_count > 0
+  // Muted channels only show mentions, not plain unread messages.
+  const unread = !muted && !!rs && rs.unread_count > 0
   const mentions = rs?.mention_count ?? 0
   const manage = hasPermission(channel.permissions, Permission.ManageChannels)
   return (
@@ -306,11 +310,17 @@ function TextChannelRow({ channel, indent }: { channel: ChannelView; indent: { p
         style={indent}
         onClick={() => useUi.getState().setSidebarOpen(false)}
         className={({ isActive }) =>
-          `flex items-center gap-2 rounded-md py-1.5 pr-2 text-sm ${isActive ? 'bg-surface-3 text-text' : unread ? 'text-text hover:bg-surface-2' : 'text-muted hover:bg-surface-2 hover:text-text'}`
+          `flex items-center gap-2 rounded-md py-1.5 pr-2 text-sm ${isActive ? 'bg-surface-3 text-text' : unread ? 'text-text hover:bg-surface-2' : muted ? 'text-faint hover:bg-surface-2 hover:text-muted' : 'text-muted hover:bg-surface-2 hover:text-text'}`
         }
       >
         <Icon name="hash" size={16} className="text-faint" />
         <span className={`flex-1 truncate ${unread ? 'font-semibold' : ''}`}>{channel.name}</span>
+        {muted && (
+          <>
+            <Icon name="bellOff" size={14} className="text-faint" />
+            <span className="sr-only">{t('notifications.muted')}</span>
+          </>
+        )}
         {mentions > 0 && <Badge count={mentions} label={t('channels.mentions', { count: mentions })} />}
         {unread && mentions === 0 && <span className="sr-only">{t('channels.unread')}</span>}
       </NavLink>
@@ -324,12 +334,31 @@ function TextChannelRow({ channel, indent }: { channel: ChannelView; indent: { p
           onClick={() => useUi.getState().openModal({ kind: 'editChannel', channelId: channel.id })}
         />
       )}
-      {menu.anchor && <ChannelMenu channel={channel} anchor={menu.anchor} onClose={menu.close} />}
+      {menu.anchor && <ChannelMenu channel={channel} anchor={menu.anchor} onClose={menu.close} onNotifications={() => setNotifyAnchor(menu.anchor)} />}
+      {notifyAnchor && (
+        <NotificationMenu
+          conversation={{ kind: 'channel', id: channel.id }}
+          anchor={notifyAnchor}
+          onClose={() => setNotifyAnchor(null)}
+          label={t('notifications.settings', { name: channel.name })}
+        />
+      )}
     </div>
   )
 }
 
-function ChannelMenu({ channel, anchor, onClose }: { channel: ChannelView; anchor: NonNullable<ReturnType<typeof useMenu>['anchor']>; onClose: () => void }) {
+function ChannelMenu({
+  channel,
+  anchor,
+  onClose,
+  onNotifications,
+}: {
+  channel: ChannelView
+  anchor: MenuAnchor
+  onClose: () => void
+  /** Opens the notification menu (text channels). */
+  onNotifications?: () => void
+}) {
   const { t } = useTranslation()
   const selfId = useRealtime((s) => s.selfId)
   const perms = useRealtime((s) => s.permissions)
@@ -342,6 +371,7 @@ function ChannelMenu({ channel, anchor, onClose }: { channel: ChannelView; ancho
   return (
     <Menu anchor={anchor} onClose={onClose} label={t('channels.menu', { name: channel.name })}>
       {channel.kind === 'text' && rs && rs.unread_count > 0 && <MenuItem icon="check" label={t('channels.markRead')} onSelect={() => markChannelRead(channel.id)} />}
+      {onNotifications && <MenuItem icon="bell" label={t('notifications.title')} onSelect={onNotifications} />}
       {(manage || owner) && <MenuItem icon="settings" label={t('channels.edit')} onSelect={() => openModal({ kind: 'editChannel', channelId: channel.id })} />}
       {manage && channel.kind === 'category' && (
         <MenuItem icon="plus" label={t('channels.createChannel')} onSelect={() => openModal({ kind: 'createChannel', parentId: channel.id })} />
@@ -578,8 +608,16 @@ function DirectMessages() {
   const dms = useRealtime((s) => s.dms)
   const users = useRealtime((s) => s.users)
   const readStates = useRealtime((s) => s.readStates)
+  const notifications = useRealtime((s) => s.notifications)
   const perms = useRealtime((s) => s.permissions)
   const [creating, setCreating] = useState(false)
+  const [menuFor, setMenuFor] = useState<{ id: string; anchor: MenuAnchor } | null>(null)
+  const openMenu = (id: string, e: MouseEvent<HTMLElement>) => {
+    e.preventDefault()
+    // Keyboard-triggered context menus (Shift+F10, menu key) report 0/0.
+    const keyboard = e.clientX === 0 && e.clientY === 0
+    setMenuFor({ id, anchor: keyboard ? { rect: e.currentTarget.getBoundingClientRect() } : { x: e.clientX, y: e.clientY } })
+  }
   const list = Object.values(dms).sort((a, b) => (b.last_message_at ?? '').localeCompare(a.last_message_at ?? ''))
   const canStart = hasPermission(perms, Permission.DirectMessages)
   if (list.length === 0 && !canStart) return null
@@ -595,24 +633,39 @@ function DirectMessages() {
         {list.map((dm) => {
           const user = users[dm.user_id]
           const rs = readStates[`d:${dm.id}`]
-          const unread = !!rs && rs.unread_count > 0
+          const muted = !!notifications[`d:${dm.id}`]?.muted
+          const unread = !muted && !!rs && rs.unread_count > 0
           return (
-            <li key={dm.id}>
+            <li key={dm.id} onContextMenu={(e) => openMenu(dm.id, e)}>
               <NavLink
                 to={`/dms/${dm.id}`}
                 onClick={() => useUi.getState().setSidebarOpen(false)}
                 className={({ isActive }) =>
-                  `flex items-center gap-2 rounded-md px-2 py-1.5 text-sm ${isActive ? 'bg-surface-3 text-text' : unread ? 'text-text hover:bg-surface-2' : 'text-muted hover:bg-surface-2 hover:text-text'}`
+                  `flex items-center gap-2 rounded-md px-2 py-1.5 text-sm ${isActive ? 'bg-surface-3 text-text' : unread ? 'text-text hover:bg-surface-2' : muted ? 'text-faint hover:bg-surface-2 hover:text-muted' : 'text-muted hover:bg-surface-2 hover:text-text'}`
                 }
               >
                 <UserAvatar name={displayName(user)} url={user?.avatar_url} size={24} presence={user?.presence} />
                 <span className={`flex-1 truncate ${unread ? 'font-semibold' : ''}`}>{displayName(user)}</span>
+                {muted && (
+                  <>
+                    <Icon name="bellOff" size={14} className="text-faint" />
+                    <span className="sr-only">{t('notifications.muted')}</span>
+                  </>
+                )}
                 {rs && rs.mention_count > 0 && <Badge count={rs.mention_count} label={t('channels.mentions', { count: rs.mention_count })} />}
               </NavLink>
             </li>
           )
         })}
       </ul>
+      {menuFor && (
+        <NotificationMenu
+          conversation={{ kind: 'dm', id: menuFor.id }}
+          anchor={menuFor.anchor}
+          onClose={() => setMenuFor(null)}
+          label={t('notifications.settings', { name: displayName(users[dms[menuFor.id]?.user_id ?? '']) })}
+        />
+      )}
       {creating && <NewMessageDialog onClose={() => setCreating(false)} />}
     </section>
   )

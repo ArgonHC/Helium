@@ -257,6 +257,7 @@ const PATHS = {
     </>
   ),
   bell: <path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4" />,
+  bellOff: <path d="M8.6 5.6A6 6 0 0 1 18 11v4.5M18 18H4l2-2v-5a6 6 0 0 1 .6-2.6M10 21h4M3 3l18 18" />,
   arrowUp: <path d="M12 19V5m-6 6 6-6 6 6" />,
   arrowDown: <path d="M12 5v14m-6-6 6 6 6-6" />,
   external: <path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />,

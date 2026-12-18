@@ -182,6 +182,8 @@ never removed automatically).
 | DELETE | `/avatar` | – | 204 |
 | GET | `/volumes` | – | `{volumes: [{user_id, volume, muted}]}` |
 | PUT | `/volumes/{userId}` | `{volume: 0-200, muted}` | 204 (100 and unmuted removes the override) |
+| GET | `/notifications` | – | `{overrides: [NotificationOverride], quiet_hours: QuietHours}` |
+| PUT | `/quiet-hours` | QuietHours | QuietHours; publishes `notifications.updated` |
 
 ## Administration (`/api/admin`)
 
@@ -381,7 +383,35 @@ limited per user.
 Link previews are added asynchronously (`message.updated`) when
 `link_previews.enabled` is on and the sender has EMBED_LINKS; URLs in angle
 brackets (`<https://…>`) are not previewed. Offline recipients of DMs and
-mentions receive a Web Push notification.
+mentions receive a Web Push notification, and so do offline channel members
+whose notification level for the channel is `all` (kind `message`).
+
+### Notification settings
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| PUT | `/api/channels/{id}/notifications` | `{level?: default\|all\|mentions\|none, muted, muted_until?}` | NotificationOverride |
+| PUT | `/api/dms/{id}/notifications` | `{muted, muted_until?}` | NotificationOverride |
+
+NotificationOverride is `{channel_id \| dm_id, level, muted, muted_until}`.
+`level` decides which messages of a channel notify: `default` (direct
+mentions and `@everyone` in the app, direct mentions as Web Push), `all`
+(every message), `mentions` (direct mentions only) or `none`. `muted` silences the conversation
+until `muted_until` (an RFC 3339 time in the future) or, without it, until the
+user unmutes it. The default setting (`level: default`, not muted) removes the
+override. Both calls need access to the conversation and publish
+`notifications.updated` to the user's sessions.
+
+QuietHours is `{enabled, start, end, days, timezone}`: a daily window in
+minutes after midnight (0-1439, `start` ≠ `end`; the window may pass
+midnight) on the weekdays in the `days` bit mask (bit 0 Monday … bit 6
+Sunday, the day the window starts; 1-127) in an IANA `timezone`. Defaults:
+disabled, 22:00-07:00, every day, UTC.
+
+Web Push respects these settings on the server: nothing is sent while the
+user is in do not disturb or within the quiet hours, nor for a muted
+conversation or the level `none`. The client applies the same rules to
+in-app sounds and desktop notifications.
 
 Word filter: while `moderation.word_filter_enabled` is on, new and edited
 messages that contain an entry of `moderation.blocked_words` are refused with
@@ -456,7 +486,10 @@ uploads fail closed).
 | POST | `/api/push/subscriptions` | Browser `PushSubscription` JSON `{endpoint, keys: {p256dh, auth}}` → 204 |
 | DELETE | `/api/push/subscriptions` | `{endpoint}` → 204 |
 
-Push payloads are JSON `{title, body, url, tag, kind: dm|mention|missed_call|event}`.
+Push payloads are JSON `{title, body, url, tag, kind: dm|mention|message|missed_call|event}`.
+`url` is the app path to open, such as `/channels/{id}?message={id}` or
+`/dms/{id}?message={id}`. See [Notification settings](#notification-settings)
+for when a push is sent.
 
 ## Moderation (`/api/moderation`)
 
@@ -529,7 +562,7 @@ protocol error, 4010 server shutdown.
 
 | Type | Payload |
 |---|---|
-| `ready` | `{user_id, session_id, heartbeat_interval_ms, permissions, server, limits, channels, roles, users, voice_states, read_states, dms, emojis}` |
+| `ready` | `{user_id, session_id, heartbeat_interval_ms, permissions, server, limits, channels, roles, users, voice_states, read_states, dms, emojis, notifications: {overrides, quiet_hours}}` |
 | `presence.update` | `{user_id, presence}` |
 | `typing.start` | `{user_id, channel_id \| dm_id}` |
 | `message.created` / `message.updated` | MessageView |
@@ -541,6 +574,7 @@ protocol error, 4010 server shutdown.
 | `channels.update` | `{channels, permissions}`: complete visible tree after any change |
 | `roles.update` | `{roles}` |
 | `emojis.update` | `{emojis}`: complete custom emoji list after any change |
+| `notifications.updated` | `{override}` or `{quiet_hours}`: the user changed a notification setting in another session |
 | `event.updated` / `event.deleted` | EventView / `{id}` |
 | `event.reminder` | EventView: an event the user answered `going` or `maybe` starts soon |
 | `user.updated` / `user.deleted` | UserView (profile, roles, new accounts) / `{id}`: the account left the directory (deleted, disabled or expired guest) |

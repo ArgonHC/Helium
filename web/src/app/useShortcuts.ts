@@ -29,11 +29,13 @@ export function dmPaths(dms: RealtimeData['dms']): string[] {
     .map((d) => `/dms/${d.id}`)
 }
 
-/** Whether the conversation behind a route has unread messages. */
-export function pathUnread(readStates: RealtimeData['readStates'], path: string): boolean {
+/** Whether the conversation behind a route has unread messages (muted ones only count mentions). */
+export function pathUnread(rt: Pick<RealtimeData, 'readStates' | 'notifications'>, path: string): boolean {
   const [, kind, id] = path.split('/')
-  const rs = readStates[`${kind === 'dms' ? 'd' : 'c'}:${id}`]
-  return !!rs && (rs.unread_count > 0 || rs.mention_count > 0)
+  const key = `${kind === 'dms' ? 'd' : 'c'}:${id}`
+  const rs = rt.readStates[key]
+  if (!rs) return false
+  return rs.mention_count > 0 || (rs.unread_count > 0 && !rt.notifications[key]?.muted)
 }
 
 export function useShortcuts(): void {
@@ -81,7 +83,7 @@ export function useShortcuts(): void {
         case 'prevUnread':
         case 'nextUnread': {
           const order = [...channelPaths(rt.channels), ...dmPaths(rt.dms)]
-          const next = findNext(order, current, id === 'nextUnread' ? 1 : -1, (p) => pathUnread(rt.readStates, p))
+          const next = findNext(order, current, id === 'nextUnread' ? 1 : -1, (p) => pathUnread(rt, p))
           if (next) navigate(next)
           return
         }

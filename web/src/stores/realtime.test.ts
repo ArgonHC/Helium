@@ -7,6 +7,7 @@ import {
   channelVoiceStates,
   displayName,
   initialRealtime,
+  pruneMutes,
   pruneTyping,
   readStateForMessage,
   reduceEvent,
@@ -104,6 +105,10 @@ function readyState(): RealtimeData {
     read_states: [{ channel_id: 'c1', last_read_message_id: 'm0', last_message_id: 'm0', unread_count: 0, mention_count: 0 }],
     dms: [{ id: 'd1', user_id: 'u2', last_message_at: null }],
     emojis: [{ id: 'e1', name: 'party', url: '/api/files/f1' }],
+    notifications: {
+      overrides: [{ channel_id: 'c1', level: 'all', muted: false, muted_until: null }],
+      quiet_hours: { enabled: false, start: 1320, end: 420, days: 127, timezone: 'UTC' },
+    },
   }
   return { ...initialRealtime, ...applyReady(ready) }
 }
@@ -118,6 +123,8 @@ describe('applyReady', () => {
     expect(s.readStates['c:c1'].last_read_message_id).toBe('m0')
     expect(s.dms.d1.user_id).toBe('u2')
     expect(s.emojis.e1.name).toBe('party')
+    expect(s.notifications['c:c1'].level).toBe('all')
+    expect(s.quietHours?.start).toBe(1320)
   })
 })
 
@@ -228,6 +235,30 @@ describe('readStateForMessage', () => {
     let s = readyState()
     for (let i = 0; i < 150; i++) s = { ...s, readStates: readStateForMessage(s, message(`m${i}`))! }
     expect(s.readStates['c:c1'].unread_count).toBe(100)
+  })
+})
+
+describe('notification settings', () => {
+  it('applies updates and drops default settings', () => {
+    const s = readyState()
+    const muted = reduceEvent(s, 'notifications.updated', { override: { dm_id: 'd1', level: 'default', muted: true, muted_until: null } })
+    expect(muted?.notifications?.['d:d1'].muted).toBe(true)
+    const reset = reduceEvent(s, 'notifications.updated', { override: { channel_id: 'c1', level: 'default', muted: false, muted_until: null } })
+    expect(reset?.notifications).toEqual({})
+    const quiet = reduceEvent(s, 'notifications.updated', { quiet_hours: { enabled: true, start: 0, end: 60, days: 1, timezone: 'UTC' } })
+    expect(quiet?.quietHours?.enabled).toBe(true)
+  })
+
+  it('ends timed mutes that ran out', () => {
+    const now = Date.parse('2026-12-16T12:00:00Z')
+    const past = '2026-12-16T11:00:00Z'
+    const notifications = {
+      'c:a': { channel_id: 'a', level: 'all' as const, muted: true, muted_until: past },
+      'd:b': { dm_id: 'b', level: 'default' as const, muted: true, muted_until: past },
+      'd:c': { dm_id: 'c', level: 'default' as const, muted: true, muted_until: null },
+    }
+    expect(pruneMutes(notifications, now)).toEqual({ 'c:a': { channel_id: 'a', level: 'all', muted: false, muted_until: null }, 'd:c': notifications['d:c'] })
+    expect(pruneMutes({ 'd:c': notifications['d:c'] }, now)).toBeNull()
   })
 })
 

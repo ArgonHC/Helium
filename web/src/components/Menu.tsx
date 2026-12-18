@@ -181,6 +181,43 @@ export function MenuCheckboxItem({ label, checked, onChange, disabled = false }:
   )
 }
 
+export function MenuRadioItem({ label, checked, onSelect, hint }: { label: string; checked: boolean; onSelect: () => void; hint?: string }) {
+  const close = useContext(MenuContext)
+  return (
+    <button
+      type="button"
+      role="menuitemradio"
+      aria-checked={checked}
+      tabIndex={-1}
+      onClick={() => {
+        close()
+        onSelect()
+      }}
+      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface-3 focus:bg-surface-3 focus:outline-none"
+    >
+      <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${checked ? 'border-accent' : 'border-border'}`} aria-hidden="true">
+        {checked && <span className="h-2 w-2 rounded-full bg-accent" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{label}</span>
+        {hint && <span className="block truncate text-xs text-faint">{hint}</span>}
+      </span>
+    </button>
+  )
+}
+
+/** Labelled group of menu items. */
+export function MenuGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={label}>
+      <p aria-hidden="true" className="px-2 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-faint uppercase">
+        {label}
+      </p>
+      {children}
+    </div>
+  )
+}
+
 export function MenuSeparator() {
   return <div role="separator" className="my-1 h-px bg-border" />
 }

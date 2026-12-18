@@ -227,6 +227,17 @@ func (h *Hub) readyPayload(ctx context.Context, c *Conn, u *store.User, sub chan
 	if err != nil {
 		return nil, err
 	}
+	overrides, err := h.Store.NotificationOverrides(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	if overrides == nil {
+		overrides = []store.NotificationOverride{}
+	}
+	quiet, err := h.Store.GetQuietHours(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
 	set := h.Settings
 	return map[string]any{
 		"user_id":               u.ID,
@@ -254,5 +265,9 @@ func (h *Hub) readyPayload(ctx context.Context, c *Conn, u *store.User, sub chan
 		"read_states":  readStates,
 		"dms":          dmViews,
 		"emojis":       emojis,
+		"notifications": map[string]any{
+			"overrides":   overrides,
+			"quiet_hours": quiet,
+		},
 	}, nil
 }

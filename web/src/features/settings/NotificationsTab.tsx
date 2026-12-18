@@ -1,16 +1,21 @@
 // Notification settings: Web Push for when Helium is closed, desktop
-// notifications and sounds while it is open, and the interface sound pack.
+// notifications and sounds while it is open, quiet hours, and the interface
+// sound pack.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { setQuietHours } from '../../api/notifications'
+import type { QuietHours } from '../../api/types'
 import { audioEngine } from '../../audio/engine'
 import type { SoundPack } from '../../audio/sounds'
 import { Section, SelectField, Slider, Switch } from '../../components/form'
-import { Alert, Button, Tag } from '../../components/ui'
+import { Alert, Button, Tag, TextField } from '../../components/ui'
 import { apiErrorText } from '../../i18n'
 import { disablePush, enablePush, pushSubscribed, pushSupport } from '../../pwa/push'
 import { usePrefs } from '../../stores/prefs'
+import { useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
+import { initialDraft, minutesToTime, timeToMinutes, timeZones, weekdayNames } from '../notifications/quietHours'
 
 type PermissionState = NotificationPermission | 'unsupported'
 
@@ -23,6 +28,7 @@ export function NotificationsTab() {
     <>
       <PushSection />
       <InAppSection />
+      <QuietHoursSection />
       <SoundsSection />
     </>
   )
@@ -127,6 +133,107 @@ function InAppSection() {
         onChange={(v) => update({ messageSounds: v })}
       />
       <p className="text-xs text-muted">{t('settings.notifications.dndHint')}</p>
+    </Section>
+  )
+}
+
+function QuietHoursSection() {
+  const { t, i18n } = useTranslation()
+  const saved = useRealtime((s) => s.quietHours)
+  const base = useMemo(() => initialDraft(saved), [saved])
+  const [draft, setDraft] = useState<QuietHours>(base)
+  const [busy, setBusy] = useState(false)
+  // Follow changes saved in another session.
+  const [seen, setSeen] = useState(base)
+  if (seen !== base) {
+    setSeen(base)
+    setDraft(base)
+  }
+  const zones = useMemo(() => timeZones(draft.timezone), [draft.timezone])
+  const days = useMemo(() => weekdayNames(i18n.language), [i18n.language])
+  const dirty = JSON.stringify(draft) !== JSON.stringify(base)
+  const sameTime = draft.start === draft.end
+  const noDays = draft.days === 0
+  const update = (patch: Partial<QuietHours>) => setDraft((d) => ({ ...d, ...patch }))
+
+  const save = async () => {
+    if (busy || sameTime || noDays) return
+    setBusy(true)
+    try {
+      const q = await setQuietHours(draft)
+      useRealtime.getState().apply('notifications.updated', { quiet_hours: q })
+      toast('settings.notifications.quietSaved', 'success')
+    } catch (err) {
+      toast('ui.errorWithReason', 'error', { reason: apiErrorText(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Section title={t('settings.notifications.quiet')} description={t('settings.notifications.quietHint')}>
+      <Switch label={t('settings.notifications.quietEnable')} checked={draft.enabled} onChange={(v) => update({ enabled: v })} />
+      <div className="grid gap-4 sm:grid-cols-3">
+        <TextField
+          label={t('settings.notifications.quietStart')}
+          type="time"
+          required
+          value={minutesToTime(draft.start)}
+          onChange={(e) => {
+            const v = timeToMinutes(e.target.value)
+            if (v !== null) update({ start: v })
+          }}
+        />
+        <TextField
+          label={t('settings.notifications.quietEnd')}
+          type="time"
+          required
+          value={minutesToTime(draft.end)}
+          error={sameTime ? t('settings.notifications.quietSameTime') : null}
+          onChange={(e) => {
+            const v = timeToMinutes(e.target.value)
+            if (v !== null) update({ end: v })
+          }}
+        />
+        <SelectField
+          label={t('settings.notifications.quietTimezone')}
+          value={draft.timezone}
+          onChange={(e) => update({ timezone: e.target.value })}
+          options={zones.map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))}
+        />
+      </div>
+      <fieldset>
+        <legend className="mb-1.5 text-xs font-semibold tracking-wide text-muted uppercase">{t('settings.notifications.quietDays')}</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {days.map((name, i) => {
+            const on = (draft.days & (1 << i)) !== 0
+            return (
+              <button
+                key={i}
+                type="button"
+                aria-pressed={on}
+                onClick={() => update({ days: draft.days ^ (1 << i) })}
+                className={`min-w-11 rounded-md border px-2.5 py-1.5 text-sm ${on ? 'border-accent bg-accent/15 text-text' : 'border-border text-muted hover:bg-surface-2'}`}
+              >
+                {name}
+              </button>
+            )
+          })}
+        </div>
+        <p className={`mt-1.5 text-xs ${noDays ? 'text-danger' : 'text-muted'}`}>
+          {noDays ? t('settings.notifications.quietNoDays') : t('settings.notifications.quietDaysHint')}
+        </p>
+      </fieldset>
+      <div className="flex justify-end gap-2">
+        {dirty && (
+          <Button variant="ghost" onClick={() => setDraft(base)}>
+            {t('app.cancel')}
+          </Button>
+        )}
+        <Button disabled={!dirty || sameTime || noDays} onClick={() => void save()}>
+          {t('ui.save')}
+        </Button>
+      </div>
     </Section>
   )
 }

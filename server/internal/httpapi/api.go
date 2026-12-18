@@ -124,6 +124,8 @@ func (a *API) Router() http.Handler {
 			r.Get("/volumes", a.listVolumes)
 			r.Put("/volumes/{userId}", a.putVolume)
 			r.Put("/avatar", a.setAvatar)
+			r.Get("/notifications", a.getNotificationSettings)
+			r.Put("/quiet-hours", a.putQuietHours)
 			r.Delete("/avatar", a.deleteAvatar)
 		})
 
@@ -144,6 +146,7 @@ func (a *API) Router() http.Handler {
 		r.Post("/api/channels/{id}/ack", a.ackMessages(false))
 		r.Get("/api/channels/{id}/pins", a.listPins(false))
 		r.Get("/api/channels/{id}/media", a.listMedia(false))
+		r.Put("/api/channels/{id}/notifications", a.putConversationNotifications(false))
 
 		r.Get("/api/dms", a.listDMs)
 		r.Post("/api/dms", a.openDM)
@@ -152,6 +155,7 @@ func (a *API) Router() http.Handler {
 		r.Post("/api/dms/{id}/ack", a.ackMessages(true))
 		r.Get("/api/dms/{id}/pins", a.listPins(true))
 		r.Get("/api/dms/{id}/media", a.listMedia(true))
+		r.Put("/api/dms/{id}/notifications", a.putConversationNotifications(true))
 
 		r.Get("/api/messages/{id}", a.getMessage)
 		r.Patch("/api/messages/{id}", a.editMessage)
