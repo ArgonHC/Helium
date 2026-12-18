@@ -18,6 +18,7 @@ type userView struct {
 	AccountStatus      string            `json:"account_status"`
 	IsGuest            bool              `json:"is_guest"`
 	GuestExpiresAt     *time.Time        `json:"guest_expires_at,omitempty"`
+	IsBot              bool              `json:"is_bot"`
 	PresencePreference string            `json:"presence"`
 	StatusText         *string           `json:"status_text"`
 	SocialLinks        map[string]string `json:"social_links"`
@@ -39,7 +40,7 @@ type userView struct {
 func viewUser(u *store.User) userView {
 	v := userView{
 		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Email: u.Email,
-		AccountStatus: u.AccountStatus, IsGuest: u.IsGuest, GuestExpiresAt: u.GuestExpiresAt,
+		AccountStatus: u.AccountStatus, IsGuest: u.IsGuest, GuestExpiresAt: u.GuestExpiresAt, IsBot: u.IsBot,
 		PresencePreference: u.PresencePreference, StatusText: u.StatusText, SocialLinks: u.SocialLinks, ReadReceipts: u.ReadReceipts, AvatarFileID: u.AvatarFileID,
 		Locale: u.Locale, TOTPEnabled: u.TOTPEnabled(), MFARequired: u.MFARequired,
 		HasPassword: u.PasswordHash != nil, ServerMuted: u.ServerMuted, ServerDeafened: u.ServerDeafened,

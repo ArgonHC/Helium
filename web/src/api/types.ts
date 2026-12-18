@@ -18,6 +18,7 @@ export interface SelfUser {
   account_status: string
   is_guest: boolean
   guest_expires_at?: ISODate
+  is_bot: boolean
   presence: PresencePreference
   status_text: string | null
   social_links: SocialLinks
@@ -48,6 +49,8 @@ export interface UserView {
   status_text: string | null
   social_links: SocialLinks
   is_guest: boolean
+  /** Bot accounts use the REST API with a token and never come online. */
+  is_bot: boolean
   role_ids: UUID[]
   presence: Presence
   /** Set while the user is timed out. */
@@ -200,6 +203,9 @@ export interface MessageView {
   channel_id?: UUID
   dm_id?: UUID
   author_id: UUID | null
+  /** Webhook messages have no author account but these two fields. */
+  webhook_id?: UUID
+  author_name?: string
   kind: MessageKind
   content: string
   reply_to_id: UUID | null

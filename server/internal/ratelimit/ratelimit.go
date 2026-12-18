@@ -35,6 +35,7 @@ var (
 	WSMessage      = Limit{Rate: 600, Period: time.Minute, Burst: 120}
 	CallInvite     = Limit{Rate: 10, Period: time.Minute, Burst: 5}
 	LinkPreview    = Limit{Rate: 60, Period: time.Minute, Burst: 20}
+	Webhook        = Limit{Rate: 30, Period: time.Minute, Burst: 10}
 )
 
 // GCRA: the bucket stores the theoretical arrival time (TAT) in ms.

@@ -121,9 +121,9 @@ The same picture as ASCII, for terminals:
 
 | Service | Image | Role | Exposure |
 |---|---|---|---|
-| `caddy` | `helium/caddy:local` (built: `caddy:2.11-alpine` + web app) | TLS termination, ACME, HTTP/3, security headers, static SPA | 80/tcp, 443/tcp, 443/udp |
-| `server` | `helium/server:local` (built: Go binary on Alpine) | API, signaling, SFU, workers | 50000/udp (media) |
-| `migrate` | `helium/server:local` | One-shot `helium migrate up` before `server` starts | none |
+| `caddy` | `ghcr.io/argonhc/helium-caddy:<version>` for releases, otherwise `helium/caddy:local` (built: `caddy:2.11-alpine` + web app) | TLS termination, ACME, HTTP/3, security headers, static SPA | 80/tcp, 443/tcp, 443/udp |
+| `server` | `ghcr.io/argonhc/helium-server:<version>` for releases, otherwise `helium/server:local` (built: Go binary on Alpine) | API, signaling, SFU, workers | 50000/udp (media) |
+| `migrate` | same image as `server` | One-shot `helium migrate up` before `server` starts | none |
 | `postgres` | `postgres:18-alpine` | Persistent data | internal network only |
 | `redis` | `redis:8-alpine` | Ephemeral state (rate limits, caches, MFA challenges) | internal network only |
 | `coturn` | `coturn/coturn:4.9-alpine` | STUN/TURN with time-limited credentials | 3478/tcp+udp, 50001-50200/udp |
@@ -474,7 +474,9 @@ abused to scan internal networks.
 | `turn` | TURN credential issuing |
 | `push` | Web Push (VAPID key derived from `ENCRYPTION_KEY`); skips users in do not disturb, in their quiet hours, or who muted the conversation |
 | `updates` | GitHub release checker |
-| `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders |
+| `backups` | Database backups from the admin panel and on a schedule, retention, off-site copies to S3 (SigV4) or WebDAV |
+| `metrics` | Prometheus text format writer and HTTP request counters for `/metrics` |
+| `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders, backup schedule |
 
 ### 6.3 WebSocket protocol
 
@@ -513,8 +515,15 @@ Messages are JSON envelopes:
 | `/api/channels/*` | tree, CRUD, permission overwrites, messages, read states |
 | `/api/dms/*` | DM conversations and messages |
 | `/api/files/*` | upload, download, delete |
-| `/api/admin/*` | users, roles, invites, settings, audit log, metrics, updates, backups |
+| `/api/admin/*` | users, roles, invites, settings, audit log, metrics, status, updates, backups and their schedule, webhooks, bots |
 | `/api/push/*` | Web Push subscriptions |
+| `/api/webhooks/{id}/{token}` | Incoming webhooks (the token in the URL authenticates) |
+| `/metrics` | Prometheus metrics, only with `HELIUM_METRICS_TOKEN` |
+
+Bot accounts send `Authorization: Bot <token>` instead of an access token.
+They may only read channels, users and messages, post, edit and delete their
+own messages, react and upload files; every other endpoint and the WebSocket
+answer `403 bot_forbidden` or refuse the token.
 
 ## 7. Frontend architecture
 
@@ -778,7 +787,8 @@ Token buckets in Redis (key: IP and/or user):
 | Uploads | 20/10 min per user, quotas per user and server |
 | Update check button | 1/min |
 | WebSocket messages | 50/s per connection, signaling 20/s |
-| API (general) | 300/min per user |
+| API (general) | 300/min per user (bot accounts included) |
+| Incoming webhooks | 30/min per webhook, plus 120/min per IP |
 
 Bans are checked at login, refresh, WebSocket connect and voice join; IP bans
 use `inet` containment (`<<=`) on CIDR ranges.
@@ -828,6 +838,7 @@ derived with HKDF-SHA-256:
 | `helium/v1/files-kek` | Wraps per-file data keys (AES-256-GCM) when upload encryption is on |
 | `helium/v1/vapid` | Seed of the Web Push VAPID P-256 key pair |
 | `helium/v1/token-hmac` | Signatures of file download links |
+| `helium/v1/backup-secrets` | AES-256-GCM encryption of the S3 secret key and WebDAV password of the backup schedule |
 | `helium/v1/jwt` (from `JWT_SECRET`) | Access token signatures |
 
 Ciphertexts carry a key version byte so keys can be rotated with
@@ -915,6 +926,9 @@ erDiagram
     users ||--o{ read_states : tracks
     users ||--o{ bans : "banned by"
     users ||--o{ files : uploads
+    users ||--o| bot_tokens : "signs in with"
+    channels ||--o{ webhooks : "posted into by"
+    webhooks ||--o{ messages : posts
 ```
 
 | Table | Purpose |
@@ -937,6 +951,7 @@ erDiagram
 | `user_settings`, `user_volume_overrides` | Client preferences and per-user volume (0-200 %) |
 | `push_subscriptions` | Web Push endpoints |
 | `notification_overrides`, `notification_prefs` | Notification level and mute per channel or DM, quiet hours |
+| `webhooks`, `bot_tokens` | Incoming webhooks per channel and tokens of bot accounts (`users.is_bot`), both stored as SHA-256 hashes |
 | `audit_log` | Append-only, hash-chained security log |
 
 Database roles: `POSTGRES_USER` (default `helium`) owns the schema and runs

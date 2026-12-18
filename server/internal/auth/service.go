@@ -856,6 +856,9 @@ func (s *Service) ChangePassword(ctx context.Context, u *store.User, sessionID, 
 // SetPasswordAdmin sets a password on behalf of an administrator (or the
 // CLI) and signs the user out everywhere.
 func (s *Service) SetPasswordAdmin(ctx context.Context, u *store.User, password string) error {
+	if u.IsBot {
+		return apperr.BadRequest("invalid_bot", "Bot accounts sign in with their token and have no password.")
+	}
 	if err := ValidatePassword(password, int(s.settings.Int(ctx, settings.PasswordMinLength, MinPasswordLength)), u.Username); err != nil {
 		return apperr.Invalid("password", err.Error())
 	}

@@ -11,7 +11,7 @@ import { formatTime } from '../lib/format'
 import { markdownToText } from '../lib/markdown'
 import { useMessages } from '../stores/messages'
 import { usePrefs } from '../stores/prefs'
-import { displayName, useRealtime } from '../stores/realtime'
+import { authorName, displayName, useRealtime } from '../stores/realtime'
 import { useSession } from '../stores/session'
 import { useToasts } from '../stores/toasts'
 import { conversationOf, decideNotification, inQuietHours, isMuted } from './notifyRules'
@@ -29,7 +29,7 @@ function trimBody(text: string): string {
 async function showDesktopNotification(msg: MessageView): Promise<void> {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
   const rt = useRealtime.getState()
-  const author = displayName(msg.author_id ? rt.users[msg.author_id] : undefined)
+  const author = authorName(msg, rt.users)
   const channel = msg.channel_id ? rt.channels[msg.channel_id] : undefined
   const title = channel ? i18n.t('notifications.inChannel', { name: author, channel: channel.name }) : author
   const text = markdownToText(msg.content, (id) => displayName(rt.users[id]))

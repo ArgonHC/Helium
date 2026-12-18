@@ -220,6 +220,7 @@ export function UsersPage() {
       render: (u) => (
         <span className="inline-flex flex-wrap gap-1">
           {u.is_guest && <Tag tone="warning">{t('users.guest')}</Tag>}
+          {u.is_bot && <Tag tone="accent">{t('users.bot')}</Tag>}
           <RoleTags ids={u.role_ids} roles={roleList} />
         </span>
       ),

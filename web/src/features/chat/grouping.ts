@@ -36,6 +36,7 @@ export function buildRows(items: LocalMessage[], lastReadId: string | null, self
       divider ||
       !prev ||
       prev.author_id !== m.author_id ||
+      prev.author_name !== m.author_name ||
       prev.kind !== 'default' ||
       m.kind !== 'default' ||
       (m.reply_to_id !== null && !opts.thread) ||

@@ -1,5 +1,6 @@
 // Package backups lists, creates, downloads and deletes the backups in the
-// shared backup directory for the admin panel.
+// shared backup directory for the admin panel, creates scheduled backups and
+// copies them to S3-compatible storage or WebDAV.
 //
 // The layout matches scripts/backup.sh: one directory per backup named
 // "<kind>-<YYYYmmdd-HHMMSS>" with database.dump (pg_dump custom format),
@@ -35,9 +36,18 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/keys"
 )
 
-// Kind of backups created by the admin panel (same as scripts/backup.sh
-// without options, so pruning with --keep treats them alike).
-const panelKind = "manual"
+// Kinds of backups made by the server: from the admin panel (same as
+// scripts/backup.sh without options, so pruning with --keep treats them
+// alike) and by the schedule (same as backup.sh --kind scheduled). The
+// manifest's source tells them apart from script backups; the schedule and
+// the script each prune only their own scheduled backups.
+const (
+	panelKind     = "manual"
+	ScheduledKind = "scheduled"
+
+	PanelSource    = "admin-panel"
+	ScheduleSource = "schedule"
+)
 
 // DumpFile is the database archive inside a backup directory.
 const DumpFile = "database.dump"
@@ -68,8 +78,8 @@ type Manifest struct {
 	Commit          string    `json:"commit"`
 	Database        string    `json:"database"`
 	IncludesUploads bool      `json:"includes_uploads"`
-	// Source is "admin-panel" for backups made by the server; scripts leave
-	// it empty.
+	// Source is "admin-panel" or "schedule" for backups made by the
+	// server; scripts leave it empty.
 	Source string `json:"source,omitempty"`
 }
 
@@ -251,35 +261,59 @@ func (m *Manager) Status() *Job {
 
 // Start begins a database backup in the background and returns its job.
 func (m *Manager) Start() (*Job, error) {
+	name, started, err := m.begin(panelKind)
+	if err != nil {
+		return nil, err
+	}
+	job := m.Status()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), createLimit)
+		defer cancel()
+		m.finish(name, started, m.create(ctx, name, panelKind, PanelSource, started))
+	}()
+	return job, nil
+}
+
+// CreateScheduled makes a scheduled backup and waits for it.
+func (m *Manager) CreateScheduled(ctx context.Context) (string, error) {
+	name, started, err := m.begin(ScheduledKind)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, createLimit)
+	defer cancel()
+	err = m.create(ctx, name, ScheduledKind, ScheduleSource, started)
+	m.finish(name, started, err)
+	return name, err
+}
+
+// begin reserves the backup directory and marks the job as running.
+func (m *Manager) begin(kind string) (string, time.Time, error) {
 	if !m.Available() {
-		return nil, ErrUnavailable
+		return "", time.Time{}, ErrUnavailable
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.job != nil && m.job.Running {
-		return nil, ErrRunning
+		return "", time.Time{}, ErrRunning
 	}
 	now := m.now().UTC()
-	name := panelKind + "-" + now.Format("20060102-150405")
+	name := kind + "-" + now.Format("20060102-150405")
 	if err := os.MkdirAll(m.dir, 0o700); err != nil {
-		return nil, fmt.Errorf("backups: create %s: %w", m.dir, err)
+		return "", time.Time{}, fmt.Errorf("backups: create %s: %w", m.dir, err)
 	}
 	if err := os.Mkdir(filepath.Join(m.dir, name), 0o700); err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			return nil, ErrRunning
+			return "", time.Time{}, ErrRunning
 		}
-		return nil, fmt.Errorf("backups: create %s: %w", name, err)
+		return "", time.Time{}, fmt.Errorf("backups: create %s: %w", name, err)
 	}
 	m.job = &Job{Name: name, Running: true, StartedAt: now}
-	job := *m.job
-	go m.run(name, now)
-	return &job, nil
+	return name, now, nil
 }
 
-func (m *Manager) run(name string, started time.Time) {
-	ctx, cancel := context.WithTimeout(context.Background(), createLimit)
-	defer cancel()
-	err := m.create(ctx, name, started)
+// finish records the result; a failed backup is removed.
+func (m *Manager) finish(name string, started time.Time, err error) {
 	finished := m.now().UTC()
 	m.mu.Lock()
 	m.job.Running = false
@@ -296,8 +330,36 @@ func (m *Manager) run(name string, started time.Time) {
 	m.log.Info("backup created", "backup", name, "duration", finished.Sub(started).Round(time.Millisecond))
 }
 
+// Prune deletes the oldest backups of a kind made by source so that keep
+// remain; backups made elsewhere (scripts) follow their own retention. It
+// returns the deleted names.
+func (m *Manager) Prune(kind, source string, keep int) ([]string, error) {
+	list, err := m.List()
+	if err != nil {
+		return nil, err
+	}
+	var deleted []string
+	n := 0
+	for _, b := range list {
+		if b.Kind != kind || b.Source != source {
+			continue
+		}
+		if n++; n <= keep {
+			continue
+		}
+		if err := m.Delete(b.Name); err != nil {
+			if errors.Is(err, ErrRunning) {
+				continue
+			}
+			return deleted, err
+		}
+		deleted = append(deleted, b.Name)
+	}
+	return deleted, nil
+}
+
 // create writes the dump, verifies it, and adds manifest and checksums.
-func (m *Manager) create(ctx context.Context, name string, started time.Time) error {
+func (m *Manager) create(ctx context.Context, name, kind, source string, started time.Time) error {
 	dir := filepath.Join(m.dir, name)
 	dsn, password, database, err := libpqURL(m.dbURL)
 	if err != nil {
@@ -322,8 +384,8 @@ func (m *Manager) create(ctx context.Context, name string, started time.Time) er
 		return fmt.Errorf("pg_restore --list: %w: %s", err, strings.TrimSpace(lastLine(stderr.Bytes())))
 	}
 	man := Manifest{
-		Format: 1, Kind: panelKind, CreatedAt: started.Truncate(time.Second), Version: m.version,
-		Commit: m.commit, Database: database, IncludesUploads: false, Source: "admin-panel",
+		Format: 1, Kind: kind, CreatedAt: started.Truncate(time.Second), Version: m.version,
+		Commit: m.commit, Database: database, IncludesUploads: false, Source: source,
 	}
 	raw, err := json.MarshalIndent(man, "", "  ")
 	if err != nil {

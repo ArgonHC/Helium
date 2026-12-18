@@ -78,9 +78,11 @@ RBAC, rate limiting, strict security headers and a tamper-evident audit log.
 <td valign="top">
 
 **🛠️ Easy to run**<br>
-One-command installer for all major Linux distributions, automatic
-Let's Encrypt certificates, admin dashboard with live metrics, update
-notifications, backups, invite links and moderation tools (timeouts, word filter, bans).
+One-command installer for all major Linux distributions with prebuilt
+multi-arch images, automatic Let's Encrypt certificates, admin dashboard with
+live metrics and status checks, Prometheus metrics, update notifications,
+scheduled backups with off-site copies (S3, WebDAV), invite links, webhooks
+and bot accounts, and moderation tools (timeouts, word filter, bans).
 
 </td>
 </tr>
@@ -167,8 +169,9 @@ The installer
    `POSTGRES_APP_PASSWORD`, `REDIS_PASSWORD`),
 5. checks DNS and port availability, offers to open the firewall ports in
    `ufw` or `firewalld`,
-6. builds and starts the stack, waits for the health checks and creates the
-   administrator account.
+6. pulls the published release images (amd64 or arm64, or builds them from
+   source when they are not available), starts the stack, waits for the
+   health checks and creates the administrator account.
 
 <details>
 <summary><b>Unattended installation</b></summary>
@@ -226,8 +229,8 @@ published on GitHub. Updating is one command:
 cd /opt/helium && sudo ./scripts/update.sh
 ```
 
-It backs up the database, `.env` and configuration first, rebuilds the
-containers, runs migrations, checks `/api/health` and **rolls back
+It backs up the database, `.env` and configuration first, pulls the new
+images, restarts the containers, runs migrations, checks `/api/health` and **rolls back
 automatically** if the new version does not come up healthy. Options, backups
 and restore are described in the [operations guide](docs/operations.md#updates).
 

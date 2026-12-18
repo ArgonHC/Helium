@@ -10,13 +10,13 @@ import { ConfirmDialog } from '../../components/Dialog'
 import { Icon } from '../../components/icons'
 import { Markdown, type MentionInfo } from '../../components/Markdown'
 import { Menu, MenuItem } from '../../components/Menu'
-import { Avatar, IconButton } from '../../components/ui'
+import { Avatar, BotTag, IconButton } from '../../components/ui'
 import { useMenu, type MenuAnchor } from '../../components/useMenu'
 import { apiErrorText, errorText } from '../../i18n'
 import { formatDateTime, formatTime } from '../../lib/format'
 import { markdownToText } from '../../lib/markdown'
 import { useMessages, type LocalMessage } from '../../stores/messages'
-import { displayName, useRealtime } from '../../stores/realtime'
+import { authorName, displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import { emojiByName, emojiLabel, encodeCustomEmojis, knownTokens } from '../emoji/custom'
 import { EmojiGlyph } from '../emoji/EmojiGlyph'
@@ -78,7 +78,8 @@ export const MessageItem = memo(function MessageItem({
   const [picker, setPicker] = useState<HTMLElement | null>(null)
   const own = m.author_id !== null && m.author_id === selfId
   const local = !!m.sendState
-  const name = m.kind === 'default' ? displayName(author) : t('chat.system')
+  const users = useRealtime((s) => s.users)
+  const name = m.kind === 'default' ? authorName(m, users) : t('chat.system')
   const mentioned = !own && (m.mentions_everyone || (selfId !== null && m.mentions.includes(selfId)))
 
   const remove = async () => {
@@ -109,6 +110,8 @@ export const MessageItem = memo(function MessageItem({
             <button type="button" onClick={(e) => userMenu.openFrom(e.currentTarget)} aria-label={t('users.actionsFor', { name })} className="rounded-full">
               <Avatar name={name} url={author?.avatar_url} size={40} />
             </button>
+          ) : m.kind === 'default' && m.webhook_id ? (
+            <Avatar name={name} size={40} />
           ) : (
             <span className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-3 text-muted">
               <Icon name={m.kind === 'call' ? 'phone' : 'info'} size={18} />
@@ -133,6 +136,7 @@ export const MessageItem = memo(function MessageItem({
               <span className="font-medium">{name}</span>
             )}
             {author?.is_guest && <span className="rounded bg-warning/20 px-1 text-[10px] font-semibold text-warning uppercase">{t('users.guest')}</span>}
+            {(author?.is_bot || m.webhook_id) && <BotTag />}
             <time className="text-xs text-faint" dateTime={m.created_at} title={formatDateTime(m.created_at, i18n.language)}>
               {formatDateTime(m.created_at, i18n.language)}
             </time>
@@ -300,11 +304,12 @@ function ReplyPreview({ id, lookup, onJump }: { id: string; lookup: (id: string)
     )
   }
   const text = markdownToText(target.content, (uid) => displayName(users[uid])) || (target.attachments.length > 0 ? t('chat.attachmentOnly') : '')
+  const name = authorName(target, users)
   return (
-    <button type="button" onClick={() => onJump(id)} className="flex max-w-full items-center gap-1.5 text-left text-xs text-muted hover:text-text" aria-label={t('chat.jumpToReply', { name: displayName(author) })}>
+    <button type="button" onClick={() => onJump(id)} className="flex max-w-full items-center gap-1.5 text-left text-xs text-muted hover:text-text" aria-label={t('chat.jumpToReply', { name })}>
       <Icon name="reply" size={12} className="shrink-0 -scale-x-100" />
-      <Avatar name={displayName(author)} url={author?.avatar_url} size={16} />
-      <span className="shrink-0 font-medium">{displayName(author)}</span>
+      <Avatar name={name} url={author?.avatar_url} size={16} />
+      <span className="shrink-0 font-medium">{name}</span>
       <span className="truncate">{text}</span>
     </button>
   )

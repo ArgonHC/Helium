@@ -19,7 +19,7 @@ import { emojiQuery, searchEmojis, withTone } from '../emoji/data'
 import { CustomEmojiImage } from '../emoji/EmojiGlyph'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import { useEmojiData, useEmojiPrefs } from '../emoji/store'
-import { displayName, useRealtime } from '../../stores/realtime'
+import { authorName, displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import type { Uploads } from './useUploads'
 
@@ -237,7 +237,6 @@ export function Composer({
     e.target.value = ''
   }
 
-  const replyAuthor = replyTo?.author_id ? users[replyTo.author_id] : undefined
   const canSend = (text.trim().length > 0 || uploads.items.some((u) => u.status === 'done')) && !uploads.busy
 
   return (
@@ -246,7 +245,7 @@ export function Composer({
         <div className="mb-2 flex items-center gap-2 rounded-md bg-surface-2 px-3 py-1.5 text-xs text-muted">
           <Icon name="reply" size={14} />
           <span className="truncate">
-            {t('chat.replyingTo', { name: displayName(replyAuthor) })}{' '}
+            {t('chat.replyingTo', { name: authorName(replyTo, users) })}{' '}
             <span className="text-text">{markdownToText(replyTo.content, (id) => displayName(users[id])).slice(0, 120)}</span>
           </span>
           <IconButton icon="close" size="sm" label={t('chat.cancelReply')} className="ml-auto" onClick={onCancelReply} />

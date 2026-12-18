@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base32"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -287,6 +288,37 @@ func TestIntegration(t *testing.T) {
 		t.Fatalf("followers after reset = %v", ids)
 	}
 
+	// --- Incoming webhooks and bot accounts.
+	var textChannel string
+	r = user.expect(user.do("GET", "/api/channels", nil), 200, "channels")
+	for _, c := range r.body["channels"].([]any) {
+		if ch := c.(map[string]any); ch["kind"] == "text" {
+			textChannel = str(ch, "id")
+			break
+		}
+	}
+	r = admin.expect(admin.do("POST", "/api/admin/webhooks", map[string]any{"channel_id": textChannel, "name": "CI"}), 201, "create webhook")
+	hookURL := strings.TrimPrefix(str(r.body, "url"), a.Config.PublicURL)
+	anon.expect(anon.do("POST", hookURL+"x", map[string]any{"content": "hi"}), 404, "webhook with wrong token")
+	anon.expect(anon.do("POST", hookURL, map[string]any{"text": "  "}), 422, "empty webhook message")
+	r = anon.expect(anon.do("POST", hookURL+"?wait=true", map[string]any{"text": "Deploy finished", "username": "GitHub"}), 200, "execute webhook")
+	if r.body["author_id"] != nil || str(r.body, "author_name") != "GitHub" || str(r.body, "webhook_id") == "" {
+		t.Fatalf("unexpected webhook message: %v", r.body)
+	}
+	r = admin.expect(admin.do("POST", "/api/admin/bots", map[string]any{"username": "deploy-bot"}), 201, "create bot")
+	botID := str(r.body["bot"].(map[string]any), "user_id")
+	bot := &client{t: t, base: base}
+	botAuth := []string{"Authorization", "Bot " + str(r.body, "token")}
+	r = bot.expect(bot.do("GET", "/api/users/me", nil, botAuth...), 200, "bot profile")
+	if r.body["user"].(map[string]any)["is_bot"] != true {
+		t.Fatalf("bot profile: %v", r.body)
+	}
+	bot.expect(bot.do("POST", "/api/channels/"+textChannel+"/messages", map[string]any{"content": "Beep"}, botAuth...), 201, "bot message")
+	bot.expect(bot.do("GET", "/api/admin/users", nil, botAuth...), 403, "bot outside its endpoints")
+	admin.expect(admin.do("POST", "/api/admin/users/"+botID+"/password", map[string]any{"password": "Bots-Never-Login-12"}), 400, "bot password")
+	admin.expect(admin.do("DELETE", "/api/admin/bots/"+botID+"/token", nil), 204, "revoke bot token")
+	bot.expect(bot.do("GET", "/api/users/me", nil, botAuth...), 401, "revoked bot token")
+
 	// --- Disabling revokes access immediately.
 	admin.expect(admin.do("POST", "/api/admin/users/"+alice+"/disable", nil), 200, "disable")
 	user.expect(user.do("GET", "/api/users/me", nil), 401, "disabled user token")
@@ -340,6 +372,38 @@ func TestIntegration(t *testing.T) {
 	admin.expect(admin.do("POST", "/api/admin/backups/not-a-backup/download", nil), 404, "invalid backup name")
 	admin.expect(admin.do("DELETE", "/api/admin/backups/"+backupName, nil), 204, "delete backup")
 	admin.expect(admin.do("DELETE", "/api/admin/backups/"+backupName, nil), 404, "delete missing backup")
+
+	// --- Backup schedule: validation, write-only secrets and the next run.
+	r = admin.expect(admin.do("GET", "/api/admin/backup-schedule", nil), 200, "backup schedule")
+	if r.body["schedule"].(map[string]any)["enabled"] != false || r.body["next_run_at"] != nil {
+		t.Fatalf("unexpected default schedule: %v", r.body)
+	}
+	schedule := map[string]any{
+		"enabled": true, "interval_hours": 24, "hour": 3, "keep": 7, "target": "s3", "remote_keep": 30,
+		"s3": map[string]any{"endpoint": "https://s3.example.com", "region": "eu-central-1", "bucket": "helium-backups", "access_key": "AKIDEXAMPLE"},
+	}
+	r = admin.expect(admin.do("PUT", "/api/admin/backup-schedule", schedule), 422, "S3 without secret key")
+	if str(r.body, "field") != "s3.secret_key" {
+		t.Fatalf("unexpected schedule error: %v", r.body)
+	}
+	schedule["s3_secret_key"] = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"
+	r = admin.expect(admin.do("PUT", "/api/admin/backup-schedule", schedule), 200, "save schedule")
+	if r.body["has_s3_secret_key"] != true || r.body["next_run_at"] == nil || strings.Contains(fmt.Sprint(r.body), "EXAMPLEKEY") {
+		t.Fatalf("unexpected saved schedule: %v", r.body)
+	}
+	delete(schedule, "s3_secret_key")
+	schedule["keep"] = 5
+	r = admin.expect(admin.do("PUT", "/api/admin/backup-schedule", schedule), 200, "keep stored secret")
+	if r.body["has_s3_secret_key"] != true || r.body["schedule"].(map[string]any)["keep"] != float64(5) {
+		t.Fatalf("stored secret was not kept: %v", r.body)
+	}
+
+	// --- Status overview and the Prometheus endpoint (off without a token).
+	r = admin.expect(admin.do("GET", "/api/admin/status", nil), 200, "status")
+	if checks := r.body["checks"].([]any); len(checks) < 4 || checks[0].(map[string]any)["status"] != "ok" {
+		t.Fatalf("unexpected status: %v", r.body)
+	}
+	anon.expect(anon.do("GET", "/metrics", nil), 404, "metrics without token configured")
 
 	// --- Problem details and security headers.
 	r = anon.expect(anon.do("GET", "/api/does-not-exist", nil), 404, "not found")

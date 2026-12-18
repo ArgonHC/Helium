@@ -220,6 +220,9 @@ type CreateUserInput struct {
 	GuestExpiresAt *time.Time
 	MFARequired    bool
 	CreatedBy      *string
+	// BotTokenHash makes the account a bot that signs in with this token
+	// (SHA-256) instead of a password.
+	BotTokenHash []byte
 }
 
 // CreateUser creates an active account directly.
@@ -235,6 +238,10 @@ func (s *Service) CreateUser(ctx context.Context, in CreateUserInput) (*store.Us
 	displayName, err := ValidateDisplayName(in.DisplayName)
 	if err != nil {
 		return nil, err
+	}
+	bot := len(in.BotTokenHash) > 0
+	if bot && (in.Password != "" || in.IsGuest || in.Email != "") {
+		return nil, apperr.BadRequest("invalid_bot", "Bot accounts have no password, e-mail or guest expiry.")
 	}
 	var hash *string
 	if in.Password != "" {
@@ -258,7 +265,7 @@ func (s *Service) CreateUser(ctx context.Context, in CreateUserInput) (*store.Us
 	err = s.store.InTx(ctx, func(tx *store.Store) error {
 		u, err := tx.CreateUser(ctx, store.NewUser{
 			Username: in.Username, Email: email, DisplayName: displayName, PasswordHash: hash,
-			AccountStatus: store.StatusActive, IsGuest: in.IsGuest, GuestExpiresAt: in.GuestExpiresAt,
+			AccountStatus: store.StatusActive, IsGuest: in.IsGuest, GuestExpiresAt: in.GuestExpiresAt, IsBot: bot,
 			MFARequired: in.MFARequired, CreatedBy: in.CreatedBy,
 			Locale: s.settings.String(ctx, settings.ServerDefaultLocale, "en"),
 		})
@@ -270,6 +277,11 @@ func (s *Service) CreateUser(ctx context.Context, in CreateUserInput) (*store.Us
 				return err
 			}
 		}
+		if bot {
+			if err := tx.SetBotToken(ctx, u.ID, in.BotTokenHash, in.CreatedBy); err != nil {
+				return err
+			}
+		}
 		created = u
 		return nil
 	})
@@ -277,7 +289,7 @@ func (s *Service) CreateUser(ctx context.Context, in CreateUserInput) (*store.Us
 		return nil, err
 	}
 	s.audit.Log(ctx, audit.Event{Action: "user.created", TargetType: "user", TargetID: created.ID,
-		Metadata: map[string]any{"username": created.Username, "roles": in.RoleIDs, "guest": in.IsGuest}})
+		Metadata: map[string]any{"username": created.Username, "roles": in.RoleIDs, "guest": in.IsGuest, "bot": bot}})
 	return created, nil
 }
 

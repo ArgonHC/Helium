@@ -3,7 +3,9 @@
 # Helium backend: a single static Go binary (API, signaling, SFU, workers,
 # migrations, admin CLI). Build context: repository root.
 
-FROM golang:1.27-alpine AS build
+# The build stage runs on the build machine and cross-compiles, so
+# multi-architecture images do not compile under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 WORKDIR /src/server
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 COPY server/go.mod server/go.sum ./
@@ -11,7 +13,10 @@ RUN --mount=type=cache,target=/root/go/pkg/mod go mod download
 COPY server/ ./
 COPY VERSION /src/VERSION
 ARG HELIUM_COMMIT=unknown
+ARG TARGETOS=linux
+ARG TARGETARCH
 RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    export GOOS="${TARGETOS}" GOARCH="${TARGETARCH:-$(go env GOARCH)}" && \
     VERSION="$(cat /src/VERSION)" && \
     BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" && \
     go build -ldflags "-s -w \

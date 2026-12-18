@@ -11,9 +11,9 @@
 #   -y, --yes          do not ask for confirmation
 #   -h, --help         show this help
 #
-# Steps: backup (pg_dump + .env + config) -> fetch release -> pull base images
-# -> rebuild -> start (migrations run automatically) -> health check ->
-# rollback on failure -> prune unused images.
+# Steps: backup (pg_dump + .env + config) -> fetch release -> pull images
+# (published release images, or build from source) -> start (migrations run
+# automatically) -> health check -> rollback on failure -> prune old images.
 set -Eeuo pipefail
 umask 077
 
@@ -143,7 +143,11 @@ rollback() {
 	backup_restore_database "$backup_dir"
 
 	export HELIUM_COMMIT="${prev_commit:0:12}"
-	if restore_image_snapshots; then
+	if [[ "$(env_get HELIUM_PULL_POLICY build)" != build ]]; then
+		# The restored .env names the previous release images; compose pulls
+		# them again if they were removed.
+		compose up -d --no-build --remove-orphans
+	elif restore_image_snapshots; then
 		compose up -d --no-build --remove-orphans
 	else
 		log_warn "No image snapshot found, rebuilding the previous version..."
@@ -305,8 +309,7 @@ main() {
 		export HELIUM_COMMIT="${target_commit:0:12}"
 		log_info "Pulling updated third-party images..."
 		pull_third_party_images || log_warn "Some images could not be pulled; continuing with the local copies."
-		log_info "Building Helium images..."
-		if ! build_images; then
+		if ! prepare_images "$target_ref" "$target_commit"; then
 			failed=1
 		else
 			log_info "Starting containers (database migrations run automatically)..."
@@ -340,6 +343,8 @@ main() {
 
 	# 5. Cleanup -----------------------------------------------------------------
 	log_info "Removing unused Docker images..."
+	remove_release_images "$(env_get HELIUM_SERVER_IMAGE)" "$(env_get HELIUM_CADDY_IMAGE)" \
+		"$(env_get HELIUM_SERVER_IMAGE "" "${backup_dir}/env")" "$(env_get HELIUM_CADDY_IMAGE "" "${backup_dir}/env")"
 	docker image prune -f >/dev/null || true
 
 	log_ok "Helium updated: ${current_version} -> $(local_version) (${target_commit:0:12})."

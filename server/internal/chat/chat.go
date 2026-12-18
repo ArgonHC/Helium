@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -101,7 +102,11 @@ type Service struct {
 	Log       *slog.Logger
 
 	filter wordFilter
+	sent   atomic.Uint64
 }
+
+// MessagesSent counts messages created since the server started.
+func (s *Service) MessagesSent() uint64 { return s.sent.Load() }
 
 // Actor is the user performing an action.
 type Actor struct {
@@ -366,6 +371,7 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 	if err != nil {
 		return nil, err
 	}
+	s.sent.Add(1)
 	v := s.View(m)
 	v.Nonce = in.Nonce
 	s.publishCreated(ctx, v, in.Target)
@@ -380,6 +386,48 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 	if embed && s.Previewer != nil {
 		if urls := extractURLs(content); len(urls) > 0 {
 			go s.attachPreviews(m.ID, in.Target, urls)
+		}
+	}
+	return &v, nil
+}
+
+// SendWebhook posts a message from an incoming webhook into its channel.
+// name overrides the webhook's name for this message. Webhook messages may
+// mention users but not everyone; the word filter does not apply because
+// administrators set webhooks up.
+func (s *Service) SendWebhook(ctx context.Context, hook *store.Webhook, name, content string) (*View, error) {
+	content, err := normalize(content)
+	if err != nil {
+		return nil, err
+	}
+	if content == "" {
+		return nil, ErrEmptyMessage
+	}
+	if c, ok := s.Channels.Get(hook.ChannelID); !ok || c.Kind != "text" {
+		return nil, apperr.ErrNotFound
+	}
+	if name == "" {
+		name = hook.Name
+	}
+	mentions, _ := parseMentions(content)
+	if mentions, err = s.validMentions(ctx, mentions, hook.ChannelID); err != nil {
+		return nil, err
+	}
+	target := store.Target{ChannelID: hook.ChannelID}
+	m, err := s.Store.CreateMessage(ctx, store.NewMessage{
+		Target: target, Kind: "default", Content: content, Mentions: mentions,
+		WebhookID: &hook.ID, AuthorName: &name,
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.sent.Add(1)
+	v := s.View(m)
+	s.publishCreated(ctx, v, target)
+	s.notify(Actor{Name: name}, v, target, mentions)
+	if s.Previewer != nil {
+		if urls := extractURLs(content); len(urls) > 0 {
+			go s.attachPreviews(m.ID, target, urls)
 		}
 	}
 	return &v, nil

@@ -13,6 +13,7 @@ export interface AdminUser {
   account_status: AccountStatus
   is_guest: boolean
   guest_expires_at?: ISODate
+  is_bot: boolean
   presence: PresencePreference
   status_text: string | null
   avatar_file_id: string | null
@@ -155,7 +156,7 @@ export interface BackupInfo {
   created_at: ISODate
   version: string
   commit: string
-  source: 'script' | 'admin-panel'
+  source: 'script' | 'admin-panel' | 'schedule'
   includes_uploads: boolean
   includes_config: boolean
   database_bytes: number
@@ -365,6 +366,32 @@ export function getMetrics(): Promise<Metrics> {
   return request('/api/admin/metrics')
 }
 
+export type CheckStatus = 'ok' | 'warning' | 'error' | 'off'
+
+export interface StatusCheck {
+  name: 'database' | 'redis' | 'disk' | 'backups' | 'updates' | 'metrics'
+  status: CheckStatus
+  latency_ms?: number
+  total_bytes?: number
+  free_bytes?: number
+  /** backups: newest complete backup; updates: last check. */
+  at?: ISODate
+  scheduled?: boolean
+  /** updates: the newer release. */
+  version?: string
+  error?: string
+}
+
+export interface ServerStatus {
+  status: CheckStatus
+  checked_at: ISODate
+  checks: StatusCheck[]
+}
+
+export function getServerStatus(): Promise<ServerStatus> {
+  return request('/api/admin/status')
+}
+
 // ---------------------------------------------------------------------------
 // Backups
 // ---------------------------------------------------------------------------
@@ -384,4 +411,66 @@ export function backupDownloadUrl(name: string): Promise<{ url: string; expires_
 
 export function deleteBackup(name: string): Promise<void> {
   return request(`/api/admin/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
+}
+
+// ---------------------------------------------------------------------------
+// Backup schedule and off-site copies
+// ---------------------------------------------------------------------------
+
+export type BackupTarget = 'none' | 's3' | 'webdav'
+
+export interface BackupSchedule {
+  enabled: boolean
+  interval_hours: number
+  /** First run of the day (0-23) in the server's time zone. */
+  hour: number
+  keep: number
+  target: BackupTarget
+  /** Copies kept remotely; 0 keeps all. */
+  remote_keep: number
+  s3: { endpoint: string; region: string; bucket: string; prefix: string; access_key: string; path_style: boolean }
+  webdav: { url: string; username: string }
+  updated_at?: ISODate
+}
+
+export interface BackupScheduleState {
+  last_run_at: ISODate | null
+  last_backup?: string
+  last_success_at: ISODate | null
+  last_error?: string
+  last_upload_at: ISODate | null
+  last_upload_error?: string
+}
+
+export interface BackupScheduleView {
+  schedule: BackupSchedule
+  has_s3_secret_key: boolean
+  has_webdav_password: boolean
+  state: BackupScheduleState
+  running: boolean
+  next_run_at: ISODate | null
+  time_zone: string
+  available: boolean
+}
+
+/** Secrets are write-only: null keeps the stored value. */
+export interface BackupScheduleInput extends BackupSchedule {
+  s3_secret_key: string | null
+  webdav_password: string | null
+}
+
+export function getBackupSchedule(): Promise<BackupScheduleView> {
+  return request('/api/admin/backup-schedule')
+}
+
+export function saveBackupSchedule(input: BackupScheduleInput): Promise<BackupScheduleView> {
+  return request('/api/admin/backup-schedule', { method: 'PUT', body: { ...input } })
+}
+
+export function testBackupSchedule(input: BackupScheduleInput): Promise<void> {
+  return request('/api/admin/backup-schedule/test', { method: 'POST', body: { ...input } })
+}
+
+export function runBackupSchedule(): Promise<void> {
+  return request('/api/admin/backup-schedule/run', { method: 'POST', body: {} })
 }

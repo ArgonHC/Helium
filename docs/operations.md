@@ -71,12 +71,29 @@ sudo ./scripts/update.sh --rollback # undo the last update
 ```
 
 `update.sh` creates a backup (`backups/pre-update-<timestamp>/` with database
-dump, `.env` and configuration), checks out the new release, pulls base images,
-rebuilds and restarts the containers, runs database migrations, checks
-`/api/health` and **rolls back automatically** (code, images and database) if
-the new version does not come up healthy. Finally it prunes unused images.
+dump, `.env` and configuration), checks out the new release, pulls the images,
+restarts the containers, runs database migrations, checks `/api/health` and
+**rolls back automatically** (code, images and database) if the new version
+does not come up healthy. Finally it removes images that are no longer needed
+(it keeps the previous version for `--rollback`).
 Use `--version vX.Y.Z` for a specific release and `--channel main` to follow the
 development branch (not recommended for production).
+
+### Images
+
+Every release publishes multi-architecture images (amd64 and arm64) to the
+GitHub Container Registry:
+
+- `ghcr.io/argonhc/helium-server:<version>`
+- `ghcr.io/argonhc/helium-caddy:<version>` (Caddy with the web app)
+
+`install.sh` and `update.sh` use them for releases, which avoids building on
+the server. They check that the image was built from the release commit and
+build from source instead when the images are missing or do not match. The
+images in use are recorded in `.env` (`HELIUM_SERVER_IMAGE`,
+`HELIUM_CADDY_IMAGE`, `HELIUM_PULL_POLICY`), so `docker compose up -d` keeps
+running the same version. Set `HELIUM_IMAGES=build` to always build from
+source; the `main` channel always builds.
 
 ## Backups and restore
 
@@ -86,17 +103,75 @@ sudo ./scripts/backup.sh --no-uploads       # without uploaded files
 sudo ./scripts/restore.sh backups/manual-20260101-033000 --with-uploads
 ```
 
-Schedule daily backups:
+Backups are stored in `/opt/helium/backups` (mode 0700). The `env` file
+inside each script backup contains all secrets: treat backups as sensitive
+data. The admin dashboard lists backups, creates new ones and offers signed
+downloads; restoring always uses `restore.sh`.
+
+### Automatic backups and off-site copies
+
+In **Administration → Backups → Automatic backups** the server backs up the
+database on a schedule (for example every 24 hours from 03:00 server time),
+keeps the newest backups and copies each one off the server:
+
+- **S3-compatible storage** (AWS S3, Cloudflare R2, Backblaze B2, Wasabi,
+  MinIO, ...): endpoint URL, region, bucket, optional folder prefix and an
+  access key that may write, list and delete objects in that bucket. Enable
+  path-style addressing for MinIO.
+- **WebDAV** (Nextcloud, ownCloud, Synology, Hetzner Storage Box, ...): the
+  URL of the target folder, for example
+  `https://cloud.example.com/remote.php/dav/files/<user>/helium/`, with an
+  app password.
+
+"Test connection" writes and deletes a small file. Each backup is uploaded
+as `<backup name>.tar`; the oldest copies beyond the configured number are
+deleted. These backups contain the database only, not uploads or `.env`, so
+keep a copy of `.env` in a safe place. Use a private bucket or folder: the
+dump contains all messages and account data.
+
+To restore an off-site copy, download the `.tar` file to the server and run:
+
+```bash
+cd /opt/helium && sudo tar -xf scheduled-20261218-030000.tar -C backups/
+sudo ./scripts/restore.sh backups/scheduled-20261218-030000
+```
+
+Full backups with uploads and configuration still come from the script,
+for example with cron:
 
 ```bash
 echo "30 3 * * * root /opt/helium/scripts/backup.sh --kind scheduled --quiet" | sudo tee /etc/cron.d/helium-backup
 ```
 
-Backups are stored in `/opt/helium/backups` (mode 0700). Copy them off the
-server regularly, for example with `rsync` or `restic`. The `env` file inside
-each backup contains all secrets: treat backups as sensitive data. The admin
-dashboard lists backups, creates new ones and offers signed downloads;
-restoring always uses `restore.sh`.
+## Monitoring
+
+**Administration → Overview** shows a status list (database, Redis, disk
+space, backups, updates, metrics endpoint) and live load figures. For
+external monitoring:
+
+- `GET https://<domain>/api/health` answers `200` when the database and
+  Redis are reachable and `503` otherwise (for uptime checks).
+- `GET https://<domain>/metrics` serves Prometheus metrics once
+  `HELIUM_METRICS_TOKEN` is set in `.env` (at least 24 characters, for
+  example `openssl rand -hex 32`, then `docker compose up -d`). Without the
+  token the endpoint does not exist.
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: helium
+    scheme: https
+    metrics_path: /metrics
+    authorization:
+      credentials: <HELIUM_METRICS_TOKEN>
+    static_configs:
+      - targets: ["chat.example.com"]
+```
+
+Useful alerts: `helium_disk_free_bytes / helium_disk_size_bytes < 0.1`,
+`time() - helium_backup_last_success_timestamp_seconds > 2 * 86400`,
+`helium_backup_schedule_failing == 1` and `helium_update_available == 1`.
+The full list of metrics is in [api.md](api.md#metrics).
 
 ## Administration CLI
 

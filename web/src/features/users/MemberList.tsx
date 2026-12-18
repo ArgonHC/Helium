@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { Permission, hasPermission } from '../../api/permissions'
 import type { RoleView, UserView } from '../../api/types'
 import { Icon } from '../../components/icons'
-import { IconButton } from '../../components/ui'
+import { BotTag, IconButton } from '../../components/ui'
 import { useMenu } from '../../components/useMenu'
 import { formatDateTime, roleColor } from '../../lib/format'
 import { displayName, timeoutEnd, useRealtime } from '../../stores/realtime'
@@ -174,6 +174,7 @@ function Member({ user, roles, layout }: { user: UserView; roles: Record<string,
             <span className="truncate text-sm font-medium" style={{ color: nameColor ?? undefined }}>
               {name}
             </span>
+            {user.is_bot && <BotTag />}
             {inVoice && <Icon name="volume" size={14} className="text-success" />}
             {timeoutText && (
               <span className="text-warning" role="img" aria-label={timeoutText}>

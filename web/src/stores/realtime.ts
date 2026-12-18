@@ -354,6 +354,11 @@ export function displayName(user: Pick<UserView, 'username' | 'display_name'> | 
   return user.display_name?.trim() || user.username
 }
 
+/** The name shown for a message: the webhook's name or the author's. */
+export function authorName(m: Pick<MessageView, 'author_id' | 'author_name'>, users: Record<string, UserView>): string {
+  return m.author_name || displayName(m.author_id ? users[m.author_id] : undefined)
+}
+
 export interface ChannelNode {
   channel: ChannelView
   children: ChannelNode[]

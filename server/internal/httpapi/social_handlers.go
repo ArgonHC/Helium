@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"runtime"
-	"syscall"
 	"time"
 
 	"github.com/ArgonHC/Helium/server/internal/apperr"
@@ -102,10 +101,8 @@ func (a *API) adminMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	disk := map[string]any{}
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(a.Config.DataDir, &st); err == nil {
-		disk["total_bytes"] = st.Blocks * uint64(st.Bsize)
-		disk["free_bytes"] = st.Bavail * uint64(st.Bsize)
+	if total, free, ok := a.diskSpace(); ok {
+		disk["total_bytes"], disk["free_bytes"] = total, free
 	}
 	ps := a.Store.Pool().Stat()
 	pool := map[string]any{

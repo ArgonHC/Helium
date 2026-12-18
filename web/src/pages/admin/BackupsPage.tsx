@@ -1,6 +1,7 @@
 // Backups: start a backup, follow its progress, download the database dump
-// through a short-lived signed link and delete old backups. Restoring is
-// done on the host with scripts/restore.sh.
+// through a short-lived signed link, delete old backups and schedule
+// automatic backups with off-site copies. Restoring is done on the host with
+// scripts/restore.sh.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -14,6 +15,7 @@ import { apiErrorText } from '../../i18n'
 import { formatBytes, formatDateTime } from '../../lib/format'
 import { toast } from '../../stores/toasts'
 import { AdminPage, SectionGuard } from './AdminLayout'
+import { BackupScheduleSection } from './BackupSchedule'
 
 const BACKUPS_KEY = ['admin', 'backups'] as const
 
@@ -150,6 +152,7 @@ export function BackupsPage() {
         )}
         <DataTable label={t('admin.sections.backups')} rows={data?.backups ?? []} columns={columns} rowKey={(b) => b.name} loading={list.isLoading} empty={t('admin.backups.none')} />
         <p className="text-xs text-muted">{t('admin.backups.restoreHint')}</p>
+        <BackupScheduleSection onRun={() => void qc.invalidateQueries({ queryKey: BACKUPS_KEY })} />
         {removing && (
           <ConfirmDialog
             title={t('admin.backups.deleteTitle', { name: removing.name })}

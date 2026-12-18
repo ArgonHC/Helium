@@ -1,5 +1,6 @@
-// Dashboard overview: live load (users, connections, voice, media traffic),
-// resource meters (disk, database pool) and build/system details.
+// Dashboard overview: status checks, live load (users, connections, voice,
+// media traffic), resource meters (disk, database pool) and build/system
+// details.
 
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
@@ -12,6 +13,7 @@ import { apiErrorText } from '../../i18n'
 import { formatBytes, formatDateTime, formatDuration } from '../../lib/format'
 import { useRealtime } from '../../stores/realtime'
 import { AdminPage, SectionGuard } from './AdminLayout'
+import { StatusChecks } from './StatusChecks'
 
 const POLL_MS = 10_000
 
@@ -202,7 +204,12 @@ export function OverviewPage() {
   return (
     <SectionGuard section="overview">
       <AdminPage title={t('admin.sections.overview')} description={t('admin.overview.description')}>
-        {hasPermission(perms, Permission.ManageServer) && <LiveMetrics />}
+        {hasPermission(perms, Permission.ManageServer) && (
+          <>
+            <StatusChecks />
+            <LiveMetrics />
+          </>
+        )}
         <SystemDetails />
       </AdminPage>
     </SectionGuard>
