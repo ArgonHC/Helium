@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base32"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -340,6 +341,31 @@ func TestIntegration(t *testing.T) {
 	admin.expect(admin.do("POST", "/api/admin/backups/not-a-backup/download", nil), 404, "invalid backup name")
 	admin.expect(admin.do("DELETE", "/api/admin/backups/"+backupName, nil), 204, "delete backup")
 	admin.expect(admin.do("DELETE", "/api/admin/backups/"+backupName, nil), 404, "delete missing backup")
+
+	// --- Backup schedule: validation, write-only secrets and the next run.
+	r = admin.expect(admin.do("GET", "/api/admin/backup-schedule", nil), 200, "backup schedule")
+	if r.body["schedule"].(map[string]any)["enabled"] != false || r.body["next_run_at"] != nil {
+		t.Fatalf("unexpected default schedule: %v", r.body)
+	}
+	schedule := map[string]any{
+		"enabled": true, "interval_hours": 24, "hour": 3, "keep": 7, "target": "s3", "remote_keep": 30,
+		"s3": map[string]any{"endpoint": "https://s3.example.com", "region": "eu-central-1", "bucket": "helium-backups", "access_key": "AKIDEXAMPLE"},
+	}
+	r = admin.expect(admin.do("PUT", "/api/admin/backup-schedule", schedule), 422, "S3 without secret key")
+	if str(r.body, "field") != "s3.secret_key" {
+		t.Fatalf("unexpected schedule error: %v", r.body)
+	}
+	schedule["s3_secret_key"] = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"
+	r = admin.expect(admin.do("PUT", "/api/admin/backup-schedule", schedule), 200, "save schedule")
+	if r.body["has_s3_secret_key"] != true || r.body["next_run_at"] == nil || strings.Contains(fmt.Sprint(r.body), "EXAMPLEKEY") {
+		t.Fatalf("unexpected saved schedule: %v", r.body)
+	}
+	delete(schedule, "s3_secret_key")
+	schedule["keep"] = 5
+	r = admin.expect(admin.do("PUT", "/api/admin/backup-schedule", schedule), 200, "keep stored secret")
+	if r.body["has_s3_secret_key"] != true || r.body["schedule"].(map[string]any)["keep"] != float64(5) {
+		t.Fatalf("stored secret was not kept: %v", r.body)
+	}
 
 	// --- Problem details and security headers.
 	r = anon.expect(anon.do("GET", "/api/does-not-exist", nil), 404, "not found")

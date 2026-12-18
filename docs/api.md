@@ -226,6 +226,10 @@ log.
 | POST | `/backups` | MANAGE_BACKUPS | Starts a database backup in the background → `202 {job: {name, running, started_at, finished_at?, error?}}`; `409 backup_running`, `503 backup_unavailable` |
 | POST | `/backups/{name}/download` | MANAGE_BACKUPS | `{url, expires_at}`: signed link to the database dump, valid 5 minutes |
 | DELETE | `/backups/{name}` | MANAGE_BACKUPS | Deletes the backup directory |
+| GET | `/backup-schedule` | MANAGE_BACKUPS | ScheduleView (below) |
+| PUT | `/backup-schedule` | MANAGE_BACKUPS | Schedule plus `s3_secret_key?`, `webdav_password?` → ScheduleView; `422 validation_failed` with `field` |
+| POST | `/backup-schedule/test` | MANAGE_BACKUPS | Same body as PUT (not saved): writes, lists and deletes a test file at the target → 204; `422 backup_target_failed` with the storage error |
+| POST | `/backup-schedule/run` | MANAGE_BACKUPS | Runs the schedule now (backup, pruning, upload) → 202; `409 backup_running` |
 
 Backups made in the admin panel contain the database dump (`pg_dump`
 custom format, verified with `pg_restore --list`), `manifest.json` and
@@ -233,6 +237,24 @@ custom format, verified with `pg_restore --list`), `manifest.json` and
 CLI task (`scripts/restore.sh`). The signed dump link
 (`GET /api/backups/{name}/dump?exp=&sig=`) needs no bearer token, like file
 downloads.
+
+Schedule: `{enabled, interval_hours: 1-168, hour: 0-23, keep: 1-100, target:
+none|s3|webdav, remote_keep: 0-1000 (0 keeps all), s3: {endpoint, region,
+bucket, prefix, access_key, path_style}, webdav: {url, username}, updated_at}`.
+Runs are aligned to `hour` in the server's time zone (`TZ`): every
+`interval_hours` from that hour, the first one after the schedule was saved.
+A run creates a backup of kind `scheduled` (source `schedule`), deletes the
+oldest scheduled backups beyond `keep`, uploads the new one as
+`<prefix><name>.tar` (S3, signature V4, single PUT up to 5 GiB) or
+`<url><name>.tar` (WebDAV, the folder is created if missing) and deletes
+remote copies beyond `remote_keep`. The archive holds the backup directory
+(`database.dump`, `manifest.json`, `SHA256SUMS`). The secret key and the
+WebDAV password are encrypted with a key derived from `ENCRYPTION_KEY` and
+never returned; omit them (or send null) to keep the stored values.
+
+ScheduleView: `{schedule, has_s3_secret_key, has_webdav_password, state:
+{last_run_at, last_backup?, last_success_at, last_error?, last_upload_at,
+last_upload_error?}, running, next_run_at, time_zone, available}`.
 
 ### Server settings
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
+	"github.com/ArgonHC/Helium/server/internal/backups"
 	"github.com/ArgonHC/Helium/server/internal/files"
 	"github.com/ArgonHC/Helium/server/internal/settings"
 	"github.com/ArgonHC/Helium/server/internal/store"
@@ -30,6 +31,8 @@ type Workers struct {
 	OnTimeoutExpired func(userID string)
 	// OnEventReminders delivers event reminders that are due.
 	OnEventReminders func(ctx context.Context, due []store.DueReminder)
+	// BackupSchedule starts scheduled backups when they are due.
+	BackupSchedule *backups.Scheduler
 }
 
 // Start launches all jobs; they stop when ctx is cancelled.
@@ -38,6 +41,9 @@ func (w *Workers) Start(ctx context.Context, wg *sync.WaitGroup) {
 	w.every(ctx, wg, "guest-expiry", time.Minute, w.expireGuests)
 	w.every(ctx, wg, "timeout-expiry", 15*time.Second, w.expireTimeouts)
 	w.every(ctx, wg, "event-reminders", 30*time.Second, w.sendReminders)
+	if w.BackupSchedule != nil {
+		w.every(ctx, wg, "backup-schedule", time.Minute, w.BackupSchedule.Tick)
+	}
 	if w.Files != nil {
 		w.every(ctx, wg, "message-retention", time.Hour, w.purgeMessages)
 		w.every(ctx, wg, "file-expiry", 10*time.Minute, w.expireFiles)

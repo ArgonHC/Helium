@@ -59,6 +59,7 @@ type API struct {
 	SFU      *sfu.SFU
 	TURN     *turn.Issuer
 	Backups  *backups.Manager
+	Schedule *backups.Scheduler
 }
 
 // Router builds the HTTP handler.
@@ -241,6 +242,10 @@ func (a *API) Router() http.Handler {
 			r.With(a.require(rbac.ManageBackups)).Post("/backups", a.adminCreateBackup)
 			r.With(a.require(rbac.ManageBackups)).Post("/backups/{name}/download", a.adminBackupDownloadURL)
 			r.With(a.require(rbac.ManageBackups)).Delete("/backups/{name}", a.adminDeleteBackup)
+			r.With(a.require(rbac.ManageBackups)).Get("/backup-schedule", a.adminGetSchedule)
+			r.With(a.require(rbac.ManageBackups)).Put("/backup-schedule", a.adminPutSchedule)
+			r.With(a.require(rbac.ManageBackups)).Post("/backup-schedule/test", a.adminTestSchedule)
+			r.With(a.require(rbac.ManageBackups)).Post("/backup-schedule/run", a.adminRunSchedule)
 		})
 	})
 	return r

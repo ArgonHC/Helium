@@ -103,17 +103,45 @@ sudo ./scripts/backup.sh --no-uploads       # without uploaded files
 sudo ./scripts/restore.sh backups/manual-20260101-033000 --with-uploads
 ```
 
-Schedule daily backups:
+Backups are stored in `/opt/helium/backups` (mode 0700). The `env` file
+inside each script backup contains all secrets: treat backups as sensitive
+data. The admin dashboard lists backups, creates new ones and offers signed
+downloads; restoring always uses `restore.sh`.
+
+### Automatic backups and off-site copies
+
+In **Administration → Backups → Automatic backups** the server backs up the
+database on a schedule (for example every 24 hours from 03:00 server time),
+keeps the newest backups and copies each one off the server:
+
+- **S3-compatible storage** (AWS S3, Cloudflare R2, Backblaze B2, Wasabi,
+  MinIO, ...): endpoint URL, region, bucket, optional folder prefix and an
+  access key that may write, list and delete objects in that bucket. Enable
+  path-style addressing for MinIO.
+- **WebDAV** (Nextcloud, ownCloud, Synology, Hetzner Storage Box, ...): the
+  URL of the target folder, for example
+  `https://cloud.example.com/remote.php/dav/files/<user>/helium/`, with an
+  app password.
+
+"Test connection" writes and deletes a small file. Each backup is uploaded
+as `<backup name>.tar`; the oldest copies beyond the configured number are
+deleted. These backups contain the database only, not uploads or `.env`, so
+keep a copy of `.env` in a safe place. Use a private bucket or folder: the
+dump contains all messages and account data.
+
+To restore an off-site copy, download the `.tar` file to the server and run:
+
+```bash
+cd /opt/helium && sudo tar -xf scheduled-20261218-030000.tar -C backups/
+sudo ./scripts/restore.sh backups/scheduled-20261218-030000
+```
+
+Full backups with uploads and configuration still come from the script,
+for example with cron:
 
 ```bash
 echo "30 3 * * * root /opt/helium/scripts/backup.sh --kind scheduled --quiet" | sudo tee /etc/cron.d/helium-backup
 ```
-
-Backups are stored in `/opt/helium/backups` (mode 0700). Copy them off the
-server regularly, for example with `rsync` or `restic`. The `env` file inside
-each backup contains all secrets: treat backups as sensitive data. The admin
-dashboard lists backups, creates new ones and offers signed downloads;
-restoring always uses `restore.sh`.
 
 ## Administration CLI
 

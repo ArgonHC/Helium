@@ -54,6 +54,7 @@ type App struct {
 	OIDC     *oidc.Service
 	Updates  *updates.Checker
 	Backups  *backups.Manager
+	Schedule *backups.Scheduler
 
 	// Real-time services, created by InitRealtime.
 	Channels *channels.Service
@@ -123,6 +124,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		Dir: cfg.BackupDir, DatabaseURL: cfg.DatabaseURL, RootKey: cfg.EncryptionKey,
 		Version: version.Version, Commit: version.Commit, Log: log,
 	})
+	if a.Schedule, err = backups.NewScheduler(a.Backups, a.Settings, cfg.EncryptionKey, log); err != nil {
+		a.Close()
+		return nil, err
+	}
 	a.Updates = updates.NewChecker(a.Settings, log, updates.Options{
 		Repository: cfg.UpdateRepository, Token: cfg.GitHubToken, CurrentVersion: version.Version,
 		Notify: func(ctx context.Context, current string, r updates.Release) {
@@ -195,7 +200,7 @@ func (a *App) api() *httpapi.API {
 			Config: a.Config, Store: a.Store, Redis: a.Redis, Auth: a.Auth, Passkeys: a.Passkeys, OIDC: a.OIDC,
 			Settings: a.Settings, Audit: a.Audit, Updates: a.Updates, Limiter: a.Limiter, Log: a.Log, Started: time.Now(),
 			Channels: a.Channels, Chat: a.Chat, Files: a.Files, Hub: a.Hub, Push: a.Push, SFU: a.SFU, TURN: a.TURN,
-			Backups: a.Backups,
+			Backups: a.Backups, Schedule: a.Schedule,
 		}
 	})
 	return a.apiInst
@@ -234,6 +239,7 @@ func (a *App) Serve(ctx context.Context) error {
 		OnGuestExpired:   func(id string) { a.Hub.UserRemoved(id, "guest_expired") },
 		OnTimeoutExpired: func(id string) { a.Hub.UserChanged(context.Background(), id) },
 		OnEventReminders: a.Hub.SendEventReminders,
+		BackupSchedule:   a.Schedule,
 	}
 	w.Start(wctx, &wg)
 

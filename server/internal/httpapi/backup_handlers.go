@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"mime"
 	"net/http"
@@ -101,4 +102,120 @@ func (a *API) downloadBackup(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("Cache-Control", "no-store")
 	http.ServeContent(w, r, "", st.ModTime(), f)
+}
+
+// ---------------------------------------------------------------------------
+// Backup schedule and off-site copies
+// ---------------------------------------------------------------------------
+
+// scheduleRequest is a schedule with its secrets, which are write-only:
+// null keeps the stored value.
+type scheduleRequest struct {
+	backups.Schedule
+	S3SecretKey    *string `json:"s3_secret_key"`
+	WebDAVPassword *string `json:"webdav_password"`
+}
+
+func (a *API) scheduleView(r *http.Request, sc backups.Schedule) map[string]any {
+	st := a.Schedule.State(r.Context())
+	return map[string]any{
+		"schedule":            sc,
+		"has_s3_secret_key":   sc.S3.SecretKey != "",
+		"has_webdav_password": sc.WebDAV.Password != "",
+		"state":               st,
+		"running":             a.Schedule.Running(),
+		"next_run_at":         a.Schedule.Next(sc, st),
+		"time_zone":           time.Local.String(),
+		"available":           a.Backups.Available(),
+	}
+}
+
+func scheduleError(err error) error {
+	var se *backups.ScheduleError
+	if errors.As(err, &se) {
+		return apperr.Invalid(se.Field, se.Message)
+	}
+	return err
+}
+
+// mergeSchedule applies a request to the stored schedule's secrets.
+func (a *API) mergeSchedule(r *http.Request, w http.ResponseWriter) (backups.Schedule, error) {
+	stored, err := a.Schedule.Load(r.Context())
+	if err != nil {
+		return backups.Schedule{}, err
+	}
+	var req scheduleRequest
+	if err := decode(w, r, &req); err != nil {
+		return backups.Schedule{}, err
+	}
+	sc := req.Schedule
+	sc.S3.SecretKey, sc.WebDAV.Password = stored.S3.SecretKey, stored.WebDAV.Password
+	if req.S3SecretKey != nil {
+		sc.S3.SecretKey = *req.S3SecretKey
+	}
+	if req.WebDAVPassword != nil {
+		sc.WebDAV.Password = *req.WebDAVPassword
+	}
+	return sc, nil
+}
+
+func (a *API) adminGetSchedule(w http.ResponseWriter, r *http.Request) {
+	sc, err := a.Schedule.Load(r.Context())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.scheduleView(r, sc))
+}
+
+func (a *API) adminPutSchedule(w http.ResponseWriter, r *http.Request) {
+	sc, err := a.mergeSchedule(r, w)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	saved, err := a.Schedule.Save(r.Context(), sc)
+	if err != nil {
+		a.fail(w, r, scheduleError(err))
+		return
+	}
+	a.Audit.Log(r.Context(), audit.Event{Action: "backup.schedule_updated", TargetType: "backup_schedule",
+		Metadata: map[string]any{"enabled": saved.Enabled, "interval_hours": saved.IntervalHours, "target": saved.Target}})
+	writeJSON(w, http.StatusOK, a.scheduleView(r, saved))
+}
+
+// adminTestSchedule checks the remote target of the submitted (unsaved)
+// schedule with a small test file.
+func (a *API) adminTestSchedule(w http.ResponseWriter, r *http.Request) {
+	sc, err := a.mergeSchedule(r, w)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	if err := a.Schedule.Test(ctx, sc); err != nil {
+		var se *backups.ScheduleError
+		if errors.As(err, &se) {
+			a.fail(w, r, scheduleError(err))
+			return
+		}
+		a.fail(w, r, apperr.New(http.StatusUnprocessableEntity, "backup_target_failed", err.Error()))
+		return
+	}
+	noContent(w)
+}
+
+// adminRunSchedule creates a scheduled backup (and its off-site copy) now.
+func (a *API) adminRunSchedule(w http.ResponseWriter, r *http.Request) {
+	if !a.Backups.Available() {
+		a.fail(w, r, backupError(backups.ErrUnavailable))
+		return
+	}
+	if j := a.Backups.Status(); j != nil && j.Running || !a.Schedule.Start() {
+		a.fail(w, r, backupError(backups.ErrRunning))
+		return
+	}
+	a.Audit.Log(r.Context(), audit.Event{Action: "backup.schedule_run", TargetType: "backup_schedule"})
+	w.WriteHeader(http.StatusAccepted)
 }

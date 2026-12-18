@@ -16,12 +16,13 @@ import (
 
 // Purposes for HKDF key derivation. Never reuse one key for two purposes.
 const (
-	PurposeTOTP         = "helium/v1/totp"
-	PurposeRecoveryHMAC = "helium/v1/recovery-hmac"
-	PurposeFilesKEK     = "helium/v1/files-kek"
-	PurposeVAPID        = "helium/v1/vapid"
-	PurposeJWT          = "helium/v1/jwt"
-	PurposeTokenHMAC    = "helium/v1/token-hmac"
+	PurposeTOTP          = "helium/v1/totp"
+	PurposeRecoveryHMAC  = "helium/v1/recovery-hmac"
+	PurposeFilesKEK      = "helium/v1/files-kek"
+	PurposeVAPID         = "helium/v1/vapid"
+	PurposeJWT           = "helium/v1/jwt"
+	PurposeTokenHMAC     = "helium/v1/token-hmac"
+	PurposeBackupSecrets = "helium/v1/backup-secrets"
 )
 
 // CurrentVersion is the key version byte written in front of ciphertexts.

@@ -385,3 +385,65 @@ export function backupDownloadUrl(name: string): Promise<{ url: string; expires_
 export function deleteBackup(name: string): Promise<void> {
   return request(`/api/admin/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
 }
+
+// ---------------------------------------------------------------------------
+// Backup schedule and off-site copies
+// ---------------------------------------------------------------------------
+
+export type BackupTarget = 'none' | 's3' | 'webdav'
+
+export interface BackupSchedule {
+  enabled: boolean
+  interval_hours: number
+  /** First run of the day (0-23) in the server's time zone. */
+  hour: number
+  keep: number
+  target: BackupTarget
+  /** Copies kept remotely; 0 keeps all. */
+  remote_keep: number
+  s3: { endpoint: string; region: string; bucket: string; prefix: string; access_key: string; path_style: boolean }
+  webdav: { url: string; username: string }
+  updated_at?: ISODate
+}
+
+export interface BackupScheduleState {
+  last_run_at: ISODate | null
+  last_backup?: string
+  last_success_at: ISODate | null
+  last_error?: string
+  last_upload_at: ISODate | null
+  last_upload_error?: string
+}
+
+export interface BackupScheduleView {
+  schedule: BackupSchedule
+  has_s3_secret_key: boolean
+  has_webdav_password: boolean
+  state: BackupScheduleState
+  running: boolean
+  next_run_at: ISODate | null
+  time_zone: string
+  available: boolean
+}
+
+/** Secrets are write-only: null keeps the stored value. */
+export interface BackupScheduleInput extends BackupSchedule {
+  s3_secret_key: string | null
+  webdav_password: string | null
+}
+
+export function getBackupSchedule(): Promise<BackupScheduleView> {
+  return request('/api/admin/backup-schedule')
+}
+
+export function saveBackupSchedule(input: BackupScheduleInput): Promise<BackupScheduleView> {
+  return request('/api/admin/backup-schedule', { method: 'PUT', body: { ...input } })
+}
+
+export function testBackupSchedule(input: BackupScheduleInput): Promise<void> {
+  return request('/api/admin/backup-schedule/test', { method: 'POST', body: { ...input } })
+}
+
+export function runBackupSchedule(): Promise<void> {
+  return request('/api/admin/backup-schedule/run', { method: 'POST', body: {} })
+}
