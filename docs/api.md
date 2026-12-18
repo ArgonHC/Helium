@@ -18,6 +18,8 @@ Times are RFC 3339 strings in UTC, ids are UUIDs.
   `X-Helium-Request: 1`, and a cross-origin `Origin` header is rejected.
 - Several tabs share one cookie: serialise refreshes (Web Locks API) so that
   two tabs never present the same refresh token.
+- **Bot token:** bot accounts send `Authorization: Bot <token>` (see
+  [Integrations](#integrations)).
 
 ### Session responses
 
@@ -260,6 +262,15 @@ log.
 | PUT | `/backup-schedule` | MANAGE_BACKUPS | Schedule plus `s3_secret_key?`, `webdav_password?` → ScheduleView; `422 validation_failed` with `field` |
 | POST | `/backup-schedule/test` | MANAGE_BACKUPS | Same body as PUT (not saved): writes, lists and deletes a test file at the target → 204; `422 backup_target_failed` with the storage error |
 | POST | `/backup-schedule/run` | MANAGE_BACKUPS | Runs the schedule now (backup, pruning, upload) → 202; `409 backup_running` |
+| GET | `/webhooks` | MANAGE_SERVER | `{webhooks: [Webhook]}`, newest first |
+| POST | `/webhooks` | MANAGE_SERVER | `{channel_id, name}` → `201 {webhook, url}`; the URL is returned only here and on reset |
+| PATCH | `/webhooks/{id}` | MANAGE_SERVER | `{channel_id?, name?}` → `{webhook}` |
+| POST | `/webhooks/{id}/token` | MANAGE_SERVER | New secret → `{webhook, url}`; the old URL stops working |
+| DELETE | `/webhooks/{id}` | MANAGE_SERVER | 204; its messages stay |
+| GET | `/bots` | MANAGE_SERVER | `{bots: [Bot]}` by user name |
+| POST | `/bots` | MANAGE_SERVER | `{username, display_name?}` → `201 {bot, token}`: a user with `is_bot`, the User role and no password |
+| POST | `/bots/{id}/token` | MANAGE_SERVER (and above the bot's roles) | New token → `{bot, token}`; the old token stops working |
+| DELETE | `/bots/{id}/token` | MANAGE_SERVER (and above the bot's roles) | Revokes the token → 204 |
 
 Backups made in the admin panel contain the database dump (`pg_dump`
 custom format, verified with `pg_restore --list`), `manifest.json` and
@@ -402,8 +413,8 @@ joined).
 | POST | `/api/dms/{id}/ack` | `{message_id}` → 204 |
 | GET | `/api/dms/{id}/pins`, `/api/dms/{id}/media` | Same as for channels |
 
-MessageView: `{id, channel_id | dm_id, author_id, kind: default|system|call,
-content, reply_to_id, mentions_everyone, mentions: [user_id], attachments:
+MessageView: `{id, channel_id | dm_id, author_id, webhook_id?, author_name?,
+kind: default|system|call, content, reply_to_id, mentions_everyone, mentions: [user_id], attachments:
 [{id, name, mime_type, size, width?, height?, url}], embeds: [{url, title,
 description, site_name, image_url}], reactions: [{emoji, user_ids}],
 reply_count, pinned_at, pinned_by, created_at, edited_at, nonce?}`.
@@ -515,6 +526,34 @@ event. `remind_minutes` before the start (0: at the start), members who
 answered `going` or `maybe` receive `event.reminder`, or a Web Push
 notification while offline. Changing the start or the reminder time re-arms
 the reminder.
+
+## Integrations
+
+Webhook: `{id, channel_id, name, created_by, created_at, last_used_at}`.
+Bot: `{user_id, username, display_name, account_status, has_token,
+created_by, created_at, last_used_at}`. Secrets are 256-bit random values,
+stored as SHA-256 hashes and shown once; bot tokens start with `hlmb_`.
+
+| Method | Path | Body / Response |
+|---|---|---|
+| POST | `/api/webhooks/{id}/{token}[?wait=true]` | `{content}` or `{text}` (Slack style), optional `username` (1-32 characters, replaces the webhook's name) → 204, or `200 MessageView` with `wait=true`. No bearer token; 404 for an unknown webhook or a wrong token, 30 messages per minute per webhook |
+
+Webhook messages have `author_id: null`, `webhook_id` and `author_name`.
+They may mention users (`<@user_id>`, who are notified as usual) but not
+everyone, and the word filter does not apply. They post only into text
+channels.
+
+Bot accounts are users with `is_bot: true` in the directory and in
+`/api/users/me`. With `Authorization: Bot <token>` they may call:
+`GET /api/users/me`, `GET /api/users[/{id}]`, `GET /api/channels[/{id}]`,
+`GET`/`POST /api/channels/{id}/messages` and `/api/dms/{id}/messages`,
+`GET /api/channels/{id}/pins` and `/api/dms/{id}/pins`, `GET`/`POST /api/dms`,
+`GET`/`PATCH`/`DELETE /api/messages/{id}`, `GET /api/messages/{id}/replies`,
+`PUT`/`DELETE /api/messages/{id}/reactions/{emoji}`, `POST /api/files` and
+`GET /api/emojis`. Anything else answers `403 bot_forbidden`; the WebSocket
+does not accept bot tokens. Roles, channel permissions and rate limits apply
+as for people. Bots have no password (`400 invalid_bot` when one is set)
+and cannot sign in interactively.
 
 ## Files
 

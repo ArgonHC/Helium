@@ -78,9 +78,11 @@ RBAC, rate limiting, strict security headers and a tamper-evident audit log.
 <td valign="top">
 
 **🛠️ Easy to run**<br>
-One-command installer for all major Linux distributions, automatic
-Let's Encrypt certificates, admin dashboard with live metrics, update
-notifications, backups, invite links and moderation tools (timeouts, word filter, bans).
+One-command installer for all major Linux distributions with prebuilt
+multi-arch images, automatic Let's Encrypt certificates, admin dashboard with
+live metrics and status checks, Prometheus metrics, update notifications,
+scheduled backups with off-site copies (S3, WebDAV), invite links, webhooks
+and bot accounts, and moderation tools (timeouts, word filter, bans).
 
 </td>
 </tr>

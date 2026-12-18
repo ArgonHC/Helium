@@ -82,6 +82,8 @@ func (a *API) Router() http.Handler {
 	r.Get("/api/files/{id}", a.downloadFile)
 	// Backup dumps are downloaded the same way (links from the admin panel).
 	r.Get("/api/backups/{name}/dump", a.downloadBackup)
+	// Incoming webhooks authenticate with the token in the URL.
+	r.With(a.anonymousRateLimit).Post("/api/webhooks/{id}/{token}", a.executeWebhook)
 	// The WebSocket authenticates with its first message.
 	r.Get("/ws", a.Hub.ServeHTTP)
 
@@ -253,6 +255,16 @@ func (a *API) Router() http.Handler {
 			r.With(a.require(rbac.ManageBackups)).Put("/backup-schedule", a.adminPutSchedule)
 			r.With(a.require(rbac.ManageBackups)).Post("/backup-schedule/test", a.adminTestSchedule)
 			r.With(a.require(rbac.ManageBackups)).Post("/backup-schedule/run", a.adminRunSchedule)
+
+			r.With(a.require(rbac.ManageServer)).Get("/webhooks", a.adminListWebhooks)
+			r.With(a.require(rbac.ManageServer)).Post("/webhooks", a.adminCreateWebhook)
+			r.With(a.require(rbac.ManageServer)).Patch("/webhooks/{id}", a.adminUpdateWebhook)
+			r.With(a.require(rbac.ManageServer)).Post("/webhooks/{id}/token", a.adminResetWebhookToken)
+			r.With(a.require(rbac.ManageServer)).Delete("/webhooks/{id}", a.adminDeleteWebhook)
+			r.With(a.require(rbac.ManageServer)).Get("/bots", a.adminListBots)
+			r.With(a.require(rbac.ManageServer)).Post("/bots", a.adminCreateBot)
+			r.With(a.require(rbac.ManageServer)).Post("/bots/{id}/token", a.adminResetBotToken)
+			r.With(a.require(rbac.ManageServer)).Delete("/bots/{id}/token", a.adminRevokeBotToken)
 		})
 	})
 	return r

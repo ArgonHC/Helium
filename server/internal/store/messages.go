@@ -40,6 +40,9 @@ type Message struct {
 	DeletedAt        *time.Time
 	PinnedAt         *time.Time
 	PinnedBy         *string
+	// WebhookID and AuthorName identify webhook messages (AuthorID is nil).
+	WebhookID  *string
+	AuthorName *string
 	// ReplyCount is the number of visible messages that reply to this one.
 	ReplyCount   int
 	Mentions     []string
@@ -49,12 +52,13 @@ type Message struct {
 }
 
 const messageColumns = `m.id::text, m.channel_id::text, m.dm_id::text, m.author_id::text, m.kind, m.content,
-	m.reply_to_id::text, m.mentions_everyone, m.created_at, m.edited_at, m.deleted_at, m.pinned_at, m.pinned_by::text`
+	m.reply_to_id::text, m.mentions_everyone, m.created_at, m.edited_at, m.deleted_at, m.pinned_at, m.pinned_by::text,
+	m.webhook_id::text, m.author_name`
 
 func scanMessage(row pgx.Row) (*Message, error) {
 	m := &Message{}
 	err := row.Scan(&m.ID, &m.ChannelID, &m.DMID, &m.AuthorID, &m.Kind, &m.Content, &m.ReplyToID,
-		&m.MentionsEveryone, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PinnedAt, &m.PinnedBy)
+		&m.MentionsEveryone, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PinnedAt, &m.PinnedBy, &m.WebhookID, &m.AuthorName)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -71,6 +75,8 @@ type NewMessage struct {
 	MentionsEveryone bool
 	Mentions         []string
 	AttachmentIDs    []string
+	WebhookID        *string
+	AuthorName       *string
 }
 
 // ErrAttachmentUnavailable is returned when an attachment is not an unused
@@ -96,9 +102,9 @@ func (s *Store) CreateMessage(ctx context.Context, n NewMessage) (*Message, erro
 		}
 		ch, dm := n.Target.args()
 		m, err := scanMessage(tx.q.QueryRow(ctx, `
-			INSERT INTO messages AS m (channel_id, dm_id, author_id, kind, content, reply_to_id, mentions_everyone)
-			VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+messageColumns,
-			ch, dm, n.AuthorID, n.Kind, n.Content, n.ReplyToID, n.MentionsEveryone))
+			INSERT INTO messages AS m (channel_id, dm_id, author_id, kind, content, reply_to_id, mentions_everyone, webhook_id, author_name)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+messageColumns,
+			ch, dm, n.AuthorID, n.Kind, n.Content, n.ReplyToID, n.MentionsEveryone, n.WebhookID, n.AuthorName))
 		if err != nil {
 			return err
 		}

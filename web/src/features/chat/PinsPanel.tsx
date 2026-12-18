@@ -11,7 +11,7 @@ import { Alert, Avatar, EmptyState, IconButton, Spinner } from '../../components
 import { apiErrorText } from '../../i18n'
 import { formatDateTime } from '../../lib/format'
 import { markdownToText } from '../../lib/markdown'
-import { displayName, useRealtime } from '../../stores/realtime'
+import { authorName, displayName, useRealtime } from '../../stores/realtime'
 import { applyPinUpdate, messageConversationKey } from './panels'
 import { togglePin } from './pinActions'
 import { SidePanel } from './SidePanel'
@@ -60,6 +60,7 @@ export function PinsPanel({ conversation, canPin, onJump, onClose }: PinsPanelPr
         <ol className="flex flex-col gap-1">
           {items.map((m) => {
             const a = m.author_id ? users[m.author_id] : undefined
+            const name = authorName(m, users)
             const by = m.pinned_by ? users[m.pinned_by] : undefined
             const text = markdownToText(m.content, (id) => displayName(users[id]))
             return (
@@ -68,12 +69,12 @@ export function PinsPanel({ conversation, canPin, onJump, onClose }: PinsPanelPr
                   type="button"
                   onClick={() => onJump(m.id)}
                   className="flex w-full gap-2 p-2 pr-9 text-left"
-                  aria-label={t('pins.jump', { name: displayName(a) })}
+                  aria-label={t('pins.jump', { name })}
                 >
-                  <Avatar name={displayName(a)} url={a?.avatar_url} size={28} />
+                  <Avatar name={name} url={a?.avatar_url} size={28} />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2 text-xs">
-                      <span className="font-medium text-text">{displayName(a)}</span>
+                      <span className="font-medium text-text">{name}</span>
                       <span className="text-faint">{formatDateTime(m.created_at, i18n.language)}</span>
                     </span>
                     {text && <span className="line-clamp-4 text-sm">{text}</span>}

@@ -1,6 +1,7 @@
 // Basic UI building blocks shared by the auth pages and the app shell.
 
 import { forwardRef, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Icon, type IconName } from './icons'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
@@ -189,6 +190,12 @@ export function Badge({ count, tone = 'danger', label }: { count: number; tone?:
       {count > 99 ? '99+' : count}
     </span>
   )
+}
+
+/** Marks bot accounts and webhook messages. */
+export function BotTag() {
+  const { t } = useTranslation()
+  return <span className="rounded bg-accent/20 px-1 text-[10px] font-semibold text-accent uppercase">{t('users.bot')}</span>
 }
 
 /** Small label, e.g. a role or a status. */

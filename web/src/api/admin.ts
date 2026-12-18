@@ -13,6 +13,7 @@ export interface AdminUser {
   account_status: AccountStatus
   is_guest: boolean
   guest_expires_at?: ISODate
+  is_bot: boolean
   presence: PresencePreference
   status_text: string | null
   avatar_file_id: string | null

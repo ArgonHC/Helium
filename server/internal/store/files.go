@@ -315,6 +315,7 @@ type DirectoryUser struct {
 	StatusText   *string           `json:"status_text"`
 	SocialLinks  map[string]string `json:"social_links"`
 	IsGuest      bool              `json:"is_guest"`
+	IsBot        bool              `json:"is_bot"`
 	Presence     string            `json:"-"`
 	RoleIDs      []string          `json:"role_ids"`
 	TimeoutUntil *time.Time        `json:"timeout_until"`
@@ -323,7 +324,7 @@ type DirectoryUser struct {
 // Directory returns all active users with their roles.
 func (s *Store) Directory(ctx context.Context) ([]DirectoryUser, error) {
 	rows, err := s.q.Query(ctx, `
-		SELECT u.id::text, u.username::text, u.display_name, u.avatar_file_id::text, u.status_text, u.social_links, u.is_guest,
+		SELECT u.id::text, u.username::text, u.display_name, u.avatar_file_id::text, u.status_text, u.social_links, u.is_guest, u.is_bot,
 			u.presence_preference, COALESCE(array_agg(ur.role_id::text) FILTER (WHERE ur.role_id IS NOT NULL), '{}'),
 			u.timeout_until
 		FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id
@@ -336,7 +337,7 @@ func (s *Store) Directory(ctx context.Context) ([]DirectoryUser, error) {
 	var out []DirectoryUser
 	for rows.Next() {
 		var d DirectoryUser
-		if err := rows.Scan(&d.ID, &d.Username, &d.DisplayName, &d.AvatarFileID, &d.StatusText, &d.SocialLinks, &d.IsGuest, &d.Presence, &d.RoleIDs, &d.TimeoutUntil); err != nil {
+		if err := rows.Scan(&d.ID, &d.Username, &d.DisplayName, &d.AvatarFileID, &d.StatusText, &d.SocialLinks, &d.IsGuest, &d.IsBot, &d.Presence, &d.RoleIDs, &d.TimeoutUntil); err != nil {
 			return nil, mapErr(err)
 		}
 		out = append(out, d)

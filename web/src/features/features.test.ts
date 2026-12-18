@@ -123,6 +123,14 @@ describe('buildRows', () => {
     expect(heads(buildRows(items, null, 'me', { thread: true }))).toEqual([true, false])
   })
 
+  it('starts a new group for each webhook name', () => {
+    const hook = (id: string, name: string) => message(id, 'x', '2026-12-15T10:00:00Z', { author_id: null, webhook_id: 'w1', author_name: name })
+    const heads = buildRows([hook('01', 'CI'), hook('02', 'CI'), hook('03', 'Grafana')], null, 'me')
+      .filter((r) => r.type === 'message')
+      .map((r) => r.type === 'message' && r.head)
+    expect(heads).toEqual([true, false, true])
+  })
+
   it('places no unread divider before own messages', () => {
     const rows = buildRows([message('01', 'alice', '2026-12-15T10:00:00Z'), message('02', 'me', '2026-12-15T10:01:00Z')], '01', 'me')
     expect(rows.some((r) => r.type === 'unread')).toBe(false)
@@ -203,6 +211,7 @@ describe('groupMembers', () => {
     status_text: null,
     social_links: {},
     is_guest: false,
+    is_bot: false,
     role_ids: roleIds,
     presence,
   })
@@ -260,6 +269,7 @@ describe('quick switcher', () => {
     status_text: null,
     social_links: {},
     is_guest: false,
+    is_bot: false,
     role_ids: [],
     presence: 'online',
   })
@@ -319,6 +329,8 @@ describe('decideNotification', () => {
     expect(decideNotification(msg({ channel_id: 'c2', mentions: ['me'] }), base)).toEqual({ sound: 'mention', notify: false })
     expect(decideNotification(msg({ channel_id: undefined, dm_id: 'd1' }), { ...base, attentive: false })).toEqual({ sound: 'mention', notify: true })
     expect(decideNotification(msg({ channel_id: 'c2', mentions_everyone: true }), { ...base, attentive: false })).toEqual({ sound: 'mention', notify: true })
+    const hook = msg({ author_id: null, webhook_id: 'w1', author_name: 'CI', channel_id: 'c2', mentions: ['me'] })
+    expect(decideNotification(hook, { ...base, attentive: false })).toEqual({ sound: 'mention', notify: true })
   })
 
   it('chimes for the open conversation in the background only', () => {

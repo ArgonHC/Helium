@@ -11,7 +11,7 @@ import { Alert, Avatar, Button, Spinner, TextField } from '../../components/ui'
 import { apiErrorText } from '../../i18n'
 import { formatDateTime } from '../../lib/format'
 import { markdownToText } from '../../lib/markdown'
-import { displayName, useRealtime } from '../../stores/realtime'
+import { authorName, displayName, useRealtime } from '../../stores/realtime'
 import { SidePanel } from './SidePanel'
 
 const PAGE = 25
@@ -93,13 +93,14 @@ export function SearchPanel({ channelId, onClose }: { channelId?: string; onClos
         <ol className="flex flex-col gap-1">
           {items.map((m) => {
             const a = m.author_id ? users[m.author_id] : undefined
+            const name = authorName(m, users)
             return (
               <li key={m.id}>
                 <button type="button" onClick={() => open(m)} className="flex w-full gap-2 rounded-md p-2 text-left hover:bg-surface-2">
-                  <Avatar name={displayName(a)} url={a?.avatar_url} size={28} />
+                  <Avatar name={name} url={a?.avatar_url} size={28} />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2 text-xs">
-                      <span className="font-medium text-text">{displayName(a)}</span>
+                      <span className="font-medium text-text">{name}</span>
                       <span className="truncate text-muted">{where(m)}</span>
                     </span>
                     <span className="line-clamp-3 text-sm">{markdownToText(m.content, (id) => displayName(users[id]))}</span>

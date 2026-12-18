@@ -100,3 +100,25 @@ func TestIsUUID(t *testing.T) {
 		}
 	}
 }
+
+func TestBotAllowed(t *testing.T) {
+	const id = "01a283fd-eb75-78e1-94f3-4570a365593b"
+	for _, c := range []struct {
+		method, path string
+		want         bool
+	}{
+		{"GET", "/api/users/me", true},
+		{"PATCH", "/api/users/me", false},
+		{"GET", "/api/users/me/sessions", false},
+		{"POST", "/api/channels/" + id + "/messages", true},
+		{"DELETE", "/api/channels/" + id, false},
+		{"PUT", "/api/messages/" + id + "/reactions/👍", true},
+		{"PUT", "/api/messages/" + id + "/pin", false},
+		{"GET", "/api/admin/users", false},
+		{"GET", "/ws", false},
+	} {
+		if got := botAllowed(c.method, c.path); got != c.want {
+			t.Errorf("%s %s = %v, want %v", c.method, c.path, got, c.want)
+		}
+	}
+}

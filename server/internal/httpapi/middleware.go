@@ -212,13 +212,16 @@ func (a *API) cookieCSRF(next http.Handler) http.Handler {
 func (a *API) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := r.Header.Get("Authorization")
-		token, ok := strings.CutPrefix(h, "Bearer ")
-		if !ok || token == "" {
-			a.fail(w, r, apperr.ErrUnauthenticated)
-			return
-		}
 		ctx := r.Context()
-		p, err := a.Auth.Authenticate(ctx, token)
+		var p *auth.Principal
+		var err error
+		if token, ok := strings.CutPrefix(h, "Bearer "); ok && token != "" {
+			p, err = a.Auth.Authenticate(ctx, token)
+		} else if token, ok := strings.CutPrefix(h, "Bot "); ok && token != "" {
+			p, err = a.authenticateBot(r, token)
+		} else {
+			err = apperr.ErrUnauthenticated
+		}
 		if err != nil {
 			a.fail(w, r, err)
 			return

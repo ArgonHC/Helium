@@ -23,6 +23,7 @@ const AuditPage = lazy(() => import('../pages/admin/AuditPage').then((m) => ({ d
 const BackupsPage = lazy(() => import('../pages/admin/BackupsPage').then((m) => ({ default: m.BackupsPage })))
 const BansPage = lazy(() => import('../pages/admin/BansPage').then((m) => ({ default: m.BansPage })))
 const EmojisPage = lazy(() => import('../pages/admin/EmojisPage').then((m) => ({ default: m.EmojisPage })))
+const IntegrationsPage = lazy(() => import('../pages/admin/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })))
 const InvitesPage = lazy(() => import('../pages/admin/InvitesPage').then((m) => ({ default: m.InvitesPage })))
 const OverviewPage = lazy(() => import('../pages/admin/OverviewPage').then((m) => ({ default: m.OverviewPage })))
 const RolesPage = lazy(() => import('../pages/admin/RolesPage').then((m) => ({ default: m.RolesPage })))
@@ -116,6 +117,7 @@ function Root() {
             <Route path="roles" element={<RolesPage />} />
             <Route path="invites" element={<InvitesPage />} />
             <Route path="emojis" element={<EmojisPage />} />
+            <Route path="integrations" element={<IntegrationsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="backups" element={<BackupsPage />} />

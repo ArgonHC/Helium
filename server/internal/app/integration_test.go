@@ -288,6 +288,37 @@ func TestIntegration(t *testing.T) {
 		t.Fatalf("followers after reset = %v", ids)
 	}
 
+	// --- Incoming webhooks and bot accounts.
+	var textChannel string
+	r = user.expect(user.do("GET", "/api/channels", nil), 200, "channels")
+	for _, c := range r.body["channels"].([]any) {
+		if ch := c.(map[string]any); ch["kind"] == "text" {
+			textChannel = str(ch, "id")
+			break
+		}
+	}
+	r = admin.expect(admin.do("POST", "/api/admin/webhooks", map[string]any{"channel_id": textChannel, "name": "CI"}), 201, "create webhook")
+	hookURL := strings.TrimPrefix(str(r.body, "url"), a.Config.PublicURL)
+	anon.expect(anon.do("POST", hookURL+"x", map[string]any{"content": "hi"}), 404, "webhook with wrong token")
+	anon.expect(anon.do("POST", hookURL, map[string]any{"text": "  "}), 422, "empty webhook message")
+	r = anon.expect(anon.do("POST", hookURL+"?wait=true", map[string]any{"text": "Deploy finished", "username": "GitHub"}), 200, "execute webhook")
+	if r.body["author_id"] != nil || str(r.body, "author_name") != "GitHub" || str(r.body, "webhook_id") == "" {
+		t.Fatalf("unexpected webhook message: %v", r.body)
+	}
+	r = admin.expect(admin.do("POST", "/api/admin/bots", map[string]any{"username": "deploy-bot"}), 201, "create bot")
+	botID := str(r.body["bot"].(map[string]any), "user_id")
+	bot := &client{t: t, base: base}
+	botAuth := []string{"Authorization", "Bot " + str(r.body, "token")}
+	r = bot.expect(bot.do("GET", "/api/users/me", nil, botAuth...), 200, "bot profile")
+	if r.body["user"].(map[string]any)["is_bot"] != true {
+		t.Fatalf("bot profile: %v", r.body)
+	}
+	bot.expect(bot.do("POST", "/api/channels/"+textChannel+"/messages", map[string]any{"content": "Beep"}, botAuth...), 201, "bot message")
+	bot.expect(bot.do("GET", "/api/admin/users", nil, botAuth...), 403, "bot outside its endpoints")
+	admin.expect(admin.do("POST", "/api/admin/users/"+botID+"/password", map[string]any{"password": "Bots-Never-Login-12"}), 400, "bot password")
+	admin.expect(admin.do("DELETE", "/api/admin/bots/"+botID+"/token", nil), 204, "revoke bot token")
+	bot.expect(bot.do("GET", "/api/users/me", nil, botAuth...), 401, "revoked bot token")
+
 	// --- Disabling revokes access immediately.
 	admin.expect(admin.do("POST", "/api/admin/users/"+alice+"/disable", nil), 200, "disable")
 	user.expect(user.do("GET", "/api/users/me", nil), 401, "disabled user token")

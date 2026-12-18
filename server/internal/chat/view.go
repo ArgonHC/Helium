@@ -8,10 +8,14 @@ import (
 
 // View is the client representation of a message.
 type View struct {
-	ID               string           `json:"id"`
-	ChannelID        *string          `json:"channel_id,omitempty"`
-	DMID             *string          `json:"dm_id,omitempty"`
-	AuthorID         *string          `json:"author_id"`
+	ID        string  `json:"id"`
+	ChannelID *string `json:"channel_id,omitempty"`
+	DMID      *string `json:"dm_id,omitempty"`
+	AuthorID  *string `json:"author_id"`
+	// WebhookID and AuthorName are set on webhook messages, which have no
+	// author account.
+	WebhookID        *string          `json:"webhook_id,omitempty"`
+	AuthorName       *string          `json:"author_name,omitempty"`
 	Kind             string           `json:"kind"`
 	Content          string           `json:"content"`
 	ReplyToID        *string          `json:"reply_to_id"`
@@ -57,7 +61,7 @@ type EmbedView struct {
 // View converts a stored message.
 func (s *Service) View(m *store.Message) View {
 	v := View{
-		ID: m.ID, ChannelID: m.ChannelID, DMID: m.DMID, AuthorID: m.AuthorID, Kind: m.Kind,
+		ID: m.ID, ChannelID: m.ChannelID, DMID: m.DMID, AuthorID: m.AuthorID, WebhookID: m.WebhookID, AuthorName: m.AuthorName, Kind: m.Kind,
 		Content: m.Content, ReplyToID: m.ReplyToID, MentionsEveryone: m.MentionsEveryone,
 		Mentions: m.Mentions, CreatedAt: m.CreatedAt, EditedAt: m.EditedAt,
 		ReplyCount: m.ReplyCount, PinnedAt: m.PinnedAt, PinnedBy: m.PinnedBy,

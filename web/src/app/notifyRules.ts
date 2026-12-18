@@ -40,10 +40,10 @@ export function conversationOf(msg: Pick<MessageView, 'channel_id' | 'dm_id'>): 
  * everything.
  */
 export function decideNotification(
-  msg: Pick<MessageView, 'author_id' | 'kind' | 'channel_id' | 'dm_id' | 'mentions' | 'mentions_everyone'>,
+  msg: Pick<MessageView, 'author_id' | 'webhook_id' | 'kind' | 'channel_id' | 'dm_id' | 'mentions' | 'mentions_everyone'>,
   ctx: NotifyContext,
 ): NotifyDecision {
-  if (msg.kind !== 'default' || !msg.author_id || msg.author_id === ctx.selfId) return NONE
+  if (msg.kind !== 'default' || (!msg.author_id && !msg.webhook_id) || msg.author_id === ctx.selfId) return NONE
   if (ctx.presence === 'dnd' || ctx.quiet || ctx.muted) return NONE
   const level = ctx.level ?? 'default'
   if (level === 'none') return NONE
