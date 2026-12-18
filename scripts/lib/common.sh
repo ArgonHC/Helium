@@ -168,6 +168,85 @@ build_images() {
 	compose build --pull server && compose build --pull caddy
 }
 
+# -----------------------------------------------------------------------------
+# Images: published release images (HELIUM_IMAGES=registry, the default) or
+# built from the checkout (HELIUM_IMAGES=build). The choice is recorded in
+# .env (HELIUM_SERVER_IMAGE, HELIUM_CADDY_IMAGE, HELIUM_PULL_POLICY) so that
+# a plain "docker compose up -d" runs the same images.
+# -----------------------------------------------------------------------------
+
+# The server image compose runs (also used for one-off containers).
+server_image() {
+	env_get HELIUM_SERVER_IMAGE helium/server:local
+}
+
+# release_image NAME TAG -> registry reference, e.g. ghcr.io/argonhc/helium-server:0.2.0
+release_image() {
+	local registry
+	registry="$(env_get HELIUM_IMAGE_REGISTRY ghcr.io/argonhc)"
+	printf '%s/%s:%s' "${registry%/}" "$1" "${2#v}"
+}
+
+is_release_tag() {
+	[[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+}
+
+# pull_release_images TAG COMMIT: pulls the published images of a release and
+# checks that they were built from COMMIT. Fails when they are not available
+# (older release, private package, registry unreachable).
+pull_release_images() {
+	local tag="$1" commit="$2" name ref revision
+	for name in helium-server helium-caddy; do
+		ref="$(release_image "$name" "$tag")"
+		if ! docker pull --quiet "$ref" >/dev/null 2>&1; then
+			log_warn "Image ${ref} is not available."
+			return 1
+		fi
+		revision="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref" 2>/dev/null || true)"
+		if [[ -n "$commit" && "$revision" != "${commit:0:12}" ]]; then
+			log_warn "Image ${ref} was built from ${revision:-an unknown commit}, expected ${commit:0:12}."
+			return 1
+		fi
+	done
+}
+
+# prepare_images REF COMMIT: uses the release images when REF is a release
+# tag and HELIUM_IMAGES is "registry"; otherwise, or when they cannot be
+# pulled, builds the images from the checkout.
+prepare_images() {
+	local ref="$1" commit="$2"
+	if [[ "$(env_get HELIUM_IMAGES registry)" == registry ]] && is_release_tag "$ref"; then
+		log_info "Pulling the release images for ${ref}..."
+		if pull_release_images "$ref" "$commit"; then
+			env_set HELIUM_SERVER_IMAGE "$(release_image helium-server "$ref")"
+			env_set HELIUM_CADDY_IMAGE "$(release_image helium-caddy "$ref")"
+			env_set HELIUM_PULL_POLICY missing
+			return 0
+		fi
+		log_warn "Building the images from source instead."
+	fi
+	env_set HELIUM_SERVER_IMAGE helium/server:local
+	env_set HELIUM_CADDY_IMAGE helium/caddy:local
+	env_set HELIUM_PULL_POLICY build
+	log_info "Building Helium images (this takes a few minutes)..."
+	build_images
+}
+
+# remove_release_images KEEP...: deletes downloaded release images except
+# the given references (the running and the previous version).
+remove_release_images() {
+	local registry ref keep
+	registry="$(env_get HELIUM_IMAGE_REGISTRY ghcr.io/argonhc)"
+	while IFS= read -r ref; do
+		[[ -n "$ref" && "$ref" != *"<none>"* ]] || continue
+		for keep in "$@"; do
+			[[ "$ref" == "$keep" ]] && continue 2
+		done
+		docker image rm "$ref" >/dev/null 2>&1 || true
+	done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' "${registry%/}/helium-server" 2>/dev/null
+		docker image ls --format '{{.Repository}}:{{.Tag}}' "${registry%/}/helium-caddy" 2>/dev/null)
+}
+
 container_id() {
 	compose ps -a -q "$1" 2>/dev/null | awk 'NR == 1'
 }
@@ -378,7 +457,7 @@ backup_create() {
 		project="$(compose_project_name)"
 		log_info "Archiving uploaded files (volume ${project}_uploads)..."
 		if ! docker run --rm --network none --entrypoint tar \
-			-v "${project}_uploads:/data:ro" helium/server:local \
+			-v "${project}_uploads:/data:ro" "$(server_image)" \
 			-C /data -czf - . >"${dir}/uploads.tar.gz"; then
 			rm -rf "$dir"
 			die "Archiving uploads failed."
@@ -460,7 +539,7 @@ backup_restore_uploads() {
 	log_info "Restoring uploaded files into volume ${project}_uploads..."
 	docker volume create "${project}_uploads" >/dev/null
 	docker run --rm -i --network none --user 0 --entrypoint sh \
-		-v "${project}_uploads:/data" helium/server:local \
+		-v "${project}_uploads:/data" "$(server_image)" \
 		-c 'find /data -mindepth 1 -delete && tar -C /data -xzf - && chown -R 10001:10001 /data && chmod 0700 /data' \
 		<"${dir}/uploads.tar.gz" || die "Restoring uploads failed."
 }

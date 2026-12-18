@@ -71,12 +71,29 @@ sudo ./scripts/update.sh --rollback # undo the last update
 ```
 
 `update.sh` creates a backup (`backups/pre-update-<timestamp>/` with database
-dump, `.env` and configuration), checks out the new release, pulls base images,
-rebuilds and restarts the containers, runs database migrations, checks
-`/api/health` and **rolls back automatically** (code, images and database) if
-the new version does not come up healthy. Finally it prunes unused images.
+dump, `.env` and configuration), checks out the new release, pulls the images,
+restarts the containers, runs database migrations, checks `/api/health` and
+**rolls back automatically** (code, images and database) if the new version
+does not come up healthy. Finally it removes images that are no longer needed
+(it keeps the previous version for `--rollback`).
 Use `--version vX.Y.Z` for a specific release and `--channel main` to follow the
 development branch (not recommended for production).
+
+### Images
+
+Every release publishes multi-architecture images (amd64 and arm64) to the
+GitHub Container Registry:
+
+- `ghcr.io/argonhc/helium-server:<version>`
+- `ghcr.io/argonhc/helium-caddy:<version>` (Caddy with the web app)
+
+`install.sh` and `update.sh` use them for releases, which avoids building on
+the server. They check that the image was built from the release commit and
+build from source instead when the images are missing or do not match. The
+images in use are recorded in `.env` (`HELIUM_SERVER_IMAGE`,
+`HELIUM_CADDY_IMAGE`, `HELIUM_PULL_POLICY`), so `docker compose up -d` keeps
+running the same version. Set `HELIUM_IMAGES=build` to always build from
+source; the `main` channel always builds.
 
 ## Backups and restore
 

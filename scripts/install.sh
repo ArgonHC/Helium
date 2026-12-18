@@ -700,6 +700,33 @@ wait_healthy() {
 	return 1
 }
 
+# use_release_images TAG COMMIT: pulls the published images of a release
+# (built from COMMIT) and records them in .env. Fails for other checkouts,
+# with HELIUM_IMAGES=build, or when the images cannot be pulled.
+use_release_images() {
+	local tag="$1" commit="$2" registry name ref revision
+	[[ "$(env_get HELIUM_IMAGES)" != build ]] || return 1
+	[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || return 1
+	registry="$(env_get HELIUM_IMAGE_REGISTRY)"
+	registry="${registry:-ghcr.io/argonhc}"
+	log_info "Pulling the release images for ${tag}..."
+	for name in helium-server helium-caddy; do
+		ref="${registry%/}/${name}:${tag#v}"
+		if ! docker pull --quiet "$ref" >/dev/null 2>&1; then
+			log_warn "Image ${ref} is not available; building from source instead."
+			return 1
+		fi
+		revision="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref" 2>/dev/null || true)"
+		if [[ "$revision" != "${commit:0:12}" ]]; then
+			log_warn "Image ${ref} does not match ${commit:0:12}; building from source instead."
+			return 1
+		fi
+	done
+	env_set HELIUM_SERVER_IMAGE "${registry%/}/helium-server:${tag#v}"
+	env_set HELIUM_CADDY_IMAGE "${registry%/}/helium-caddy:${tag#v}"
+	env_set HELIUM_PULL_POLICY missing
+}
+
 deploy() {
 	mkdir -p "${INSTALL_DIR}/backups"
 	chown "${SERVER_UID}:${SERVER_UID}" "${INSTALL_DIR}/backups"
@@ -718,11 +745,21 @@ deploy() {
 
 	fix_mount_permissions
 
-	# One image at a time: building the web app and the Go server in parallel
-	# needs more memory than small servers have.
-	log_info "Building Helium images (this takes a few minutes on the first run)..."
-	compose build --pull server
-	compose build --pull caddy
+	local tag commit
+	tag="$(git_in describe --tags --exact-match HEAD 2>/dev/null || true)"
+	commit="$(git_in rev-parse HEAD 2>/dev/null || true)"
+	if use_release_images "$tag" "$commit"; then
+		log_ok "Using the published images for ${tag}."
+	else
+		env_set HELIUM_SERVER_IMAGE helium/server:local
+		env_set HELIUM_CADDY_IMAGE helium/caddy:local
+		env_set HELIUM_PULL_POLICY build
+		# One image at a time: building the web app and the Go server in
+		# parallel needs more memory than small servers have.
+		log_info "Building Helium images (this takes a few minutes on the first run)..."
+		compose build --pull server
+		compose build --pull caddy
+	fi
 
 	log_info "Starting Helium..."
 	if ! compose up -d --no-build --remove-orphans; then

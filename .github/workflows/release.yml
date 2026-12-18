@@ -1,0 +1,106 @@
+name: Release images
+
+# Builds the server and Caddy images for a release tag and publishes them
+# to the GitHub Container Registry for amd64 and arm64:
+#   ghcr.io/<owner>/helium-server:<version>, :<major.minor>, :latest
+#   ghcr.io/<owner>/helium-caddy:<version>,  :<major.minor>, :latest
+# Pre-releases (v1.2.0-rc.1) only get their own tag. scripts/install.sh and
+# scripts/update.sh use these images and build locally when they are missing.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to (re)build, for example v0.2.0
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  images:
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: helium-server
+            dockerfile: server/Dockerfile
+          - image: helium-caddy
+            dockerfile: deploy/caddy/Dockerfile
+    steps:
+      # The repository uses SHA-256 object IDs, which actions/checkout does
+      # not support (it initialises a SHA-1 repository), so check out with git.
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+          REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 origin "+${REF}:refs/remotes/origin/ci"
+          git checkout -q --detach refs/remotes/origin/ci
+          git log -1 --format='Checked out %H'
+
+      - name: Image names and tags
+        id: meta
+        env:
+          REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          tag="${REF#refs/tags/}"
+          if [[ ! "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::${tag} is not a release tag (vMAJOR.MINOR.PATCH)."
+            exit 1
+          fi
+          major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}" pre="${BASH_REMATCH[4]}"
+          version="${tag#v}"
+          file_version="$(tr -d '[:space:]' < VERSION)"
+          if [[ "$file_version" != "${version%%-*}" ]]; then
+            echo "::error::VERSION contains ${file_version}, but the tag is ${tag}."
+            exit 1
+          fi
+          name="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE}"
+          tags="${name}:${version}"
+          if [[ -z "$pre" ]]; then
+            tags+=",${name}:${major}.${minor},${name}:latest"
+          fi
+          {
+            echo "tags=${tags}"
+            echo "version=${version}"
+            echo "commit=$(git rev-parse --short=12 HEAD)"
+            echo "created=$(git log -1 --format=%cI)"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: HELIUM_COMMIT=${{ steps.meta.outputs.commit }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.created }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
