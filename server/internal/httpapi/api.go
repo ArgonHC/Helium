@@ -16,6 +16,8 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/ArgonHC/Helium/server/internal/apperr"
+	"github.com/ArgonHC/Helium/server/internal/apps"
+	"github.com/ArgonHC/Helium/server/internal/apps/raidvoices"
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
 	"github.com/ArgonHC/Helium/server/internal/backups"
@@ -62,6 +64,8 @@ type API struct {
 	TURN     *turn.Issuer
 	Backups  *backups.Manager
 	Schedule *backups.Scheduler
+	Apps     *apps.Manager
+	Raid     *raidvoices.Service
 
 	Federation *federation.Service
 
@@ -204,6 +208,14 @@ func (a *API) Router() http.Handler {
 
 		r.Get("/api/voice/ice-servers", a.iceServers)
 
+		r.Get("/api/apps", a.listApps)
+		r.Route("/api/apps/raid-voices", func(r chi.Router) {
+			r.Get("/roles", a.raidRoles)
+			r.Delete("/channels/{id}/roles", a.raidClear)
+			r.Put("/channels/{id}/roles/{userId}", a.raidAssign(false))
+			r.Delete("/channels/{id}/roles/{userId}", a.raidAssign(true))
+		})
+
 		r.Get("/api/federation/servers", a.federationServers)
 		r.Get("/api/federation/authorize", a.federationAuthorizeInfo)
 		r.Post("/api/federation/authorize", a.federationAuthorize)
@@ -269,6 +281,11 @@ func (a *API) Router() http.Handler {
 			r.With(a.require(rbac.ManageBackups)).Put("/backup-schedule", a.adminPutSchedule)
 			r.With(a.require(rbac.ManageBackups)).Post("/backup-schedule/test", a.adminTestSchedule)
 			r.With(a.require(rbac.ManageBackups)).Post("/backup-schedule/run", a.adminRunSchedule)
+
+			r.With(a.require(rbac.ManageServer)).Get("/apps", a.adminListApps)
+			r.With(a.require(rbac.ManageServer)).Post("/apps/{app}/install", a.adminInstallApp)
+			r.With(a.require(rbac.ManageServer)).Patch("/apps/{app}", a.adminUpdateApp)
+			r.With(a.require(rbac.ManageServer)).Delete("/apps/{app}", a.adminUninstallApp)
 
 			r.With(a.require(rbac.ManageServer)).Get("/webhooks", a.adminListWebhooks)
 			r.With(a.require(rbac.ManageServer)).Post("/webhooks", a.adminCreateWebhook)

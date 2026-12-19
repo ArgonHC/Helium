@@ -242,6 +242,10 @@ func (h *Hub) readyPayload(ctx context.Context, c *Conn, u *store.User, sub chan
 	if err != nil {
 		return nil, err
 	}
+	var appViews any = []any{}
+	if h.Apps != nil {
+		appViews = h.Apps.Views()
+	}
 	set := h.Settings
 	return map[string]any{
 		"user_id":               u.ID,
@@ -269,6 +273,7 @@ func (h *Hub) readyPayload(ctx context.Context, c *Conn, u *store.User, sub chan
 		"read_states":  readStates,
 		"dms":          dmViews,
 		"emojis":       emojis,
+		"apps":         appViews,
 		"notifications": map[string]any{
 			"overrides":   overrides,
 			"quiet_hours": quiet,

@@ -106,6 +106,9 @@ responses (429) also send a `Retry-After` header.
 | `emoji_limit` | 400 | The server already has 200 custom emojis |
 | `validation_failed` | 422 | Invalid field (see `field`) |
 | `blocked_word` | 422 | The message contains a word from the word filter |
+| `app_unknown` / `app_not_installed` / `app_disabled` | 404 | The app is not in the catalog, not installed or switched off |
+| `app_installed` | 409 | The app is already installed |
+| `raid_not_connected` | 400 | The member is not connected to this voice channel |
 | `rate_limited` / `account_locked` | 429 | Too many attempts |
 | `federation_*` / `federated_account` | various | Federation, see [Federation](#federation) |
 
@@ -274,6 +277,10 @@ log.
 | POST | `/bots` | MANAGE_SERVER | `{username, display_name?}` → `201 {bot, token}`: a user with `is_bot`, the User role and no password |
 | POST | `/bots/{id}/token` | MANAGE_SERVER (and above the bot's roles) | New token → `{bot, token}`; the old token stops working |
 | DELETE | `/bots/{id}/token` | MANAGE_SERVER (and above the bot's roles) | Revokes the token → 204 |
+| GET | `/apps` | MANAGE_SERVER | `{apps: [AdminApp], roles: [{id, name, color, position}]}`: every app of the catalog and the roles app permissions can be granted to (all but administrator roles) |
+| POST | `/apps/{app}/install` | MANAGE_SERVER | → `201 {app: AdminApp}` with default settings; `409 app_installed` |
+| PATCH | `/apps/{app}` | MANAGE_SERVER | `{enabled?, settings?, grants?: {permission: [role_id]}}` → `{app: AdminApp}`; `grants` replaces the roles of the listed permissions |
+| DELETE | `/apps/{app}` | MANAGE_SERVER | Uninstalls the app and deletes its data → 204 |
 | GET | `/federation` | MANAGE_SERVER | `{server: {server_id, name, url, fingerprint}, peers: [Peer]}` |
 | POST | `/federation/preview` | MANAGE_SERVER | `{url}` → `{server_id, name, url, fingerprint}` of the other server (nothing is saved) |
 | POST | `/federation/peers` | MANAGE_SERVER | `{url, fingerprint, trust_inbound, default_role_id?, require_approval}` → `201 Peer`; the fingerprint must match the preview |
@@ -718,6 +725,62 @@ Members in voice are disconnected. Timed-out users are refused with
 `403 timed_out` and carry `timeout_until` in UserView; when the timeout ends,
 `user.updated` and `channels.update` restore their permissions.
 
+## Apps (`/api/apps`)
+
+Apps are optional features that ship with the server. An administrator with
+MANAGE_SERVER installs, configures, switches off and uninstalls them under
+`/api/admin/apps`; nothing is loaded from outside the binary. Switching an
+app off keeps its settings and data, uninstalling deletes both.
+
+AppView (members) = `{id, version, settings, grants: {permission: [role_id]}}`
+for every installed and enabled app. AdminApp = `{id, version, permissions:
+[{key}], installed, enabled, settings, grants, installed_by, installed_at,
+updated_at}`. Each app defines its own permissions; they are granted to roles
+in `grants`. Administrators hold every app permission, timed-out members none.
+On installation a permission is granted to the roles that already hold the
+matching server permission (see below), administrator roles excluded.
+Installing, changing, switching and uninstalling apps is audited
+(`app.installed`, `app.configured`, `app.enabled`, `app.disabled`,
+`app.uninstalled`) and publishes `apps.update` to everyone.
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/api/apps` | `{apps: [AppView]}` (also in `ready`) |
+
+### Raid Voices (`raid-voices`)
+
+Members in a voice channel get a raid role such as raid leader, tank or
+healer. The role is shown next to their name; members with a priority role
+are priority speakers while they may speak in the channel: everyone else is
+ducked by `ducking_db` while they talk (same `voice.priority` mechanism as
+PRIORITY_SPEAKER).
+
+Settings: `{roles: [{key, name, icon, color, priority}], ducking_db,
+self_assign}`. 1-12 roles; `key` 1-24 lowercase letters, digits or `-`
+(unique); `name` up to 24 characters (empty: the client shows its
+translation of the built-in keys `leader`, `tank`, `healer`, `damage`,
+`support`); `icon` one of `crown`, `shield`, `cross`, `sword`, `star`,
+`flag`, `target`, `bolt`; `color` `#rrggbb`; `ducking_db` 6-40 (default 12).
+Defaults: leader (priority), tank, healer, damage, support (priority),
+`self_assign: true`. Removing a role from the settings removes it from every
+member who had it.
+
+Permission `assign` (seeded from MOVE_MEMBERS): give and take raid roles in
+any voice channel the caller can see. Without it, members can only pick or
+clear their own role, only roles without priority and only with
+`self_assign`.
+
+| Method | Path | Body / Response |
+|---|---|---|
+| GET | `/api/apps/raid-voices/roles` | `{roles: {channel_id: {user_id: role_key}}}` for the channels the caller can see |
+| PUT | `/api/apps/raid-voices/channels/{id}/roles/{userId}` | `{role}` → 204; the member must be connected to that voice channel (`400 raid_not_connected`) |
+| DELETE | `/api/apps/raid-voices/channels/{id}/roles/{userId}` | 204: removes the member's role |
+| DELETE | `/api/apps/raid-voices/channels/{id}/roles` | 204: removes all roles in the channel (`assign`) |
+
+Roles stay assigned when a member leaves the channel, so a raid group can
+reconnect; they only take effect while the member is connected. Every change
+publishes `raid.roles` to the viewers of the channel.
+
 ## WebSocket (`/ws`)
 
 Connect to `wss://<domain>/ws` with subprotocol `helium.v1`. The first frame
@@ -764,7 +827,7 @@ protocol error, 4010 server shutdown.
 
 | Type | Payload |
 |---|---|
-| `ready` | `{user_id, session_id, heartbeat_interval_ms, permissions, server, limits, channels, roles, users, voice_states, read_states, dms, emojis, notifications: {overrides, quiet_hours}}` |
+| `ready` | `{user_id, session_id, heartbeat_interval_ms, permissions, server, limits, channels, roles, users, voice_states, read_states, dms, emojis, notifications: {overrides, quiet_hours}, apps}` |
 | `presence.update` | `{user_id, presence}` |
 | `typing.start` | `{user_id, channel_id \| dm_id}` |
 | `message.created` / `message.updated` | MessageView |
@@ -776,6 +839,8 @@ protocol error, 4010 server shutdown.
 | `channels.update` | `{channels, permissions}`: complete visible tree after any change |
 | `roles.update` | `{roles}` |
 | `emojis.update` | `{emojis}`: complete custom emoji list after any change |
+| `apps.update` | `{apps: [AppView]}`: installed and enabled apps after any change |
+| `raid.roles` | `{channel_id, roles: {user_id: role_key}}`: raid roles of a voice channel after any change |
 | `notifications.updated` | `{override}` or `{quiet_hours}`: the user changed a notification setting in another session |
 | `event.updated` / `event.deleted` | EventView / `{id}` |
 | `event.reminder` | EventView: an event the user answered `going` or `maybe` starts soon |

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DUCK_GAIN, clampVolume, masterGain, streamGain } from './mixer'
 
 describe('streamGain', () => {
-  const none = new Set<string>()
+  const none = new Map<string, number>()
   it('applies per-user volume and mute', () => {
     expect(streamGain('a', { volume: 100, muted: false }, none)).toBe(1)
     expect(streamGain('a', { volume: 150, muted: false }, none)).toBe(1.5)
@@ -11,10 +11,21 @@ describe('streamGain', () => {
   })
 
   it('ducks everyone except active priority speakers by 12 dB', () => {
-    const priority = new Set(['boss'])
+    const priority = new Map([['boss', DUCK_GAIN]])
     expect(streamGain('boss', { volume: 100, muted: false }, priority)).toBe(1)
     expect(streamGain('a', { volume: 200, muted: false }, priority)).toBeCloseTo(2 * DUCK_GAIN)
     expect(20 * Math.log10(DUCK_GAIN)).toBeCloseTo(-12)
+  })
+
+  it('applies the strongest ducking of all active priority speakers', () => {
+    const raid = 10 ** (-30 / 20)
+    const priority = new Map([
+      ['boss', DUCK_GAIN],
+      ['leader', raid],
+    ])
+    expect(streamGain('boss', { volume: 100, muted: false }, priority)).toBe(1)
+    expect(streamGain('leader', { volume: 100, muted: false }, priority)).toBe(1)
+    expect(streamGain('a', { volume: 100, muted: false }, priority)).toBeCloseTo(raid)
   })
 })
 

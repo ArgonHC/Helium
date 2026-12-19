@@ -16,6 +16,7 @@ import { displayName, timeoutEnd, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import { useUi } from '../../stores/ui'
 import { useVoice } from '../../stores/voice'
+import { RaidMenuItems } from '../apps/raid/RaidRoles'
 import { moderationRights, openDirectMessage } from './actions'
 
 const DEFAULT_VOLUME = { volume: 100, muted: false }
@@ -89,6 +90,7 @@ export function UserMenu({ userId, anchor, onClose, ignore }: { userId: string; 
           />
         </>
       )}
+      {voiceState && <RaidMenuItems userId={userId} />}
       {moderation && (
         <>
           <MenuSeparator />

@@ -21,6 +21,8 @@ import './connection'
 import './theme'
 
 // The admin dashboard is only loaded by those who open it.
+const AppsPage = lazy(() => import('../pages/admin/AppsPage').then((m) => ({ default: m.AppsPage })))
+const AppDetailPage = lazy(() => import('../pages/admin/AppsPage').then((m) => ({ default: m.AppDetailPage })))
 const AuditPage = lazy(() => import('../pages/admin/AuditPage').then((m) => ({ default: m.AuditPage })))
 const BackupsPage = lazy(() => import('../pages/admin/BackupsPage').then((m) => ({ default: m.BackupsPage })))
 const BansPage = lazy(() => import('../pages/admin/BansPage').then((m) => ({ default: m.BansPage })))
@@ -124,6 +126,8 @@ function Root() {
             <Route path="roles" element={<RolesPage />} />
             <Route path="invites" element={<InvitesPage />} />
             <Route path="emojis" element={<EmojisPage />} />
+            <Route path="apps" element={<AppsPage />} />
+            <Route path="apps/:id" element={<AppDetailPage />} />
             <Route path="integrations" element={<IntegrationsPage />} />
             <Route path="federation" element={<FederationPage />} />
             <Route path="settings" element={<SettingsPage />} />

@@ -382,6 +382,16 @@ export interface NotificationSettings {
   quiet_hours: QuietHours
 }
 
+/** An enabled app as members see it (ready payload and apps.update). */
+export interface AppView {
+  id: string
+  version: string
+  /** App specific; see features/apps. */
+  settings: unknown
+  /** App permission → ids of the roles holding it. */
+  grants: Record<string, UUID[]>
+}
+
 export interface ReadyPayload {
   user_id: UUID
   session_id: UUID
@@ -396,6 +406,7 @@ export interface ReadyPayload {
   read_states: ReadState[]
   dms: DMView[]
   emojis: CustomEmoji[]
+  apps?: AppView[]
   notifications: NotificationSettings
 }
 
@@ -453,6 +464,8 @@ export interface ServerEvents {
   'call.signal': { call_id: UUID; from: UUID; data: unknown }
   'call.ended': { call_id: UUID; reason: string; status: string }
   'session.revoked': { reason: string }
+  'apps.update': { apps: AppView[] }
+  'raid.roles': { channel_id: UUID; roles: Record<UUID, string> }
   'admin.update_available': { current: string; latest: string; url: string; published_at: ISODate }
 }
 

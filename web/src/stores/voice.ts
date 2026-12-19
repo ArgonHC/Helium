@@ -8,6 +8,7 @@ import type { PublishKind, SlotMapping, VideoKind, VideoQuality, VoiceJoinReply,
 import { CompanionClient } from '../audio/companion'
 import { audioEngine } from '../audio/engine'
 import { mediaErrorKey } from '../audio/devices'
+import { priorityDuckGain } from '../features/apps/raid/store'
 import { PushToTalk, parseBinding } from '../audio/ptt'
 import { E2EESession, e2eeSupport, type E2EEStatus } from '../rtc/e2ee/manager'
 import { SfuSession, type RemoteVideo, type SfuState } from '../rtc/sfu'
@@ -516,7 +517,7 @@ socket.events.on('voice.slots', ({ slots }) => {
 
 socket.events.on('voice.priority', ({ channel_id, user_id, active }) => {
   if (channel_id !== useVoice.getState().channelId) return
-  audioEngine.setPriority(user_id, active)
+  audioEngine.setPriority(user_id, active, priorityDuckGain(channel_id, user_id))
   useVoice.setState((s) => {
     const priority = { ...s.priority }
     if (active) priority[user_id] = true

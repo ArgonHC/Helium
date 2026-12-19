@@ -278,6 +278,19 @@ const PATHS = {
   plug: <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />,
   sliders: <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4" />,
   waves: <path d="M2 12h2M6 8v8M10 5v14M14 8v8M18 10v4M22 12h-2" />,
+  puzzle: <path d="M4 8h4a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4h-4a2 2 0 1 0-4 0H4v-4a2 2 0 1 0 0-4z" />,
+  crown: <path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5zM5 19h14" />,
+  cross: <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" />,
+  sword: <path d="M3 3l4.5 1L16 12.5 12.5 16 4 7.5zM12 18l6-6M16.5 16.5l3.5 3.5M18.5 21l2.5-2.5" />,
+  flag: <path d="M5 21V4M5 4h12l-2 4 2 4H5" />,
+  target: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1" />
+    </>
+  ),
+  bolt: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
 } satisfies Record<string, ReactNode>
 
 export type IconName = keyof typeof PATHS
