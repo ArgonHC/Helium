@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 import type { ChannelKind } from '../api/types'
 
-export type SettingsTab = 'account' | 'security' | 'appearance' | 'audio' | 'video' | 'notifications'
+export type SettingsTab = 'account' | 'security' | 'appearance' | 'audio' | 'video' | 'notifications' | 'wow'
 
 export type Modal =
   | { kind: 'profile'; userId: string }

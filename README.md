@@ -93,7 +93,8 @@ and bot accounts, and moderation tools (timeouts, word filter, bans).
 Optional features that ship with Helium and are installed, switched on or
 off and configured in the admin panel, with their own permissions per role.
 Raid Voices gives members in a voice channel raid roles such as raid leader,
-tank or healer; priority roles talk over everyone else.
+tank or healer; priority roles talk over everyone else. WoW Forever links
+members' World of Warcraft characters and shows the main next to their name.
 
 </td>
 <td valign="top">

@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -198,4 +200,125 @@ func (a *API) raidClear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	noContent(w)
+}
+
+// ---------------------------------------------------------------------------
+// WoW Forever
+// ---------------------------------------------------------------------------
+
+func (a *API) wowCharacters(w http.ResponseWriter, r *http.Request) {
+	userID := r.URL.Query().Get("user_id")
+	if userID == "" {
+		userID = userFrom(r.Context()).ID
+	} else if !isUUID(userID) {
+		a.fail(w, r, apperr.Invalid("user_id", "Unknown user."))
+		return
+	}
+	list, err := a.WoW.Characters(r.Context(), userID)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"characters": list})
+}
+
+func (a *API) wowMains(w http.ResponseWriter, r *http.Request) {
+	mains, err := a.WoW.Mains(r.Context())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"mains": mains})
+}
+
+func (a *API) wowAddCharacter(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Character string `json:"character"`
+		Region    string `json:"region"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	c, err := a.WoW.Add(r.Context(), a.subject(r), req.Character, strings.ToLower(strings.TrimSpace(req.Region)))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"character": c})
+}
+
+func (a *API) wowRefreshCharacter(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	c, err := a.WoW.Refresh(r.Context(), a.subject(r), id)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"character": c})
+}
+
+func (a *API) wowSetMain(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if err := a.WoW.SetMain(r.Context(), a.subject(r), id); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	noContent(w)
+}
+
+func (a *API) wowRemoveCharacter(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, err := pathID(r, "id")
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	gone, err := a.WoW.Remove(ctx, a.subject(r), id)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if gone.UserID != userFrom(ctx).ID {
+		a.Audit.Log(ctx, audit.Event{Action: "app.wow_forever.character_removed", TargetType: "user", TargetID: gone.UserID,
+			Metadata: map[string]any{"character": gone.Name + " " + gone.Surname, "region": gone.Region}})
+	}
+	noContent(w)
+}
+
+// wowClassIcon serves a class icon without a bearer token (for <img> tags);
+// the icons are public game assets.
+func (a *API) wowClassIcon(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(chi.URLParam(r, "class"))
+	if err != nil || id <= 0 || id > 1000 {
+		a.fail(w, r, apperr.ErrNotFound)
+		return
+	}
+	f, err := a.WoW.ClassIcon(r.Context(), id)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	blob, err := a.Files.Open(f)
+	if err != nil {
+		a.Log.Error("open class icon", "file", f.ID, "error", err)
+		a.fail(w, r, apperr.ErrNotFound)
+		return
+	}
+	defer blob.Close()
+	h := w.Header()
+	h.Set("Content-Type", f.MimeType)
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	h.Set("Cache-Control", "public, max-age=86400")
+	h.Set("ETag", `"`+hex.EncodeToString(f.SHA256[:16])+`"`)
+	http.ServeContent(w, r, "", blob.ModTime, blob)
 }

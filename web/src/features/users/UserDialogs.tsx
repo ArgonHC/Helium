@@ -17,6 +17,8 @@ import { displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import { openDirectMessage } from './actions'
 import { SocialLinksList } from './SocialLinksList'
+import { useWoW } from '../apps/wow/store'
+import { WoWProfileSection } from '../apps/wow/WoW'
 import { UserAvatar } from './UserAvatar'
 
 export function ProfileDialog({ userId, onClose }: { userId: string; onClose: () => void }) {
@@ -29,6 +31,8 @@ export function ProfileDialog({ userId, onClose }: { userId: string; onClose: ()
   const selfId = useRealtime((s) => s.selfId)
   const permissions = useRealtime((s) => s.permissions)
   const inCall = useCalls((s) => s.call !== null)
+  // Room for WoW characters (every member with characters has a main).
+  const wide = useWoW((s) => !!s.mains[userId])
   const [error, setError] = useState<string | null>(null)
   if (!user) return null
   const self = userId === selfId
@@ -50,7 +54,7 @@ export function ProfileDialog({ userId, onClose }: { userId: string; onClose: ()
   }
 
   return (
-    <Dialog title={name} onClose={onClose} size="sm" hideTitle>
+    <Dialog title={name} onClose={onClose} size={wide ? 'md' : 'sm'} hideTitle>
       <div className="flex flex-col items-center gap-3 text-center">
         <UserAvatar name={name} url={user.avatar_url} size={88} presence={user.presence} />
         <div>
@@ -76,6 +80,7 @@ export function ProfileDialog({ userId, onClose }: { userId: string; onClose: ()
           </p>
         )}
         <SocialLinksList links={user.social_links} />
+        <WoWProfileSection userId={userId} />
         {error && <Alert>{error}</Alert>}
         {(canMessage || canCall) && (
           <div className="flex flex-wrap justify-center gap-2">

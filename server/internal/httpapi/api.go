@@ -18,6 +18,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/apperr"
 	"github.com/ArgonHC/Helium/server/internal/apps"
 	"github.com/ArgonHC/Helium/server/internal/apps/raidvoices"
+	"github.com/ArgonHC/Helium/server/internal/apps/wowforever"
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
 	"github.com/ArgonHC/Helium/server/internal/backups"
@@ -65,6 +66,7 @@ type API struct {
 	Schedule *backups.Scheduler
 	Apps     *apps.Manager
 	Raid     *raidvoices.Service
+	WoW      *wowforever.Service
 
 	httpStats *metrics.HTTP
 }
@@ -86,6 +88,8 @@ func (a *API) Router() http.Handler {
 	r.Get("/api/files/{id}", a.downloadFile)
 	// Backup dumps are downloaded the same way (links from the admin panel).
 	r.Get("/api/backups/{name}/dump", a.downloadBackup)
+	// WoW class icons are public game assets (for <img> tags).
+	r.Get("/api/apps/wow-forever/class-icons/{class}", a.wowClassIcon)
 	// Incoming webhooks authenticate with the token in the URL.
 	r.With(a.anonymousRateLimit).Post("/api/webhooks/{id}/{token}", a.executeWebhook)
 	// The WebSocket authenticates with its first message.
@@ -204,6 +208,14 @@ func (a *API) Router() http.Handler {
 			r.Delete("/channels/{id}/roles", a.raidClear)
 			r.Put("/channels/{id}/roles/{userId}", a.raidAssign(false))
 			r.Delete("/channels/{id}/roles/{userId}", a.raidAssign(true))
+		})
+		r.Route("/api/apps/wow-forever", func(r chi.Router) {
+			r.Get("/characters", a.wowCharacters)
+			r.Post("/characters", a.wowAddCharacter)
+			r.Post("/characters/{id}/refresh", a.wowRefreshCharacter)
+			r.Put("/characters/{id}/main", a.wowSetMain)
+			r.Delete("/characters/{id}", a.wowRemoveCharacter)
+			r.Get("/mains", a.wowMains)
 		})
 
 		r.Get("/api/push/key", a.pushKey)

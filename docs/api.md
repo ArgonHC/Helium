@@ -109,6 +109,11 @@ responses (429) also send a `Retry-After` header.
 | `app_unknown` / `app_not_installed` / `app_disabled` | 404 | The app is not in the catalog, not installed or switched off |
 | `app_installed` | 409 | The app is already installed |
 | `raid_not_connected` | 400 | The member is not connected to this voice channel |
+| `wow_not_configured` | 503 | WoW Forever: no Blizzard API client is set up |
+| `wow_api_failed` / `wow_api_unreachable` | 502 | Blizzard / Battle.net could not be reached |
+| `wow_credentials_invalid` | 422 | Battle.net rejected the API client ID or secret |
+| `wow_character_not_found` | 404 | Blizzard does not serve this character |
+| `wow_character_taken` / `wow_character_limit` | 409 | Character already linked / member has the maximum number |
 | `rate_limited` / `account_locked` | 429 | Too many attempts |
 
 ## Health
@@ -670,6 +675,47 @@ Roles stay assigned when a member leaves the channel, so a raid group can
 reconnect; they only take effect while the member is connected. Every change
 publishes `raid.roles` to the viewers of the channel.
 
+### WoW Forever (`wow-forever`)
+
+Members link their World of Warcraft: Forever characters; the server reads
+them from the Blizzard API and refreshes them every 6 hours. The main
+character is shown next to the member's name in voice channels.
+
+Settings (admin): `{region: eu|us|kr|tw, client_id, client_secret?,
+max_characters: 1-20 (default 10), show_in_voice}`. `client_secret` is
+write-only: omit it or send null to keep the stored one; an empty
+`client_id` removes both. New credentials are checked with Battle.net
+(`422 wow_credentials_invalid`, `502 wow_api_unreachable`). The admin view
+returns `has_client_secret` instead of the secret; members see `{region,
+max_characters, show_in_voice, configured}`.
+
+Permission `manage` (seeded from MANAGE_USERS): remove characters of other
+members (audited as `app.wow_forever.character_removed`).
+
+CharacterView = `{id, user_id, region, slug, is_main, character_id, name,
+surname, level, class: {id, name}, race: {id, name}, faction: {type, name},
+gender: {type, name}, ruleset?: {id, name}, guild?, achievement_points,
+last_login?, professions: [{id, name, skill, max, secondary,
+specialization?}], avatar_url, fetched_at, checked_at, error:
+not_found|failed|null}`. Names are objects with one entry per Blizzard
+locale (`{"en_US": "Warrior", "de_DE": "Krieger", …}`). MainView = `{id,
+name, surname, level, class: {id, name}, faction}`.
+
+| Method | Path | Body / Response |
+|---|---|---|
+| GET | `/api/apps/wow-forever/characters[?user_id=]` | `{characters: [CharacterView]}` of the caller or any member, main first |
+| POST | `/api/apps/wow-forever/characters` | `{character, region?}` → `201 {character}`. `character` is an armory link (`…/forever/<region>/armory/character/<name>-<surname>`, which also sets the region) or `Name Surname`; `region` defaults to the setting. The first character becomes the main |
+| POST | `/api/apps/wow-forever/characters/{id}/refresh` | `{character}`: reads an own character again (at most every 2 minutes; otherwise the stored data) |
+| PUT | `/api/apps/wow-forever/characters/{id}/main` | 204: makes an own character the main |
+| DELETE | `/api/apps/wow-forever/characters/{id}` | 204: own characters, or any with `manage`; the oldest remaining character becomes the main |
+| GET | `/api/apps/wow-forever/mains` | `{mains: {user_id: MainView}}` |
+| GET | `/api/apps/wow-forever/class-icons/{class_id}` | Class icon image, no bearer token (public game asset, cached for a day); 404 until the server has fetched it |
+
+Blizzard serves characters from level 10 after they logged out once, and not
+when the player turned off "Community Sites and Apps" in the Battle.net
+privacy settings (`404 wow_character_not_found`). A character that
+disappears later keeps its last data with `error: not_found`.
+
 ## WebSocket (`/ws`)
 
 Connect to `wss://<domain>/ws` with subprotocol `helium.v1`. The first frame
@@ -730,6 +776,7 @@ protocol error, 4010 server shutdown.
 | `emojis.update` | `{emojis}`: complete custom emoji list after any change |
 | `apps.update` | `{apps: [AppView]}`: installed and enabled apps after any change |
 | `raid.roles` | `{channel_id, roles: {user_id: role_key}}`: raid roles of a voice channel after any change |
+| `wow.characters` | `{user_id, main: MainView \| null}`: a member's WoW Forever characters changed |
 | `notifications.updated` | `{override}` or `{quiet_hours}`: the user changed a notification setting in another session |
 | `event.updated` / `event.deleted` | EventView / `{id}` |
 | `event.reminder` | EventView: an event the user answered `going` or `maybe` starts soon |

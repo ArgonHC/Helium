@@ -20,6 +20,7 @@ import { MembersToggle } from '../../components/MembersToggle'
 import { SidebarToggle } from '../../components/SidebarToggle'
 import { useVoice } from '../../stores/voice'
 import { RaidOverviewButton, RaidRoleBadge } from '../apps/raid/RaidRoles'
+import { WoWMainTag } from '../apps/wow/WoW'
 import { UserMenu } from '../users/UserMenu'
 
 interface Tile {
@@ -211,6 +212,7 @@ function StageTile({ tile, joined, focused, onFocus }: { tile: Tile; joined: boo
         {tile.kind === 'screen' && <Icon name="screen" size={14} />}
         {tile.kind === 'person' && vs && <RaidRoleBadge channelId={vs.channel_id} userId={tile.userId} />}
         <span className="truncate">{tile.kind === 'screen' ? t('voice.screenOf', { name }) : name}</span>
+        {tile.kind === 'person' && <WoWMainTag userId={tile.userId} size={16} onDark />}
         {priority && tile.kind === 'person' && <Icon name="star" size={14} className="text-warning" />}
         {tile.kind === 'person' && muted && (
           <span title={t('voice.muted')}>

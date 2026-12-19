@@ -33,6 +33,8 @@ type Workers struct {
 	OnEventReminders func(ctx context.Context, due []store.DueReminder)
 	// BackupSchedule starts scheduled backups when they are due.
 	BackupSchedule *backups.Scheduler
+	// WoWRefresh refreshes linked WoW characters (WoW Forever app).
+	WoWRefresh func(context.Context) error
 }
 
 // Start launches all jobs; they stop when ctx is cancelled.
@@ -43,6 +45,9 @@ func (w *Workers) Start(ctx context.Context, wg *sync.WaitGroup) {
 	w.every(ctx, wg, "event-reminders", 30*time.Second, w.sendReminders)
 	if w.BackupSchedule != nil {
 		w.every(ctx, wg, "backup-schedule", time.Minute, w.BackupSchedule.Tick)
+	}
+	if w.WoWRefresh != nil {
+		w.every(ctx, wg, "wow-refresh", 10*time.Minute, w.WoWRefresh)
 	}
 	if w.Files != nil {
 		w.every(ctx, wg, "message-retention", time.Hour, w.purgeMessages)

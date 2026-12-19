@@ -124,8 +124,13 @@ func setup(t *testing.T) (*app.App, string) {
 	if appURL == "" {
 		appURL = ownerURL
 	}
-	if v, _, err := db.MigrationVersion(ownerURL); err == nil && v > 0 {
-		if _, err := db.MigrateDown(ownerURL, int(v)); err != nil {
+	// Step down one migration at a time: version numbers may have gaps.
+	for {
+		v, _, err := db.MigrationVersion(ownerURL)
+		if err != nil || v == 0 {
+			break
+		}
+		if _, err := db.MigrateDown(ownerURL, 1); err != nil {
 			t.Fatalf("migrate down: %v", err)
 		}
 	}

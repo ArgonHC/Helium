@@ -143,7 +143,9 @@ The same picture as ASCII, for terminals:
 Docker networks:
 
 - `edge`: Caddy and the server. The server needs outbound internet for GitHub
-  release checks, OIDC discovery, Web Push and (optional) link previews.
+  release checks, OIDC discovery, Web Push, (optional) link previews and the
+  WoW Forever app (`oauth.battle.net`, `<region>.api.blizzard.com`,
+  `render.worldofwarcraft.com`).
 - `internal` (`internal: true`): PostgreSQL, Redis, ClamAV and the server. No
   published ports and no route to the internet.
 - coturn uses the host network: it needs the real client addresses and would
@@ -483,7 +485,8 @@ abused to scan internal networks.
 | `metrics` | Prometheus text format writer and HTTP request counters for `/metrics` |
 | `apps` | App catalog and manager: installation, enabled state, settings and app permissions granted to roles (`apps`, `app_grants`) |
 | `apps/raidvoices` | Raid Voices app: raid roles per voice channel and member, priority speakers |
-| `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders, backup schedule |
+| `apps/wowforever` | WoW Forever app: Blizzard API client, linked characters, background refresh, re-hosted avatars and class icons |
+| `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders, backup schedule, WoW character refresh |
 
 ### 6.3 WebSocket protocol
 
@@ -524,7 +527,7 @@ Messages are JSON envelopes:
 | `/api/dms/*` | DM conversations and messages |
 | `/api/files/*` | upload, download, delete |
 | `/api/admin/*` | users, roles, invites, settings, audit log, metrics, status, updates, backups and their schedule, webhooks, bots, apps |
-| `/api/apps/*` | installed apps and the member endpoints of each app (`/api/apps/raid-voices/*`) |
+| `/api/apps/*` | installed apps and the member endpoints of each app (`/api/apps/raid-voices/*`, `/api/apps/wow-forever/*`) |
 | `/api/push/*` | Web Push subscriptions |
 | `/api/webhooks/{id}/{token}` | Incoming webhooks (the token in the URL authenticates) |
 | `/metrics` | Prometheus metrics, only with `HELIUM_METRICS_TOKEN` |
@@ -573,6 +576,23 @@ removes it from all members. A priority role makes the member a priority
 speaker (section 5.4). Assignments stay when a member leaves, so a raid can
 reconnect, and the channel's role list is published as `raid.roles` to the
 channel's viewers after every change.
+
+WoW Forever (`wow-forever`) links World of Warcraft: Forever characters to
+members (`wow_characters`, unique per region and slug `name-surname`; one
+main per member). The server reads them with the client credentials flow
+of an API client that the administrator creates on develop.battle.net; the
+client secret is sealed with a key derived from `ENCRYPTION_KEY`
+(`helium/v1/app-secrets`) and checked with Battle.net when it is saved.
+Requests carry no locale, so names arrive in every locale and the client
+picks the interface language. Profile and professions are stored as one
+normalised JSON document; the avatar and the class icons are copied into the
+file storage (purpose `wow_media`; class icons are served publicly at
+`/api/apps/wow-forever/class-icons/{id}`), so browsers never contact
+Blizzard and the CSP stays `'self'`. A worker refreshes characters every
+6 hours (30 per 10-minute run) and removes unused images; a character that
+Blizzard stops serving (below level 10, hidden by its player) keeps its last
+data and is marked `not_found`. Changes publish `wow.characters` with the
+member's main, which clients show next to the name in voice channels.
 
 ## 7. Frontend architecture
 
@@ -915,7 +935,8 @@ Append-only table `audit_log`:
   `invite.created|revoked|used`, `settings.updated`,
   `system.update.available|started|completed|rolled_back`,
   `system.backup.created|deleted`, `system.started`,
-  `app.installed|configured|enabled|disabled|uninstalled`.
+  `app.installed|configured|enabled|disabled|uninstalled`,
+  `app.wow_forever.character_removed` (a character removed by someone else).
 - Passwords, tokens, codes and message contents are never logged.
 
 ### 8.10 Container and host hardening
@@ -983,6 +1004,9 @@ erDiagram
     roles ||--o{ app_grants : "holds app permission"
     channels ||--o{ raid_role_assignments : has
     users ||--o{ raid_role_assignments : "plays as"
+    users ||--o{ wow_characters : links
+    files ||--o| wow_characters : "avatar of"
+    files ||--o| wow_class_icons : "icon of"
 ```
 
 | Table | Purpose |
@@ -1008,6 +1032,7 @@ erDiagram
 | `webhooks`, `bot_tokens` | Incoming webhooks per channel and tokens of bot accounts (`users.is_bot`), both stored as SHA-256 hashes |
 | `apps`, `app_grants` | Installed apps with enabled state and settings, app permissions granted to roles |
 | `raid_role_assignments` | Raid Voices: raid role per voice channel and member |
+| `wow_characters`, `wow_class_icons` | WoW Forever: linked characters with their normalised Blizzard data, main flag and refresh state; cached class icons |
 | `audit_log` | Append-only, hash-chained security log |
 
 Database roles: `POSTGRES_USER` (default `helium`) owns the schema and runs
