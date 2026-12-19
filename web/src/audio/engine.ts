@@ -14,7 +14,7 @@ import { Emitter } from '../lib/emitter'
 import { deviceConstraint } from './devices'
 import type { GateConfig } from './gate'
 import gateWorkletUrl from './gate.worklet.ts?worker&url'
-import { DEFAULT_VOLUME, DUCK_DOWN_TAU, DUCK_UP_TAU, masterGain, streamGain, type UserVolume } from './mixer'
+import { DEFAULT_VOLUME, DUCK_DOWN_TAU, DUCK_GAIN, DUCK_UP_TAU, masterGain, streamGain, type UserVolume } from './mixer'
 import { createRnnoiseNode, rnnoiseSupported } from './noise'
 import { SoundPlayer } from './sounds'
 
@@ -104,7 +104,8 @@ export class AudioEngine {
   private slotUsers = new Map<number, string | null>()
   private extras = new Map<string, RemoteStream>()
   private volumes = new Map<string, UserVolume>()
-  private priority = new Set<string>()
+  /** Active priority speakers → gain applied to everyone else. */
+  private priority = new Map<string, number>()
 
   constructor() {
     this.sounds = new SoundPlayer(
@@ -468,11 +469,13 @@ export class AudioEngine {
     this.applyAllGains(true)
   }
 
-  /** Priority speaker started or stopped talking (voice.priority). */
-  setPriority(userId: string, active: boolean): void {
-    const had = this.priority.has(userId)
-    if (active === had) return
-    if (active) this.priority.add(userId)
+  /**
+   * Priority speaker started or stopped talking (voice.priority). While
+   * active, everyone else is lowered to `duck` (linear gain).
+   */
+  setPriority(userId: string, active: boolean, duck = DUCK_GAIN): void {
+    if (active ? this.priority.get(userId) === duck : !this.priority.has(userId)) return
+    if (active) this.priority.set(userId, duck)
     else this.priority.delete(userId)
     this.applyAllGains(false)
   }

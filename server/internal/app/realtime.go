@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/ArgonHC/Helium/server/internal/apps"
+	"github.com/ArgonHC/Helium/server/internal/apps/raidvoices"
 	"github.com/ArgonHC/Helium/server/internal/channels"
 	"github.com/ArgonHC/Helium/server/internal/chat"
 	"github.com/ArgonHC/Helium/server/internal/files"
@@ -45,6 +47,9 @@ func (a *App) InitRealtime(ctx context.Context) error {
 		Store: a.Store, Channels: a.Channels, Files: a.Files, Settings: a.Settings, Limiter: a.Limiter,
 		Audit: a.Audit, Notifier: a.Push, Previewer: a.Previews, Roles: a.Auth, Log: a.Log,
 	}
+	if err := a.initApps(ctx); err != nil {
+		return err
+	}
 	origin := cfg.PublicURL
 	if u, err := url.Parse(cfg.PublicURL); err == nil {
 		origin = u.Host
@@ -52,9 +57,11 @@ func (a *App) InitRealtime(ctx context.Context) error {
 	a.Hub = realtime.New(realtime.Deps{
 		Store: a.Store, Auth: a.Auth, Channels: a.Channels, Chat: a.Chat, Files: a.Files, TURN: a.TURN,
 		Settings: a.Settings, Limiter: a.Limiter, Audit: a.Audit, Notifier: a.Push, Origins: []string{origin},
-		ServerVer: version.Version, Log: a.Log, ClientIP: a.clientIP,
+		ServerVer: version.Version, Log: a.Log, ClientIP: a.clientIP, Apps: appHooks{a},
 	})
 	a.Chat.Publisher = a.Hub
+	a.Raid.Voice = a.Hub
+	a.Apps.OnChange(a.Hub.AppsChanged)
 	a.SFU, err = sfu.New(sfu.Config{UDPPort: cfg.SFUUDPPort, PublicIP: cfg.PublicIP, Log: a.Log}, a.Hub)
 	if err != nil {
 		a.Files.Close()
@@ -68,6 +75,29 @@ func (a *App) InitRealtime(ctx context.Context) error {
 	a.Hub.Start()
 	return nil
 }
+
+// initApps registers the bundled apps and loads their state.
+func (a *App) initApps(ctx context.Context) error {
+	a.Apps = apps.NewManager(a.Store, a.Log)
+	a.Raid = &raidvoices.Service{Store: a.Store, Apps: a.Apps, Channels: a.Channels}
+	a.Apps.Register(a.Raid)
+	if err := a.Apps.Load(ctx); err != nil {
+		return fmt.Errorf("load apps: %w", err)
+	}
+	if err := a.Raid.Load(ctx); err != nil {
+		return fmt.Errorf("load raid roles: %w", err)
+	}
+	return nil
+}
+
+// appHooks connects the apps to the realtime hub.
+type appHooks struct{ a *App }
+
+func (h appHooks) VoicePriority(channelID, userID string) bool {
+	return h.a.Raid.VoicePriority(channelID, userID)
+}
+
+func (h appHooks) Views() any { return h.a.Apps.Views() }
 
 // closeRealtime stops the hub and releases the media port.
 func (a *App) closeRealtime() {

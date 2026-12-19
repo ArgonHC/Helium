@@ -22,12 +22,14 @@ export function clampVolume(v: number): number {
 
 /**
  * Gain of a received stream of `userId` while the users in `priority` are
- * speaking with priority. Priority speakers themselves are never ducked.
+ * speaking with priority. `priority` maps each active priority speaker to
+ * the gain applied to everyone else (the strongest ducking wins). Priority
+ * speakers themselves are never ducked.
  */
-export function streamGain(userId: string | null, vol: UserVolume, priority: ReadonlySet<string>): number {
+export function streamGain(userId: string | null, vol: UserVolume, priority: ReadonlyMap<string, number>): number {
   if (!userId || vol.muted) return 0
   const base = clampVolume(vol.volume) / 100
-  if (priority.size > 0 && !priority.has(userId)) return base * DUCK_GAIN
+  if (priority.size > 0 && !priority.has(userId)) return base * Math.min(...priority.values())
   return base
 }
 
