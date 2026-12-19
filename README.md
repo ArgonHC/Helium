@@ -97,6 +97,7 @@ off and configured in the admin panel, with their own permissions per role.
 Raid Voices gives members in a voice channel raid roles such as raid leader,
 tank or healer; priority roles talk over everyone else. WoW Forever links
 members' World of Warcraft characters and shows the main next to their name.
+The Soundboard plays short server-stored sounds to everyone in a voice channel.
 
 </td>
 <td valign="top">

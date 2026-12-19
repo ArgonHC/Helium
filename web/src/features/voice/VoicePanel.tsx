@@ -7,6 +7,7 @@ import { Icon } from '../../components/icons'
 import { IconButton } from '../../components/ui'
 import { useRealtime } from '../../stores/realtime'
 import { useVoice } from '../../stores/voice'
+import { SoundboardButton } from '../apps/soundboard/Soundboard'
 
 function qualityTone(rtt: number | null | undefined, loss: number | null | undefined): string {
   if ((rtt ?? 0) > 250 || (loss ?? 0) > 5) return 'text-danger'
@@ -41,7 +42,10 @@ export function VoicePanel() {
             {channel?.name ?? ''}
           </button>
         </div>
-        <IconButton icon="phoneOff" tone="danger" label={t('voice.leave')} onClick={() => void v.leave()} />
+        <div className="flex shrink-0 items-center gap-1">
+          <SoundboardButton size="md" />
+          <IconButton icon="phoneOff" tone="danger" label={t('voice.leave')} onClick={() => void v.leave()} />
+        </div>
       </div>
       {stats && (
         <p className="mt-1 text-[11px] text-faint tabular-nums" title={t('voice.statsTitle')}>

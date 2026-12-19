@@ -13,6 +13,7 @@ import { Icon } from '../../components/icons'
 import { Alert, Button, EmptyState, Spinner, Tag } from '../../components/ui'
 import { appIcon } from '../../features/apps/apps'
 import { RaidSettingsForm, type AppSettingsFormProps } from '../../features/apps/raid/RaidSettingsForm'
+import { SoundboardSettingsForm } from '../../features/apps/soundboard/SoundboardSettingsForm'
 import { WoWSettingsForm } from '../../features/apps/wow/WoWSettingsForm'
 import { apiErrorText } from '../../i18n'
 import { formatDateTime, roleColor } from '../../lib/format'
@@ -26,6 +27,7 @@ const ADMIN_APPS_KEY = ['admin', 'apps'] as const
 const SETTINGS_FORMS: Record<string, ComponentType<AppSettingsFormProps>> = {
   'raid-voices': RaidSettingsForm,
   'wow-forever': WoWSettingsForm,
+  soundboard: SoundboardSettingsForm,
 }
 
 function useAdminApps() {

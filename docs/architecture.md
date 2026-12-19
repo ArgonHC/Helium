@@ -487,6 +487,7 @@ abused to scan internal networks.
 | `apps` | App catalog and manager: installation, enabled state, settings and app permissions granted to roles (`apps`, `app_grants`) |
 | `apps/raidvoices` | Raid Voices app: raid roles per voice channel and member, priority speakers |
 | `apps/wowforever` | WoW Forever app: Blizzard API client, linked characters, background refresh, re-hosted avatars and class icons |
+| `apps/soundboard` | Soundboard app: sound library, audio format and duration check, play events to voice channels, cooldown |
 | `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders, backup schedule, federation sync, WoW character refresh |
 
 ### 6.3 WebSocket protocol
@@ -528,7 +529,7 @@ Messages are JSON envelopes:
 | `/api/dms/*` | DM conversations and messages |
 | `/api/files/*` | upload, download, delete |
 | `/api/admin/*` | users, roles, invites, settings, audit log, metrics, status, updates, backups and their schedule, webhooks, bots, apps |
-| `/api/apps/*` | installed apps and the member endpoints of each app (`/api/apps/raid-voices/*`, `/api/apps/wow-forever/*`) |
+| `/api/apps/*` | installed apps and the member endpoints of each app (`/api/apps/raid-voices/*`, `/api/apps/wow-forever/*`, `/api/apps/soundboard/*`) |
 | `/api/push/*` | Web Push subscriptions |
 | `/api/webhooks/{id}/{token}` | Incoming webhooks (the token in the URL authenticates) |
 | `/metrics` | Prometheus metrics, only with `HELIUM_METRICS_TOKEN` |
@@ -560,7 +561,8 @@ which of them run on a server.
   holds the permission if one of their roles is granted it. Administrators
   always hold every app permission, timed-out members none. On installation
   each key is granted to the roles that hold a matching server permission
-  (raid `assign`: `MOVE_MEMBERS`), except administrator roles. Clients
+  (for example raid `assign`: `MOVE_MEMBERS`, soundboard `play`:
+  `MUTE_MEMBERS`), except administrator roles. Clients
   compute their app permissions from the grants and their own role ids.
 - Server side, an app implements `apps.App` (definition, default settings,
   validation, purge, change hook) and is registered with `apps.Manager` at
@@ -594,6 +596,19 @@ Blizzard and the CSP stays `'self'`. A worker refreshes characters every
 Blizzard stops serving (below level 10, hidden by its player) keeps its last
 data and is marked `not_found`. Changes publish `wow.characters` with the
 member's main, which clients show next to the name in voice channels.
+
+Soundboard (`soundboard`) keeps short sounds for the whole server
+(`soundboard_sounds`, files with purpose `sound`, at most 100 sounds of up
+to 4 MiB). The server accepts MP3 (layer III), Ogg Vorbis, Ogg Opus and WAV
+and measures the duration without decoding (MP3 frames, Ogg granule
+positions, WAV data size) to enforce the configured maximum. Playing a
+sound does not touch the SFU: the hub sends `soundboard.play` with a signed
+file URL to the participants of the player's voice channel, and every
+client downloads the sound once, decodes it with `decodeAudioData` and plays
+it through the master bus of its audio engine (own output volume, silent
+while deafened, scaled by the listener's soundboard volume). The player must
+be connected and audible (not server-muted, SPEAK allowed); a per-member
+cooldown (1-60 s) is kept in memory.
 
 ## 7. Frontend architecture
 
@@ -964,7 +979,8 @@ Append-only table `audit_log`:
   `federation.login.authorized`, `federation.user_created`,
   `federation.users.revoked`,
   `app.installed|configured|enabled|disabled|uninstalled`,
-  `app.wow_forever.character_removed` (a character removed by someone else).
+  `app.wow_forever.character_removed` (a character removed by someone else),
+  `app.soundboard.sound_created|updated|deleted`.
 - Passwords, tokens, codes and message contents are never logged.
 
 ### 8.10 Container and host hardening
@@ -1036,6 +1052,7 @@ erDiagram
     users ||--o{ wow_characters : links
     files ||--o| wow_characters : "avatar of"
     files ||--o| wow_class_icons : "icon of"
+    files ||--|| soundboard_sounds : "audio of"
 ```
 
 | Table | Purpose |
@@ -1063,6 +1080,7 @@ erDiagram
 | `raid_role_assignments` | Raid Voices: raid role per voice channel and member |
 | `federation_peers` | Connected Helium servers: address, public key, status, trust, default role for their users, last sync; `users.home_server_id`/`home_user_id` mark accounts of their users |
 | `wow_characters`, `wow_class_icons` | WoW Forever: linked characters with their normalised Blizzard data, main flag and refresh state; cached class icons |
+| `soundboard_sounds` | Soundboard: name, emoji, volume, duration and audio file of each sound |
 | `audit_log` | Append-only, hash-chained security log |
 
 Database roles: `POSTGRES_USER` (default `helium`) owns the schema and runs

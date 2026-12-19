@@ -11,6 +11,7 @@ import { LevelMeter } from '../../components/LevelMeter'
 import { Section, SelectField, Slider, Switch } from '../../components/form'
 import { Alert, Button, Kbd, Tag, TextField } from '../../components/ui'
 import { VideoView } from '../../components/VideoView'
+import { SoundboardVolumeSlider } from '../apps/soundboard/Soundboard'
 import { usePrefs, type InputMode } from '../../stores/prefs'
 import { toast } from '../../stores/toasts'
 import { companion, startMicTest, stopMicTest, useVoice } from '../../stores/voice'
@@ -96,6 +97,7 @@ function DevicesSection() {
           display={`${synced.outputVolume} %`}
           onChange={(v) => update({ outputVolume: v })}
         />
+        <SoundboardVolumeSlider />
       </div>
     </Section>
   )

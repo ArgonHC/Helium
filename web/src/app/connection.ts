@@ -4,6 +4,7 @@
 import { listEmojis } from '../api/emojis'
 import '../features/apps/raid/store'
 import '../features/apps/wow/store'
+import '../features/apps/soundboard/store'
 import { socket } from '../api/socket'
 import { useEvents } from '../stores/events'
 import { useMessages } from '../stores/messages'

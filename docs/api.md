@@ -114,6 +114,11 @@ responses (429) also send a `Retry-After` header.
 | `wow_credentials_invalid` | 422 | Battle.net rejected the API client ID or secret |
 | `wow_character_not_found` | 404 | Blizzard does not serve this character |
 | `wow_character_taken` / `wow_character_limit` | 409 | Character already linked / member has the maximum number |
+| `sound_invalid` / `sound_too_long` | 422 | Soundboard: not an MP3, Ogg (Vorbis/Opus) or WAV file / longer than `max_duration_seconds` |
+| `sound_name_taken` / `sound_limit` | 409 | Soundboard: name already used / the server has 100 sounds |
+| `soundboard_not_in_voice` | 400 | Soundboard: the caller is not connected to a voice channel |
+| `soundboard_muted` | 403 | Soundboard: the caller is server-muted or may not speak in the channel |
+| `soundboard_cooldown` | 429 | Soundboard: the caller played a sound within the cooldown (`Retry-After`) |
 | `rate_limited` / `account_locked` | 429 | Too many attempts |
 | `federation_*` / `federated_account` | various | Federation, see [Federation](#federation) |
 
@@ -827,6 +832,38 @@ when the player turned off "Community Sites and Apps" in the Battle.net
 privacy settings (`404 wow_character_not_found`). A character that
 disappears later keeps its last data with `error: not_found`.
 
+### Soundboard (`soundboard`)
+
+Short sounds are stored once for the whole server (files with purpose
+`sound`). Members with `play` play them to everyone connected to their voice
+channel: the server sends `soundboard.play` with a signed download URL to
+the participants, and each client downloads, caches and plays the sound
+itself with its own soundboard volume (silent while deafened). The server
+does not mix the sound into the voice stream.
+
+Settings: `{cooldown_seconds: 1-60 (default 3), max_duration_seconds: 1-30
+(default 10)}`; members see the same values.
+
+Permissions: `play` (seeded from MUTE_MEMBERS, so moderators) and `manage`
+(seeded from MANAGE_SERVER): upload, edit and delete sounds. Listing needs
+either. Changes are audited as `app.soundboard.sound_created`,
+`app.soundboard.sound_updated` and `app.soundboard.sound_deleted`.
+
+SoundView = `{id, name, emoji, volume, duration_ms, url, created_at,
+updated_at}`: `name` 1-32 characters (unique, case-insensitive), `emoji` a
+Unicode emoji or null, `volume` 1-100 (%), `url` a signed file URL.
+
+| Method | Path | Body / Response |
+|---|---|---|
+| GET | `/api/apps/soundboard/sounds` | `{sounds: [SoundView]}` sorted by name |
+| POST | `/api/apps/soundboard/sounds?name=&emoji=&volume=` | multipart field `file` (at most 4 MiB) → `201 {sound}`. MP3 (layer III), Ogg Vorbis, Ogg Opus or PCM/float WAV; the server measures the duration from the file (MP3 frames, Ogg granule positions, WAV data size). `volume` defaults to 100. At most 100 sounds |
+| PUT | `/api/apps/soundboard/sounds/{id}` | `{name, emoji, volume}` → `{sound}` |
+| DELETE | `/api/apps/soundboard/sounds/{id}` | 204 |
+| POST | `/api/apps/soundboard/sounds/{id}/play` | 204: plays the sound in the caller's voice channel. The caller must be connected (`400 soundboard_not_in_voice`), not server-muted and allowed to speak (`403 soundboard_muted`), and outside the cooldown (`429 soundboard_cooldown`) |
+
+Uploads follow the server upload settings (disabled uploads, blocked types,
+virus scan, encryption at rest) but do not count against user quotas.
+
 ## WebSocket (`/ws`)
 
 Connect to `wss://<domain>/ws` with subprotocol `helium.v1`. The first frame
@@ -888,6 +925,8 @@ protocol error, 4010 server shutdown.
 | `apps.update` | `{apps: [AppView]}`: installed and enabled apps after any change |
 | `raid.roles` | `{channel_id, roles: {user_id: role_key}}`: raid roles of a voice channel after any change |
 | `wow.characters` | `{user_id, main: MainView \| null}`: a member's WoW Forever characters changed |
+| `soundboard.sounds` | `{}`: the soundboard's sounds changed (members who may play or manage reload them) |
+| `soundboard.play` | `{channel_id, user_id, sound: SoundView}`: to the participants of a voice channel when someone plays a sound |
 | `notifications.updated` | `{override}` or `{quiet_hours}`: the user changed a notification setting in another session |
 | `event.updated` / `event.deleted` | EventView / `{id}` |
 | `event.reminder` | EventView: an event the user answered `going` or `maybe` starts soon |

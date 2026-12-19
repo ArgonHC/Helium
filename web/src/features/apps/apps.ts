@@ -11,6 +11,7 @@ import { useRealtime } from '../../stores/realtime'
 export const APP_ICONS: Record<string, IconName> = {
   'raid-voices': 'crown',
   'wow-forever': 'shield',
+  soundboard: 'music',
 }
 
 export function appIcon(id: string): IconName {

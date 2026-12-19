@@ -10,7 +10,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/ArgonHC/Helium/server/internal/apperr"
+	"github.com/ArgonHC/Helium/server/internal/apps/soundboard"
 	"github.com/ArgonHC/Helium/server/internal/audit"
+	"github.com/ArgonHC/Helium/server/internal/ratelimit"
 	"github.com/ArgonHC/Helium/server/internal/rbac"
 )
 
@@ -321,4 +323,120 @@ func (a *API) wowClassIcon(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "public, max-age=86400")
 	h.Set("ETag", `"`+hex.EncodeToString(f.SHA256[:16])+`"`)
 	http.ServeContent(w, r, "", blob.ModTime, blob)
+}
+
+// ---------------------------------------------------------------------------
+// Soundboard
+// ---------------------------------------------------------------------------
+
+func (a *API) listSounds(w http.ResponseWriter, r *http.Request) {
+	list, err := a.Sounds.Sounds(r.Context(), a.subject(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sounds": list})
+}
+
+// createSound uploads a sound (multipart field "file") with ?name=, ?emoji=
+// and ?volume= (percent, default 100).
+func (a *API) createSound(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	u := userFrom(ctx)
+	q := r.URL.Query()
+	in := soundboard.SoundInput{Name: q.Get("name"), Volume: soundboard.DefaultVolume}
+	if q.Has("emoji") {
+		e := q.Get("emoji")
+		in.Emoji = &e
+	}
+	if v := q.Get("volume"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			a.fail(w, r, apperr.Invalid("volume", "Choose a volume between 1 and 100 %."))
+			return
+		}
+		in.Volume = n
+	}
+	// Check permission and fields before reading the upload.
+	if _, err := soundboard.Normalize(in); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if !a.Apps.Allowed(soundboard.ID, soundboard.PermManage, a.subject(r)) {
+		if _, err := a.Apps.Settings(soundboard.ID); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		a.fail(w, r, apperr.ErrForbidden)
+		return
+	}
+	if ok, retry, err := a.Limiter.Allow(ctx, "upload:"+u.ID, ratelimit.Upload); err == nil && !ok {
+		a.fail(w, r, apperr.RateLimited(retry))
+		return
+	}
+	body, _, err := a.filePart(w, r, soundboard.MaxSoundBytes)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	snd, err := a.Sounds.Create(ctx, a.subject(r), in, body)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.Audit.Log(ctx, audit.Event{Action: "app.soundboard.sound_created", Outcome: audit.Success, TargetType: "sound", TargetID: snd.ID,
+		Metadata: map[string]any{"name": snd.Name}})
+	writeJSON(w, http.StatusCreated, map[string]any{"sound": snd})
+}
+
+func (a *API) updateSound(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	var in soundboard.SoundInput
+	if err := decode(w, r, &in); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	ctx := r.Context()
+	snd, err := a.Sounds.Update(ctx, a.subject(r), id, in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.Audit.Log(ctx, audit.Event{Action: "app.soundboard.sound_updated", Outcome: audit.Success, TargetType: "sound", TargetID: snd.ID,
+		Metadata: map[string]any{"name": snd.Name}})
+	writeJSON(w, http.StatusOK, map[string]any{"sound": snd})
+}
+
+func (a *API) deleteSound(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	ctx := r.Context()
+	snd, err := a.Sounds.Delete(ctx, a.subject(r), id)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.Audit.Log(ctx, audit.Event{Action: "app.soundboard.sound_deleted", Outcome: audit.Success, TargetType: "sound", TargetID: snd.ID,
+		Metadata: map[string]any{"name": snd.Name}})
+	noContent(w)
+}
+
+func (a *API) playSound(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if err := a.Sounds.Play(r.Context(), a.subject(r), id); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	noContent(w)
 }
