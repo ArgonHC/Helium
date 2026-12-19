@@ -293,6 +293,10 @@ func TestFederation(t *testing.T) {
 	if peerB["status"] != "active" || peerB["trust"] != "inbound" {
 		t.Fatalf("B on A: %v", peerB)
 	}
+	// The activating request already carried B's online count and version.
+	if peerB["online_users"] == nil || peerB["remote_version"] == nil {
+		t.Fatalf("B on A has no status from the activating sync: %v", peerB)
+	}
 	peerBID := peerB["id"].(string)
 	serverA, _ := adminA.must(200, "identity", "GET", "/api/admin/federation", nil)["server"].(map[string]any)
 	serverAID := serverA["server_id"].(string)

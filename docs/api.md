@@ -598,7 +598,7 @@ last successful exchange is less than three minutes old.
 | GET | `/api/federation/servers` | Bearer | Active connections for the dashboard: `[{id, server_id, name, url, trust, reachable, online_users, here_online, last_seen_at}]` |
 | GET | `/api/federation/authorize?server=&state=` | Bearer | Consent page data: `{server: {server_id, name, url}, trusts_us, user_allowed, cancel_url}` |
 | POST | `/api/federation/authorize` | Bearer | `{server, state, nonce}` → `{redirect}`: the peer's callback with a one-time code |
-| POST | `/api/federation/v1/sync` | Signed | `{name, trusts_you, user_ids}` → `{name, trusts_you, online_users, version, inactive_user_ids}` |
+| POST | `/api/federation/v1/sync` | Signed | `{name, trusts_you, online_users, version, user_ids}` → `{name, trusts_you, online_users, version, inactive_user_ids}` |
 | POST | `/api/federation/v1/token` | Signed | `{code}` → `{audience, nonce, issued_at, mfa, user: {id, username, display_name, locale}}` |
 
 **Sign-in.** The login page lists the servers whose users may sign in here
@@ -633,10 +633,10 @@ Errors end on `/login#error=<code>`: `federation_unknown_server`,
 own members) in `/api/users/me`, the directory and admin user lists.
 
 **Synchronisation.** Every minute (and right after a change) each server
-sends `sync` to its peers: its name, whether it trusts the peer, and the ids
-of the peer's users that have sessions here. The answer carries the peer's
-name, trust, online user count and version, and names the users that may no
-longer sign in at home (deleted, disabled, banned, pending or now a guest);
+sends `sync` to its peers: its name, whether it trusts the peer, its online
+user count and version, and the ids of the peer's users that have sessions
+here. The answer carries the same data of the peer and names the users that
+may no longer sign in at home (deleted, disabled, banned, pending or now a guest);
 their sessions here are revoked at once. Withdrawing trust or
 removing a peer revokes the sessions of all its users immediately; a server
 that was removed on the other side goes back to `pending` and does the same.

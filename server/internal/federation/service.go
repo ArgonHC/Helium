@@ -343,8 +343,10 @@ func (s *Service) SignResponse(status int, requestNonce string, body []byte) htt
 
 // SyncRequest is sent to every peer once a minute and after changes.
 type SyncRequest struct {
-	Name      string `json:"name"`
-	TrustsYou bool   `json:"trusts_you"`
+	Name        string `json:"name"`
+	TrustsYou   bool   `json:"trusts_you"`
+	OnlineUsers int    `json:"online_users"`
+	Version     string `json:"version"`
 	// UserIDs are users of the receiving server that have sessions on the
 	// sending server; the receiver answers which of them may no longer
 	// sign in.
@@ -367,7 +369,11 @@ const syncPath = "/api/federation/v1/sync"
 // (it addressed this server's id), and this server's administrator added
 // the sender (it is known).
 func (s *Service) HandleSync(ctx context.Context, p *store.FederationPeer, req SyncRequest) (*SyncResponse, error) {
-	wasPending, err := s.store.RecordFederationContact(ctx, p.ID, store.PeerContact{Name: CleanName(req.Name), RemoteTrustsUs: req.TrustsYou})
+	remoteOnline := max(0, req.OnlineUsers)
+	remoteVersion := truncate(req.Version, 32)
+	wasPending, err := s.store.RecordFederationContact(ctx, p.ID, store.PeerContact{
+		Name: CleanName(req.Name), RemoteTrustsUs: req.TrustsYou, OnlineUsers: &remoteOnline, Version: &remoteVersion,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -416,7 +422,11 @@ func (s *Service) SyncPeer(ctx context.Context, p *store.FederationPeer) error {
 	if err != nil {
 		return err
 	}
-	req := SyncRequest{Name: CleanName(s.settings.String(ctx, settings.ServerName, "Helium")), TrustsYou: p.TrustInbound, UserIDs: make([]string, len(accounts))}
+	online, _ := s.online()
+	req := SyncRequest{
+		Name: CleanName(s.settings.String(ctx, settings.ServerName, "Helium")), TrustsYou: p.TrustInbound,
+		OnlineUsers: online, Version: s.version, UserIDs: make([]string, len(accounts)),
+	}
 	for i, a := range accounts {
 		req.UserIDs[i] = a.HomeUserID
 	}
@@ -444,10 +454,10 @@ func (s *Service) SyncPeer(ctx context.Context, p *store.FederationPeer) error {
 		}
 		return err
 	}
-	online := max(0, resp.OnlineUsers)
-	version := truncate(resp.Version, 32)
+	remoteOnline := max(0, resp.OnlineUsers)
+	remoteVersion := truncate(resp.Version, 32)
 	wasPending, err := s.store.RecordFederationContact(ctx, p.ID, store.PeerContact{
-		Name: CleanName(resp.Name), RemoteTrustsUs: resp.TrustsYou, OnlineUsers: &online, Version: &version,
+		Name: CleanName(resp.Name), RemoteTrustsUs: resp.TrustsYou, OnlineUsers: &remoteOnline, Version: &remoteVersion,
 	})
 	if err != nil {
 		return err

@@ -135,14 +135,14 @@ function ConnectedServersCard() {
       <Card title={t('home.servers')} icon="globe">
         <ul className="grid gap-2 sm:grid-cols-2">
           {list.map((s) => {
-            const online = s.reachable && s.online_users !== null
+            const online = s.reachable ? s.online_users : null
             return (
               <li key={s.id} className="flex min-w-0 items-center gap-3 rounded-lg border border-border px-3 py-2.5">
                 <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent">
                   <Icon name="globe" size={18} />
                   <span
                     aria-hidden="true"
-                    className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full ring-2 ring-surface ${online ? 'bg-success' : 'bg-faint'}`}
+                    className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full ring-2 ring-surface ${s.reachable ? 'bg-success' : 'bg-faint'}`}
                   />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -162,9 +162,11 @@ function ConnectedServersCard() {
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1 text-xs">
-                  <span className={online ? 'font-medium text-success' : 'text-muted'}>
-                    {online ? t('home.serverOnline', { count: s.online_users ?? 0 }) : t('home.serverUnreachable')}
-                  </span>
+                  {!s.reachable ? (
+                    <span className="text-muted">{t('home.serverUnreachable')}</span>
+                  ) : (
+                    online !== null && <span className="font-medium text-success">{t('home.serverOnline', { count: online })}</span>
+                  )}
                   <span title={t(`federation.directionHint.${s.trust}`, { name: s.name })}>
                     <Tag tone={s.trust === 'both' ? 'accent' : 'muted'}>{t(`federation.direction.${s.trust}`)}</Tag>
                   </span>
