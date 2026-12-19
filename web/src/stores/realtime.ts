@@ -4,6 +4,7 @@
 
 import { create } from 'zustand'
 import type {
+  AppView,
   ChannelView,
   CustomEmoji,
   DMView,
@@ -49,6 +50,8 @@ export interface RealtimeData {
   /** Notification settings by conversation key ("c:<id>" or "d:<id>"). */
   notifications: Record<string, NotificationOverride>
   quietHours: QuietHours | null
+  /** Enabled apps by id. */
+  apps: Record<string, AppView>
   /** conversation key → user id → expiry (ms since epoch) */
   typing: Record<string, Record<string, number>>
   updateNotice: UpdateNotice | null
@@ -71,6 +74,7 @@ export const initialRealtime: RealtimeData = {
   emojis: {},
   notifications: {},
   quietHours: null,
+  apps: {},
   typing: {},
   updateNotice: null,
 }
@@ -126,6 +130,7 @@ export function applyReady(d: ReadyPayload): Partial<RealtimeData> {
     emojis: byId(d.emojis ?? []),
     notifications: (d.notifications?.overrides ?? []).reduce(withOverride, {}),
     quietHours: d.notifications?.quiet_hours ?? null,
+    apps: byId(d.apps ?? []),
     typing: {},
   }
 }
@@ -252,6 +257,10 @@ export function reduceEvent(state: RealtimeData, type: string, payload: unknown)
       // Acks can arrive out of order: keep the furthest position.
       if (!dm || d.user_id !== dm.user_id || (dm.peer_last_read_message_id && dm.peer_last_read_message_id >= d.last_read_message_id)) return null
       return { dms: { ...state.dms, [d.dm_id]: { ...dm, peer_last_read_message_id: d.last_read_message_id } } }
+    }
+    case 'apps.update': {
+      const d = payload as EventPayload<'apps.update'>
+      return { apps: byId(d.apps) }
     }
     case 'admin.update_available':
       return { updateNotice: payload as UpdateNotice }

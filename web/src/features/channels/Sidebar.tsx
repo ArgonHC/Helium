@@ -29,6 +29,7 @@ import { UserMenu } from '../users/UserMenu'
 import { NewMessageDialog } from '../users/UserDialogs'
 import { UserPanel } from '../users/UserPanel'
 import { VoicePanel } from '../voice/VoicePanel'
+import { RaidRoleBadge } from '../apps/raid/RaidRoles'
 import { computeMove, computeStep, dropParent, type DropWhere } from './tree'
 
 const CHANNEL_MIME = 'application/x-helium-channel'
@@ -549,6 +550,7 @@ function VoiceMember({ userId, channelId, draggable }: { userId: string; channel
         <UserAvatar name={name} url={user?.avatar_url} size={20} speaking={speaking} />
         <span className={`flex-1 truncate ${speaking ? 'text-text' : ''}`}>{name}</span>
       </button>
+      <RaidRoleBadge channelId={channelId} userId={userId} size={12} />
       {priority && <Icon name="star" size={12} className="text-warning" />}
       {vs.video && <Icon name="camera" size={12} className="text-faint" />}
       {vs.screen && <span className="rounded bg-danger px-1 text-[9px] leading-3 font-bold text-white">{t('voice.live')}</span>}

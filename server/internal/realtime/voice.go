@@ -134,12 +134,13 @@ func (h *Hub) joinVoice(c *Conn, req joinRequest) (any, error) {
 	h.mu.RUnlock()
 
 	suppressed := !perms.Has(rbac.Speak)
+	priority := h.prioritySpeaker(perms, ch.ID, c.userID)
 	slots := int(h.Settings.Int(ctx, settings.VoiceActiveSpeakers, 3))
 	p, err := h.sfu.Join(ch.ID, sfu.JoinOptions{
 		UserID:          c.userID,
 		Audio:           h.audioConfig(ctx, ch),
 		Slots:           slots,
-		PrioritySpeaker: perms.Has(rbac.PrioritySpeaker),
+		PrioritySpeaker: priority,
 		ServerMuted:     u.ServerMuted || suppressed,
 		ServerDeafened:  u.ServerDeafened,
 		CanVideo:        ch.VideoEnabled && perms.Has(rbac.Video),
@@ -156,7 +157,7 @@ func (h *Hub) joinVoice(c *Conn, req joinRequest) (any, error) {
 	vs := &VoiceState{
 		UserID: c.userID, ChannelID: ch.ID, SelfMute: req.SelfMute, SelfDeaf: req.SelfDeaf,
 		ServerMute: u.ServerMuted, ServerDeaf: u.ServerDeafened, Suppressed: suppressed,
-		PrioritySpeak: perms.Has(rbac.PrioritySpeaker), JoinedAt: time.Now().UTC(), conn: c,
+		PrioritySpeak: priority, JoinedAt: time.Now().UTC(), conn: c,
 	}
 	h.mu.Lock()
 	h.voice[c.userID] = vs
@@ -242,6 +243,20 @@ func (h *Hub) kickFromVoice(userID, reason string) {
 	h.leaveVoice(userID, reason)
 }
 
+// prioritySpeaker reports whether a member speaks with priority in a
+// channel: with the PRIORITY_SPEAKER permission, or through an app (Raid
+// Voices) while allowed to speak.
+func (h *Hub) prioritySpeaker(perms rbac.Permissions, channelID, userID string) bool {
+	if perms.Has(rbac.PrioritySpeaker) {
+		return true
+	}
+	return h.Apps != nil && perms.Has(rbac.Speak) && h.Apps.VoicePriority(channelID, userID)
+}
+
+// RefreshVoice re-applies permissions to all voice participants (after an
+// app changed who speaks with priority).
+func (h *Hub) RefreshVoice() { h.refreshVoicePermissions() }
+
 // refreshVoicePermissions re-applies permissions and server restrictions
 // to all voice participants (after role, channel or moderation changes).
 func (h *Hub) refreshVoicePermissions() {
@@ -262,7 +277,7 @@ func (h *Hub) refreshVoicePermissions() {
 		}
 		perms := h.Channels.Permissions(st.subject, vs.ChannelID)
 		sup := !perms.Has(rbac.Speak)
-		pri := perms.Has(rbac.PrioritySpeaker)
+		pri := h.prioritySpeaker(perms, vs.ChannelID, uid)
 		u := update{
 			userID: uid, channelID: vs.ChannelID,
 			muted: st.user.ServerMuted || sup, deafened: st.user.ServerDeafened,

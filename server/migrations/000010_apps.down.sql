@@ -1,0 +1,7 @@
+BEGIN;
+
+DROP TABLE IF EXISTS raid_role_assignments;
+DROP TABLE IF EXISTS app_grants;
+DROP TABLE IF EXISTS apps;
+
+COMMIT;

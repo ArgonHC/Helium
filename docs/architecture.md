@@ -383,6 +383,11 @@ slot `GainNode`s ramp to -12 dB within 100 ms and back within 400 ms after
 the priority speaker stops. Ducking is client-side so that it combines with
 per-user volume and works with E2EE.
 
+The Raid Voices app (section 6.5) makes members with a priority raid role
+priority speakers as well, as long as they have `SPEAK` in the channel. Its
+setting `ducking_db` (6-40 dB) replaces the default -12 dB for them; when
+several priority speakers talk at once, the strongest ducking applies.
+
 ### 5.5 End-to-end encryption (optional, per channel)
 
 - Enabled with `channels.e2ee_enabled`. Uses WebRTC Encoded Transform
@@ -476,6 +481,8 @@ abused to scan internal networks.
 | `updates` | GitHub release checker |
 | `backups` | Database backups from the admin panel and on a schedule, retention, off-site copies to S3 (SigV4) or WebDAV |
 | `metrics` | Prometheus text format writer and HTTP request counters for `/metrics` |
+| `apps` | App catalog and manager: installation, enabled state, settings and app permissions granted to roles (`apps`, `app_grants`) |
+| `apps/raidvoices` | Raid Voices app: raid roles per voice channel and member, priority speakers |
 | `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders, backup schedule |
 
 ### 6.3 WebSocket protocol
@@ -500,7 +507,8 @@ Messages are JSON envelopes:
   consumers are disconnected with close code 4005 rather than stalling the hub.
 - Message families: `presence.*`, `typing.*`, `message.*`, `channels.*`,
   `voice.*`, `rtc.*` (SDP/ICE with the SFU), `video.*`, `call.*` (P2P),
-  `e2ee.*`, `user.*`, `session.*`, `admin.*`.
+  `e2ee.*`, `user.*`, `session.*`, `admin.*`, `apps.*` and app events such
+  as `raid.*`.
 - Single node: the hub holds presence and voice state in memory and fans out
   events in-process. Redis is used for rate limits, caches and short-lived
   authentication state, not for event distribution.
@@ -515,7 +523,8 @@ Messages are JSON envelopes:
 | `/api/channels/*` | tree, CRUD, permission overwrites, messages, read states |
 | `/api/dms/*` | DM conversations and messages |
 | `/api/files/*` | upload, download, delete |
-| `/api/admin/*` | users, roles, invites, settings, audit log, metrics, status, updates, backups and their schedule, webhooks, bots |
+| `/api/admin/*` | users, roles, invites, settings, audit log, metrics, status, updates, backups and their schedule, webhooks, bots, apps |
+| `/api/apps/*` | installed apps and the member endpoints of each app (`/api/apps/raid-voices/*`) |
 | `/api/push/*` | Web Push subscriptions |
 | `/api/webhooks/{id}/{token}` | Incoming webhooks (the token in the URL authenticates) |
 | `/metrics` | Prometheus metrics, only with `HELIUM_METRICS_TOKEN` |
@@ -524,6 +533,46 @@ Bot accounts send `Authorization: Bot <token>` instead of an access token.
 They may only read channels, users and messages, post, edit and delete their
 own messages, react and upload files; every other endpoint and the WebSocket
 answer `403 bot_forbidden` or refuse the token.
+
+### 6.5 Apps
+
+Apps are optional features that ship inside the server binary and the web
+app. There is no runtime loading of third-party code: the catalog is the
+set of apps compiled in, and an administrator with `MANAGE_SERVER` decides
+which of them run on a server.
+
+- Lifecycle: installing an app adds a row to `apps` with the app's default
+  settings; switching it off keeps settings and data but hides the app and
+  rejects its endpoints (`404 app_disabled`); uninstalling deletes the row,
+  its grants and every row of the app's own tables in one transaction. The
+  tables of all bundled apps are created by migrations whether the app is
+  installed or not.
+- Settings are one JSON object per app, validated and normalised by the app
+  before they are stored. Members receive the installed and enabled apps
+  with their settings in `ready` and `apps.update`.
+- Permissions: each app defines its own permission keys (for example
+  `raid-voices`/`assign`) instead of using new bits in the 31-bit server
+  permission mask. Grants map a key to role ids (`app_grants`); a member
+  holds the permission if one of their roles is granted it. Administrators
+  always hold every app permission, timed-out members none. On installation
+  each key is granted to the roles that hold a matching server permission
+  (raid `assign`: `MOVE_MEMBERS`), except administrator roles. Clients
+  compute their app permissions from the grants and their own role ids.
+- Server side, an app implements `apps.App` (definition, default settings,
+  validation, purge, change hook) and is registered with `apps.Manager` at
+  start-up. Hooks into the realtime hub go through narrow interfaces
+  (`realtime.AppHooks`), so the hub does not depend on any app.
+- Web side, `features/apps` holds the app helpers and one folder per app;
+  the admin page `/admin/apps` lists the catalog and renders each app's
+  settings form.
+
+Raid Voices (`raid-voices`) stores one raid role per voice channel and
+member (`raid_role_assignments`). Roles are defined in the app settings
+(key, name, icon, colour, priority); removing a role from the settings
+removes it from all members. A priority role makes the member a priority
+speaker (section 5.4). Assignments stay when a member leaves, so a raid can
+reconnect, and the channel's role list is published as `raid.roles` to the
+channel's viewers after every change.
 
 ## 7. Frontend architecture
 
@@ -540,8 +589,8 @@ answer `403 bot_forbidden` or refuse the token.
 | `rtc/` | SFU session, P2P call session, connection statistics, quality governor, SDP helpers, E2EE worker and key management |
 | `app/` | Router with route guards, connection wiring between the socket and the stores |
 | `components/` | Shared UI: dialogs, menus, tabs, tables, form controls, Markdown renderer, level meter |
-| `features/` | Channels (tree, drag and drop, channel dialog), chat (composer, attachments, search), voice stage, users and moderation, settings dialog, admin helpers |
-| `pages/` | Sign-in, registration, MFA enrollment, application shell, admin dashboard (lazy-loaded) |
+| `features/` | Channels (tree, drag and drop, channel dialog), chat (composer, attachments, search), voice stage, users and moderation, settings dialog, admin helpers, apps (`features/apps/<app>`) |
+| `pages/` | Sign-in, registration, MFA enrollment, application shell, admin dashboard incl. the apps page (lazy-loaded) |
 | `i18n/` | English and German texts; German is type-checked against the English keys |
 | `pwa/` | Service worker (precache, navigation fallback, Web Push), registration and update prompt |
 
@@ -865,7 +914,8 @@ Append-only table `audit_log`:
   `moderation.kick|ban|unban|mute|deafen|move`, `message.deleted_by_moderator`,
   `invite.created|revoked|used`, `settings.updated`,
   `system.update.available|started|completed|rolled_back`,
-  `system.backup.created|deleted`, `system.started`.
+  `system.backup.created|deleted`, `system.started`,
+  `app.installed|configured|enabled|disabled|uninstalled`.
 - Passwords, tokens, codes and message contents are never logged.
 
 ### 8.10 Container and host hardening
@@ -929,6 +979,10 @@ erDiagram
     users ||--o| bot_tokens : "signs in with"
     channels ||--o{ webhooks : "posted into by"
     webhooks ||--o{ messages : posts
+    apps ||--o{ app_grants : grants
+    roles ||--o{ app_grants : "holds app permission"
+    channels ||--o{ raid_role_assignments : has
+    users ||--o{ raid_role_assignments : "plays as"
 ```
 
 | Table | Purpose |
@@ -952,6 +1006,8 @@ erDiagram
 | `push_subscriptions` | Web Push endpoints |
 | `notification_overrides`, `notification_prefs` | Notification level and mute per channel or DM, quiet hours |
 | `webhooks`, `bot_tokens` | Incoming webhooks per channel and tokens of bot accounts (`users.is_bot`), both stored as SHA-256 hashes |
+| `apps`, `app_grants` | Installed apps with enabled state and settings, app permissions granted to roles |
+| `raid_role_assignments` | Raid Voices: raid role per voice channel and member |
 | `audit_log` | Append-only, hash-chained security log |
 
 Database roles: `POSTGRES_USER` (default `helium`) owns the schema and runs

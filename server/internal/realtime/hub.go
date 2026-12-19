@@ -61,10 +61,20 @@ type Deps struct {
 	Limiter   *ratelimit.Limiter
 	Audit     *audit.Logger
 	Notifier  chat.Notifier // optional
+	Apps      AppHooks      // optional
 	Origins   []string      // allowed Origin host patterns
 	ClientIP  func(*http.Request) string
 	ServerVer string
 	Log       *slog.Logger
+}
+
+// AppHooks lets the optional apps extend voice and the initial state.
+type AppHooks interface {
+	// VoicePriority reports whether an app makes a member a priority
+	// speaker in a voice channel.
+	VoicePriority(channelID, userID string) bool
+	// Views returns the enabled apps as members see them.
+	Views() any
 }
 
 // Hub tracks all connections and the voice state of the server. It is the
@@ -504,6 +514,15 @@ func (h *Hub) UserDeleted(userID string) {
 func (h *Hub) UserRemoved(userID, reason string) {
 	h.DisconnectUser(userID, reason)
 	h.PublishAll("user.deleted", map[string]string{"id": userID})
+}
+
+// AppsChanged sends everyone the enabled apps after an app was installed,
+// enabled, disabled, reconfigured or uninstalled.
+func (h *Hub) AppsChanged() {
+	if h.Apps == nil {
+		return
+	}
+	h.PublishAll("apps.update", map[string]any{"apps": h.Apps.Views()})
 }
 
 // UpdateAvailable notifies administrators about a new release.
