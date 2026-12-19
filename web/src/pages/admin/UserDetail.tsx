@@ -27,7 +27,7 @@ import { RolePicker } from '../../features/admin/RolePicker'
 import { RoleTags, StatusTag } from '../../features/admin/UserTags'
 import { UserAvatar } from '../../features/users/UserAvatar'
 import { apiErrorText } from '../../i18n'
-import { describeUserAgent, formatDateTime, fromDateTimeLocal, toDateTimeLocal } from '../../lib/format'
+import { describeUserAgent, formatDateTime, fromDateTimeLocal, sessionMethodKey, toDateTimeLocal } from '../../lib/format'
 import { useAuthConfig } from '../auth/useAuthConfig'
 import { displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
@@ -180,7 +180,7 @@ export function UserDetailDialog({ userId, roles, onClose }: { userId: string; r
                       columns={[
                         { key: 'device', header: t('admin.users.device'), render: (s) => s.device_label || describeUserAgent(s.user_agent) },
                         { key: 'ip', header: t('admin.users.ip'), render: (s) => <span className="font-mono text-xs">{s.ip_address ?? '–'}</span> },
-                        { key: 'method', header: t('admin.users.method'), render: (s) => t(`settings.security.method.${s.auth_method === 'passkey' || s.auth_method === 'oidc' ? s.auth_method : 'password'}`) },
+                        { key: 'method', header: t('admin.users.method'), render: (s) => t(sessionMethodKey(s.auth_method)) },
                         { key: 'seen', header: t('admin.users.lastSeen'), className: 'whitespace-nowrap', render: (s) => formatDateTime(s.last_seen_at, i18n.language) },
                       ]}
                     />

@@ -107,6 +107,7 @@ responses (429) also send a `Retry-After` header.
 | `validation_failed` | 422 | Invalid field (see `field`) |
 | `blocked_word` | 422 | The message contains a word from the word filter |
 | `rate_limited` / `account_locked` | 429 | Too many attempts |
+| `federation_*` / `federated_account` | various | Federation, see [Federation](#federation) |
 
 ## Health
 
@@ -149,7 +150,7 @@ All endpoints are rate limited per IP.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/config` | – | Server name, description, default locale, registration mode, approval flag, passkeys enabled, password minimum length, `oidc: {name, auto_create} \| null` |
+| GET | `/config` | – | Server name, description, default locale, registration mode, approval flag, passkeys enabled, password minimum length, `oidc: {name, auto_create} \| null`, `federation: [{id, name, url}]` (servers whose users may sign in here) |
 | POST | `/login` | `{login, password}` (user name or e-mail) | Session or MFA challenge |
 | POST | `/mfa/verify` | `{challenge, method: "totp"\|"recovery_code", code}` | Session |
 | POST | `/mfa/passkey/begin` | `{challenge}` | WebAuthn `PublicKeyCredentialRequestOptions` (`{publicKey: …}`) |
@@ -162,6 +163,8 @@ All endpoints are rate limited per IP.
 | POST | `/logout` | – (cookie, `X-Helium-Request: 1`) | 204, cookie cleared |
 | GET | `/oidc/start[?link=<token>]` | – | 302 to the identity provider |
 | GET | `/oidc/callback` | – | 303 to the web app (see below) |
+| GET | `/federation/start?server=<peer id>` | – | 302 to the consent page of the user's home server (see [Federation](#federation)) |
+| GET | `/federation/callback` | – | 303 to the web app, like `/oidc/callback` |
 
 **Registration modes:** `closed` (only administrators create accounts),
 `invite` (an invite code is required) and `open` (anyone; with
@@ -271,6 +274,12 @@ log.
 | POST | `/bots` | MANAGE_SERVER | `{username, display_name?}` → `201 {bot, token}`: a user with `is_bot`, the User role and no password |
 | POST | `/bots/{id}/token` | MANAGE_SERVER (and above the bot's roles) | New token → `{bot, token}`; the old token stops working |
 | DELETE | `/bots/{id}/token` | MANAGE_SERVER (and above the bot's roles) | Revokes the token → 204 |
+| GET | `/federation` | MANAGE_SERVER | `{server: {server_id, name, url, fingerprint}, peers: [Peer]}` |
+| POST | `/federation/preview` | MANAGE_SERVER | `{url}` → `{server_id, name, url, fingerprint}` of the other server (nothing is saved) |
+| POST | `/federation/peers` | MANAGE_SERVER | `{url, fingerprint, trust_inbound, default_role_id?, require_approval}` → `201 Peer`; the fingerprint must match the preview |
+| PATCH | `/federation/peers/{id}` | MANAGE_SERVER | `{trust_inbound, default_role_id, require_approval}` → Peer |
+| POST | `/federation/peers/{id}/refresh` | MANAGE_SERVER | `{fingerprint}` (empty string or the new fingerprint) → `{peer, key_changed, fingerprint}` |
+| DELETE | `/federation/peers/{id}` | MANAGE_SERVER | 204; signs out the peer's users |
 
 Backups made in the admin panel contain the database dump (`pg_dump`
 custom format, verified with `pg_restore --list`), `manifest.json` and
@@ -554,6 +563,108 @@ Bot accounts are users with `is_bot: true` in the directory and in
 does not accept bot tokens. Roles, channel permissions and rate limits apply
 as for people. Bots have no password (`400 invalid_bot` when one is set)
 and cannot sign in interactively.
+
+## Federation
+
+Helium servers can trust each other like domains in a directory forest:
+users of a trusted server sign in with their account there and get an
+account of their own here. Server-to-server traffic uses HTTPS and Ed25519
+signatures; the browser carries the sign-in between the servers.
+
+**Connecting.** An administrator enters the other server's address
+(`POST /api/admin/federation/preview`), compares the fingerprint with the
+other administrator and adds the server. The connection stays `pending`
+until the other side added this server as well; the first signed exchange
+from either side activates it on both. Each side decides on its own whether
+the other server's users may sign in here (`trust_inbound`): set on one side
+it is a one-way trust, on both sides a two-way trust. Trust is not
+transitive: only a server's own members (not guests, bots or users of
+further servers) can sign in elsewhere.
+
+Peer: `{id, server_id, name, url, fingerprint, status: pending|active,
+trust_inbound, remote_trusts_us, trust: both|inbound|outbound|none,
+default_role_id, require_approval, remote_version, reachable, online_users,
+here_online, accounts, last_seen_at, last_error, activated_at, created_at}`.
+`trust` is seen from this server (`inbound`: the peer's users sign in here).
+`last_error` is null or `not_added` (the other side has not added this
+server yet), `remote_removed` (it removed this server: the connection went
+back to `pending` and the peer's users were signed out), `unreachable`,
+`invalid_response` or `bad_signature`. A peer counts as `reachable` when the
+last successful exchange is less than three minutes old.
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/api/federation/info` | – | `{protocol: 1, server_id, name, url, public_key}` (Ed25519, base64url) |
+| GET | `/api/federation/servers` | Bearer | Active connections for the dashboard: `[{id, server_id, name, url, trust, reachable, online_users, here_online, last_seen_at}]` |
+| GET | `/api/federation/authorize?server=&state=` | Bearer | Consent page data: `{server: {server_id, name, url}, trusts_us, user_allowed, cancel_url}` |
+| POST | `/api/federation/authorize` | Bearer | `{server, state, nonce}` → `{redirect}`: the peer's callback with a one-time code |
+| POST | `/api/federation/v1/sync` | Signed | `{name, trusts_you, user_ids}` → `{name, trusts_you, online_users, version, inactive_user_ids}` |
+| POST | `/api/federation/v1/token` | Signed | `{code}` → `{audience, nonce, issued_at, mfa, user: {id, username, display_name, locale}}` |
+
+**Sign-in.** The login page lists the servers whose users may sign in here
+(`/api/auth/config` → `federation`). For a user of server B signing in on
+server A:
+
+1. `GET A/api/auth/federation/start?server=<peer id>` stores a state (Redis
+   `fed:login:<state>`, 10 minutes) bound to the browser by the cookie
+   `helium_fed` (HttpOnly, `SameSite=Lax`, path `/api/auth/federation`) and
+   redirects to `B/federation/authorize?server=<A's server id>&state=&nonce=`.
+2. The web app on B signs the user in if needed (password, passkey, SSO,
+   second factor) and asks for consent. `POST B/api/federation/authorize`
+   stores a one-time code (Redis, 2 minutes) for A and returns
+   `A/api/auth/federation/callback?code=&state=`. Cancelling goes to the same
+   callback with `error=access_denied`.
+3. A checks state, cookie and nonce, redeems the code at
+   `B/api/federation/v1/token` with a signed request and receives the
+   identity. It finds the account by `(home_server_id, home_user_id)` or
+   creates one (a free user name derived from the remote one, the peer's
+   default role or User, `pending_approval` when the peer requires
+   approval) and signs it in with `auth_method` `federation`.
+4. When B confirmed a second factor in the session that gave consent, the
+   new session on A counts as verified by a second factor. Otherwise A asks
+   for its own second factor if the account has one; federated accounts
+   cannot enroll one, use a password or passkey, or link SSO identities
+   here (`federation_login_required`, `federated_account`).
+
+Errors end on `/login#error=<code>`: `federation_unknown_server`,
+`federation_untrusted`, `federation_login_expired`, `federation_denied`,
+`federation_unreachable`, `federation_not_home_user`, `account_pending`,
+`account_disabled`, … Users carry `home_server_id` (null for this server's
+own members) in `/api/users/me`, the directory and admin user lists.
+
+**Synchronisation.** Every minute (and right after a change) each server
+sends `sync` to its peers: its name, whether it trusts the peer, and the ids
+of the peer's users that have sessions here. The answer carries the peer's
+name, trust, online user count and version, and names the users that may no
+longer sign in at home (deleted, disabled, banned, pending or now a guest);
+their sessions here are revoked at once. Withdrawing trust or
+removing a peer revokes the sessions of all its users immediately; a server
+that was removed on the other side goes back to `pending` and does the same.
+Accounts stay, so users keep their messages when trust is restored.
+
+**Signed requests.** Each server derives an Ed25519 key from
+`ENCRYPTION_KEY` (HKDF purpose `helium/v1/federation-ed25519`); its
+fingerprint is the first 16 bytes of the SHA-256 of the public key in eight
+groups of four hex digits. Requests carry `Helium-Server` (sender server
+id), `Helium-Audience` (receiver server id), `Helium-Timestamp` (Unix
+seconds, at most 5 minutes off), `Helium-Nonce` (single use, kept in Redis)
+and `Helium-Signature` (base64url) over
+
+```text
+helium-federation-v1 request
+{METHOD}
+{path}
+{sender server id}
+{audience server id}
+{timestamp}
+{nonce}
+{hex SHA-256 of the body}
+```
+
+Answers, errors included, are signed over `helium-federation-v1 response`,
+the status code, the request nonce, the timestamp and the body hash, so a
+sender only acts on answers of the peer it called. Redirects are never
+followed, and the peer's address must match the `url` it reports.
 
 ## Files
 

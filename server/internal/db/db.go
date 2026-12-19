@@ -106,6 +106,21 @@ func MigrateDown(url string, steps int) (uint, error) {
 	return v, err
 }
 
+// MigrateDownAll reverts every applied migration (tests reset their
+// database with it; version numbers may have gaps, so the version is not
+// the number of migrations).
+func MigrateDownAll(url string) error {
+	m, err := migrator(url)
+	if err != nil {
+		return err
+	}
+	defer m.Close()
+	if err := m.Down(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+		return fmt.Errorf("db: migrate down: %w", err)
+	}
+	return nil
+}
+
 // MigrationVersion returns the current schema version and dirty flag.
 func MigrationVersion(url string) (uint, bool, error) {
 	m, err := migrator(url)

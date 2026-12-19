@@ -9,13 +9,14 @@ import type { UserView } from '../../api/types'
 import { Icon, type IconName } from '../../components/icons'
 import { MembersToggle } from '../../components/MembersToggle'
 import { SidebarToggle } from '../../components/SidebarToggle'
-import { Badge, Button, Logo } from '../../components/ui'
+import { Badge, Button, Logo, Tag } from '../../components/ui'
 import { useMenu } from '../../components/useMenu'
 import { formatRelative } from '../../lib/format'
 import { channelTree, channelVoiceStates, displayName, useRealtime, type ChannelNode } from '../../stores/realtime'
 import { upcomingEvents, useEvents } from '../../stores/events'
 import { useUi } from '../../stores/ui'
 import { EventCard } from '../events/EventsView'
+import { hostOf, useConnectedServers } from '../federation/servers'
 import { KeyCombo } from '../../components/Kbd'
 import { switcherItems } from '../switcher/search'
 import { groupMembers } from '../users/members'
@@ -55,6 +56,7 @@ export function HomeView() {
             <VoiceCard />
             <OnlineCard />
             <RecentDmsCard />
+            <ConnectedServersCard />
             <EventsCard />
           </div>
           <p className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-muted max-md:hidden">
@@ -117,6 +119,60 @@ function EventsCard() {
         <Link to="/events" className="mt-2 self-start px-2 text-xs text-accent hover:underline">
           {t('home.allEvents')}
         </Link>
+      </Card>
+    </div>
+  )
+}
+
+/** Servers this server is connected with (only shown when there are some). */
+function ConnectedServersCard() {
+  const { t } = useTranslation()
+  const servers = useConnectedServers()
+  const list = servers.data ?? []
+  if (list.length === 0) return null
+  return (
+    <div className="md:col-span-2">
+      <Card title={t('home.servers')} icon="globe">
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {list.map((s) => {
+            const online = s.reachable && s.online_users !== null
+            return (
+              <li key={s.id} className="flex min-w-0 items-center gap-3 rounded-lg border border-border px-3 py-2.5">
+                <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent">
+                  <Icon name="globe" size={18} />
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full ring-2 ring-surface ${online ? 'bg-success' : 'bg-faint'}`}
+                  />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <a
+                    href={s.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={t('home.openServer', { name: s.name })}
+                    className="flex min-w-0 items-center gap-1 text-sm font-medium hover:underline"
+                  >
+                    <span className="truncate">{s.name}</span>
+                    <Icon name="external" size={12} className="shrink-0 text-faint" />
+                  </a>
+                  <p className="truncate text-xs text-muted">
+                    {hostOf(s.url)}
+                    {s.here_online > 0 && ` · ${t('home.serverHere', { count: s.here_online })}`}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1 text-xs">
+                  <span className={online ? 'font-medium text-success' : 'text-muted'}>
+                    {online ? t('home.serverOnline', { count: s.online_users ?? 0 }) : t('home.serverUnreachable')}
+                  </span>
+                  <span title={t(`federation.directionHint.${s.trust}`, { name: s.name })}>
+                    <Tag tone={s.trust === 'both' ? 'accent' : 'muted'}>{t(`federation.direction.${s.trust}`)}</Tag>
+                  </span>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
       </Card>
     </div>
   )
