@@ -1,6 +1,6 @@
 // Apps: the admin catalog (MANAGE_SERVER) and the member APIs of the apps.
 
-import { request } from './http'
+import { request, upload } from './http'
 import type { AppView, ISODate, UUID } from './types'
 
 export interface AppPermission {
@@ -182,4 +182,63 @@ export function removeWoWCharacter(id: UUID): Promise<void> {
 /** Public, cacheable class icon (404 until the server has fetched it). */
 export function wowClassIconUrl(classId: number): string {
   return `${wowPath}/class-icons/${classId}`
+}
+
+// ---------------------------------------------------------------------------
+// Soundboard
+// ---------------------------------------------------------------------------
+
+const soundPath = '/api/apps/soundboard/sounds'
+
+/** A soundboard sound; url is a signed download link that expires. */
+export interface Sound {
+  id: UUID
+  name: string
+  emoji: string | null
+  /** Playback volume in percent (1-100). */
+  volume: number
+  duration_ms: number
+  url: string
+  created_at: ISODate
+  updated_at: ISODate
+}
+
+export interface SoundFields {
+  name: string
+  emoji: string | null
+  volume: number
+}
+
+/** A sound played in a voice channel (event soundboard.play). */
+export interface SoundPlay {
+  channel_id: UUID
+  user_id: UUID
+  sound: Sound
+}
+
+export async function listSounds(): Promise<Sound[]> {
+  const res = await request<{ sounds: Sound[] }>(soundPath)
+  return res.sounds
+}
+
+/** Uploads a sound (manage permission). */
+export async function createSound(fields: SoundFields, file: Blob, fileName: string, onProgress?: (loaded: number, total: number) => void): Promise<Sound> {
+  const q = new URLSearchParams({ name: fields.name, volume: String(fields.volume) })
+  if (fields.emoji) q.set('emoji', fields.emoji)
+  const res = await upload<{ sound: Sound }>(`${soundPath}?${q.toString()}`, file, fileName, { onProgress })
+  return res.sound
+}
+
+export async function updateSound(id: UUID, fields: SoundFields): Promise<Sound> {
+  const res = await request<{ sound: Sound }>(`${soundPath}/${encodeURIComponent(id)}`, { method: 'PUT', body: { ...fields } })
+  return res.sound
+}
+
+export function deleteSound(id: UUID): Promise<void> {
+  return request(`${soundPath}/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+/** Plays a sound in the voice channel the member is connected to. */
+export function playSound(id: UUID): Promise<void> {
+  return request(`${soundPath}/${encodeURIComponent(id)}/play`, { method: 'POST' })
 }

@@ -26,6 +26,8 @@ export interface SyncedPrefs {
   soundVolume: number
   messageSounds: boolean
   desktopNotifications: boolean
+  /** Volume of soundboard sounds others play (0 = off). */
+  soundboardVolume: number
 }
 
 export interface DevicePrefs {
@@ -52,6 +54,7 @@ export const DEFAULT_SYNCED: SyncedPrefs = {
   soundVolume: 70,
   messageSounds: true,
   desktopNotifications: true,
+  soundboardVolume: 80,
 }
 
 export const DEFAULT_DEVICE: DevicePrefs = {
@@ -97,6 +100,7 @@ export function sanitizeSynced(raw: unknown): SyncedPrefs {
     soundVolume: clamp(r.soundVolume, 0, 100, d.soundVolume),
     messageSounds: bool(r.messageSounds, d.messageSounds),
     desktopNotifications: bool(r.desktopNotifications, d.desktopNotifications),
+    soundboardVolume: clamp(r.soundboardVolume, 0, 100, d.soundboardVolume),
   }
 }
 

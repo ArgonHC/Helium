@@ -7,6 +7,8 @@ docker-compose.override.yml
 # Runtime data
 /backups/
 *.log
+# Redis snapshots of a local redis-server started in the repository
+dump.rdb
 
 # Build output (docs/development.md builds to /bin and keeps dev files in /.dev)
 /bin/

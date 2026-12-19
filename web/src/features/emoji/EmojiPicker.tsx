@@ -26,7 +26,11 @@ export interface EmojiPickerProps {
   /** keepOpen is true when Shift was held (pick several emojis). */
   onSelect: (emoji: string, keepOpen: boolean) => void
   onClose: () => void
+  /** Offer the server's custom emojis (default true). */
+  allowCustom?: boolean
 }
+
+const NO_CUSTOM: Record<string, CustomEmoji> = {}
 
 interface Item {
   emoji: string
@@ -67,7 +71,7 @@ function sectionsFor(data: EmojiData, recent: string[], tone: number, custom: Re
   ]
 }
 
-export function EmojiPicker({ anchor, label, onSelect, onClose }: EmojiPickerProps) {
+export function EmojiPicker({ anchor, label, onSelect, onClose, allowCustom = true }: EmojiPickerProps) {
   const { t, i18n } = useTranslation()
   const ref = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -78,7 +82,8 @@ export function EmojiPicker({ anchor, label, onSelect, onClose }: EmojiPickerPro
   const [activeSection, setActiveSection] = useState('recent')
   const tone = useEmojiPrefs((s) => s.tone)
   const recent = useEmojiPrefs((s) => s.recent)
-  const custom = useRealtime((s) => s.emojis)
+  const serverEmojis = useRealtime((s) => s.emojis)
+  const custom = allowCustom ? serverEmojis : NO_CUSTOM
   const { data, error } = useEmojiData(i18n.language)
   const closeRef = useRef(onClose)
   useEffect(() => {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/ArgonHC/Helium/server/internal/apps"
 	"github.com/ArgonHC/Helium/server/internal/apps/raidvoices"
+	"github.com/ArgonHC/Helium/server/internal/apps/soundboard"
 	"github.com/ArgonHC/Helium/server/internal/apps/wowforever"
 	"github.com/ArgonHC/Helium/server/internal/channels"
 	"github.com/ArgonHC/Helium/server/internal/chat"
@@ -63,6 +64,7 @@ func (a *App) InitRealtime(ctx context.Context) error {
 	a.Chat.Publisher = a.Hub
 	a.Raid.Voice = a.Hub
 	a.WoW.Publisher = a.Hub
+	a.Sounds.Voice = a.Hub
 	a.Apps.OnChange(a.Hub.AppsChanged)
 	a.SFU, err = sfu.New(sfu.Config{UDPPort: cfg.SFUUDPPort, PublicIP: cfg.PublicIP, Log: a.Log}, a.Hub)
 	if err != nil {
@@ -95,6 +97,8 @@ func (a *App) initApps(ctx context.Context) error {
 	}
 	a.WoW = wow
 	a.Apps.Register(a.WoW)
+	a.Sounds = soundboard.New(a.Store, a.Apps, a.Files)
+	a.Apps.Register(a.Sounds)
 	if err := a.Apps.Load(ctx); err != nil {
 		return fmt.Errorf("load apps: %w", err)
 	}

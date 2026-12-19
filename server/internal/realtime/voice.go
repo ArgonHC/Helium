@@ -463,6 +463,25 @@ func (h *Hub) VoiceChannelOf(userID string) string {
 	return ""
 }
 
+// VoiceSpeaker returns the voice channel of a user ("" if none) and whether
+// others can hear them there (not server-muted, allowed to speak).
+func (h *Hub) VoiceSpeaker(userID string) (string, bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	vs := h.voice[userID]
+	if vs == nil {
+		return "", false
+	}
+	return vs.ChannelID, !vs.ServerMute && !vs.Suppressed
+}
+
+// PublishVoice sends an event to everyone connected to a voice channel.
+func (h *Hub) PublishVoice(channelID, typ string, data any) {
+	for _, c := range h.roomConns(channelID) {
+		c.send(typ, data)
+	}
+}
+
 // VoiceStates returns the participants of a channel.
 func (h *Hub) VoiceStates(channelID string) []VoiceState {
 	h.mu.RLock()

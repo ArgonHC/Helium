@@ -20,6 +20,7 @@ import { MembersToggle } from '../../components/MembersToggle'
 import { SidebarToggle } from '../../components/SidebarToggle'
 import { useVoice } from '../../stores/voice'
 import { RaidOverviewButton, RaidRoleBadge } from '../apps/raid/RaidRoles'
+import { SoundboardButton, SoundboardTag } from '../apps/soundboard/Soundboard'
 import { WoWMainTag } from '../apps/wow/WoW'
 import { UserMenu } from '../users/UserMenu'
 
@@ -227,6 +228,11 @@ function StageTile({ tile, joined, focused, onFocus }: { tile: Tile; joined: boo
           </span>
         )}
       </div>
+      {tile.kind === 'person' && (
+        <div className="pointer-events-none absolute top-1.5 left-1.5 max-w-[70%]">
+          <SoundboardTag userId={tile.userId} />
+        </div>
+      )}
       <div className="absolute top-1.5 right-1.5 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
         <IconButton
           icon="pin"
@@ -344,6 +350,7 @@ function ControlBar() {
           onClick={() => setShowCode(true)}
         />
       )}
+      <SoundboardButton />
       <IconButton icon="settings" size="lg" tone="active" label={t('settings.audio.title')} onClick={() => useUi.getState().openSettings('audio')} />
       <IconButton icon="phoneOff" size="lg" tone="danger" label={t('voice.leave')} onClick={() => void v.leave()} />
       {showCode && e2ee && (

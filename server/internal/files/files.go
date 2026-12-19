@@ -44,6 +44,8 @@ const (
 	PurposeEmoji       = "emoji"
 	// PurposeWoWMedia: avatars and class icons copied from Blizzard.
 	PurposeWoWMedia = "wow_media"
+	// PurposeSound: soundboard sounds.
+	PurposeSound = "sound"
 )
 
 const (

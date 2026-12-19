@@ -3,6 +3,7 @@
 //   getUserMedia ─▶ [RNNoise] ─▶ mic gain ─▶ gate worklet (VAD / PTT) ─▶ send bus ─▶ RTCRtpSender
 //                                                      └▶ loopback (self test)
 //   slot k / extra streams ─▶ per-user gain (volume, ducking) ─▶ master (deafen) ─▶ output device
+//   soundboard clips ─────────────────────────────────────────▶ master
 //   interface sounds ─────────────────────────────────────────────────────────────▶ output device
 //
 // One AudioContext at 48 kHz is shared by everything. The outgoing track is
@@ -159,6 +160,40 @@ export class AudioEngine {
       }
     }
     return this.ctx
+  }
+
+  /**
+   * Plays a decoded clip (soundboard sounds). The voice bus follows the
+   * output volume and is silent while deafened; the cue bus is the bus of
+   * the interface sounds. Returns a function that stops the clip, or null
+   * without an audio context.
+   */
+  playClip(buffer: AudioBuffer, gain: number, bus: 'voice' | 'cue', onEnded?: () => void): (() => void) | null {
+    const ctx = this.ctx
+    const target = bus === 'voice' ? this.master : this.cueBus
+    if (!ctx || !target) return null
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    const level = ctx.createGain()
+    level.gain.value = gain
+    source.connect(level).connect(target)
+    let done = false
+    const stop = () => {
+      if (done) return
+      done = true
+      source.onended = null
+      try {
+        source.stop()
+      } catch {
+        // Already stopped.
+      }
+      source.disconnect()
+      level.disconnect()
+      onEnded?.()
+    }
+    source.onended = stop
+    source.start()
+    return stop
   }
 
   /** Resumes a context that the autoplay policy suspended. */

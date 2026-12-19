@@ -30,6 +30,7 @@ import { NewMessageDialog } from '../users/UserDialogs'
 import { UserPanel } from '../users/UserPanel'
 import { VoicePanel } from '../voice/VoicePanel'
 import { RaidRoleBadge } from '../apps/raid/RaidRoles'
+import { SoundboardTag } from '../apps/soundboard/Soundboard'
 import { WoWMainTag } from '../apps/wow/WoW'
 import { computeMove, computeStep, dropParent, type DropWhere } from './tree'
 
@@ -555,6 +556,7 @@ function VoiceMember({ userId, channelId, draggable }: { userId: string; channel
         </span>
       </button>
       <RaidRoleBadge channelId={channelId} userId={userId} size={12} />
+      <SoundboardTag userId={userId} compact />
       {priority && <Icon name="star" size={12} className="text-warning" />}
       {vs.video && <Icon name="camera" size={12} className="text-faint" />}
       {vs.screen && <span className="rounded bg-danger px-1 text-[9px] leading-3 font-bold text-white">{t('voice.live')}</span>}

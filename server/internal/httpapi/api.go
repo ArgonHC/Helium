@@ -18,6 +18,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/apperr"
 	"github.com/ArgonHC/Helium/server/internal/apps"
 	"github.com/ArgonHC/Helium/server/internal/apps/raidvoices"
+	"github.com/ArgonHC/Helium/server/internal/apps/soundboard"
 	"github.com/ArgonHC/Helium/server/internal/apps/wowforever"
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
@@ -68,6 +69,7 @@ type API struct {
 	Apps     *apps.Manager
 	Raid     *raidvoices.Service
 	WoW      *wowforever.Service
+	Sounds   *soundboard.Service
 
 	Federation *federation.Service
 
@@ -226,6 +228,13 @@ func (a *API) Router() http.Handler {
 			r.Put("/characters/{id}/main", a.wowSetMain)
 			r.Delete("/characters/{id}", a.wowRemoveCharacter)
 			r.Get("/mains", a.wowMains)
+		})
+		r.Route("/api/apps/soundboard", func(r chi.Router) {
+			r.Get("/sounds", a.listSounds)
+			r.Post("/sounds", a.createSound)
+			r.Put("/sounds/{id}", a.updateSound)
+			r.Delete("/sounds/{id}", a.deleteSound)
+			r.Post("/sounds/{id}/play", a.playSound)
 		})
 
 		r.Get("/api/federation/servers", a.federationServers)
