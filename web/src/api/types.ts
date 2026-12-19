@@ -1,5 +1,7 @@
 // Wire types of the Helium REST API and WebSocket protocol (docs/api.md).
 
+import type { WoWMain } from './apps'
+
 export type UUID = string
 export type ISODate = string
 
@@ -466,6 +468,8 @@ export interface ServerEvents {
   'session.revoked': { reason: string }
   'apps.update': { apps: AppView[] }
   'raid.roles': { channel_id: UUID; roles: Record<UUID, string> }
+  /** A member's WoW Forever characters changed; main is their main character now. */
+  'wow.characters': { user_id: UUID; main: WoWMain | null }
   'admin.update_available': { current: string; latest: string; url: string; published_at: ISODate }
 }
 

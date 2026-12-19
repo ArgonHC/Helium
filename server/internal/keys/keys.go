@@ -24,6 +24,7 @@ const (
 	PurposeTokenHMAC     = "helium/v1/token-hmac"
 	PurposeBackupSecrets = "helium/v1/backup-secrets"
 	PurposeFederation    = "helium/v1/federation-ed25519"
+	PurposeAppSecrets    = "helium/v1/app-secrets"
 )
 
 // CurrentVersion is the key version byte written in front of ciphertexts.

@@ -16,6 +16,7 @@ import (
 
 	"github.com/ArgonHC/Helium/server/internal/apps"
 	"github.com/ArgonHC/Helium/server/internal/apps/raidvoices"
+	"github.com/ArgonHC/Helium/server/internal/apps/wowforever"
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
 	"github.com/ArgonHC/Helium/server/internal/backups"
@@ -72,6 +73,7 @@ type App struct {
 	SFU      *sfu.SFU
 	Apps     *apps.Manager
 	Raid     *raidvoices.Service
+	WoW      *wowforever.Service
 
 	apiOnce sync.Once
 	apiInst *httpapi.API
@@ -211,7 +213,7 @@ func (a *App) api() *httpapi.API {
 			Config: a.Config, Store: a.Store, Redis: a.Redis, Auth: a.Auth, Passkeys: a.Passkeys, OIDC: a.OIDC,
 			Settings: a.Settings, Audit: a.Audit, Updates: a.Updates, Limiter: a.Limiter, Log: a.Log, Started: time.Now(),
 			Channels: a.Channels, Chat: a.Chat, Files: a.Files, Hub: a.Hub, Push: a.Push, SFU: a.SFU, TURN: a.TURN,
-			Backups: a.Backups, Schedule: a.Schedule, Apps: a.Apps, Raid: a.Raid, Federation: a.Federation,
+			Backups: a.Backups, Schedule: a.Schedule, Apps: a.Apps, Raid: a.Raid, Federation: a.Federation, WoW: a.WoW,
 		}
 	})
 	return a.apiInst
@@ -252,6 +254,7 @@ func (a *App) Serve(ctx context.Context) error {
 		OnEventReminders: a.Hub.SendEventReminders,
 		BackupSchedule:   a.Schedule,
 		FederationSync:   a.Federation.SyncAll,
+		WoWRefresh:       a.WoW.RefreshStale,
 	}
 	w.Start(wctx, &wg)
 

@@ -10,6 +10,7 @@ import { useRealtime } from '../../stores/realtime'
 /** Icons of the bundled apps (names and descriptions are in i18n apps.<id>). */
 export const APP_ICONS: Record<string, IconName> = {
   'raid-voices': 'crown',
+  'wow-forever': 'shield',
 }
 
 export function appIcon(id: string): IconName {

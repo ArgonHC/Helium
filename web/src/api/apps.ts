@@ -89,3 +89,97 @@ export function setRaidRole(channelId: UUID, userId: UUID, role: string | null):
 export function clearRaidRoles(channelId: UUID): Promise<void> {
   return request(raidPath(channelId), { method: 'DELETE' })
 }
+
+// ---------------------------------------------------------------------------
+// WoW Forever
+// ---------------------------------------------------------------------------
+
+/** A name in every locale Blizzard sent ("de_DE": "Krieger"); "" holds an unlocalised name. */
+export type WoWLocalized = Record<string, string>
+
+export interface WoWNamed {
+  id: number
+  name: WoWLocalized | null
+}
+
+export interface WoWProfession {
+  id: number
+  name: WoWLocalized | null
+  skill: number
+  max: number
+  secondary: boolean
+  specialization?: WoWLocalized | null
+}
+
+export interface WoWCharacter {
+  id: UUID
+  user_id: UUID
+  region: string
+  slug: string
+  is_main: boolean
+  character_id: number
+  name: string
+  surname: string
+  level: number
+  class: WoWNamed
+  race: WoWNamed
+  faction: { type: string; name: WoWLocalized | null }
+  gender: { type: string; name: WoWLocalized | null }
+  ruleset?: WoWNamed
+  guild?: string
+  achievement_points: number
+  last_login?: ISODate
+  professions: WoWProfession[]
+  /** Signed link, valid for about an hour. */
+  avatar_url: string | null
+  fetched_at: ISODate
+  checked_at: ISODate
+  /** Why the last refresh failed. */
+  error: 'not_found' | 'failed' | null
+}
+
+/** The main character shown next to a member's name. */
+export interface WoWMain {
+  id: UUID
+  name: string
+  surname: string
+  level: number
+  class: WoWNamed
+  faction: string
+}
+
+const wowPath = '/api/apps/wow-forever'
+
+export async function listWoWCharacters(userId?: UUID): Promise<WoWCharacter[]> {
+  const query = userId ? `?user_id=${encodeURIComponent(userId)}` : ''
+  const res = await request<{ characters: WoWCharacter[] }>(`${wowPath}/characters${query}`)
+  return res.characters
+}
+
+export async function listWoWMains(): Promise<Record<UUID, WoWMain>> {
+  const res = await request<{ mains: Record<UUID, WoWMain> }>(`${wowPath}/mains`)
+  return res.mains
+}
+
+export async function addWoWCharacter(character: string, region: string): Promise<WoWCharacter> {
+  const res = await request<{ character: WoWCharacter }>(`${wowPath}/characters`, { method: 'POST', body: { character, region } })
+  return res.character
+}
+
+export async function refreshWoWCharacter(id: UUID): Promise<WoWCharacter> {
+  const res = await request<{ character: WoWCharacter }>(`${wowPath}/characters/${encodeURIComponent(id)}/refresh`, { method: 'POST' })
+  return res.character
+}
+
+export function setWoWMain(id: UUID): Promise<void> {
+  return request(`${wowPath}/characters/${encodeURIComponent(id)}/main`, { method: 'PUT' })
+}
+
+export function removeWoWCharacter(id: UUID): Promise<void> {
+  return request(`${wowPath}/characters/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+/** Public, cacheable class icon (404 until the server has fetched it). */
+export function wowClassIconUrl(classId: number): string {
+  return `${wowPath}/class-icons/${classId}`
+}

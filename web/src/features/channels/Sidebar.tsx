@@ -30,6 +30,7 @@ import { NewMessageDialog } from '../users/UserDialogs'
 import { UserPanel } from '../users/UserPanel'
 import { VoicePanel } from '../voice/VoicePanel'
 import { RaidRoleBadge } from '../apps/raid/RaidRoles'
+import { WoWMainTag } from '../apps/wow/WoW'
 import { computeMove, computeStep, dropParent, type DropWhere } from './tree'
 
 const CHANNEL_MIME = 'application/x-helium-channel'
@@ -548,7 +549,10 @@ function VoiceMember({ userId, channelId, draggable }: { userId: string; channel
         aria-haspopup="menu"
       >
         <UserAvatar name={name} url={user?.avatar_url} size={20} speaking={speaking} />
-        <span className={`flex-1 truncate ${speaking ? 'text-text' : ''}`}>{name}</span>
+        <span className={`flex min-w-0 flex-1 items-center gap-1 ${speaking ? 'text-text' : ''}`}>
+          <span className="truncate">{name}</span>
+          <WoWMainTag userId={userId} size={14} />
+        </span>
       </button>
       <RaidRoleBadge channelId={channelId} userId={userId} size={12} />
       {priority && <Icon name="star" size={12} className="text-warning" />}

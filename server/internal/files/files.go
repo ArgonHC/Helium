@@ -42,6 +42,8 @@ const (
 	PurposeAvatar      = "avatar"
 	PurposeLinkPreview = "link_preview"
 	PurposeEmoji       = "emoji"
+	// PurposeWoWMedia: avatars and class icons copied from Blizzard.
+	PurposeWoWMedia = "wow_media"
 )
 
 const (
@@ -171,7 +173,9 @@ type UploadInput struct {
 // Upload validates, processes and stores a file and returns its row.
 // Attachments expire unless they are attached to a message within 24 hours.
 func (s *Service) Upload(ctx context.Context, in UploadInput) (*store.File, error) {
-	if in.Purpose != PurposeLinkPreview && !s.settings.Bool(ctx, settings.UploadsEnabled, true) {
+	// Images the server fetches itself are stored even with uploads off.
+	serverFetched := in.Purpose == PurposeLinkPreview || in.Purpose == PurposeWoWMedia
+	if !serverFetched && !s.settings.Bool(ctx, settings.UploadsEnabled, true) {
 		return nil, ErrDisabled
 	}
 	limit := s.settings.Int(ctx, settings.UploadsMaxFileBytes, 100<<20)

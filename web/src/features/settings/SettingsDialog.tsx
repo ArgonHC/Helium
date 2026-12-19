@@ -1,5 +1,6 @@
-// User settings: account, security, appearance, audio, video and notifications. The
-// dialog is opened from the account panel and stays open across navigation.
+// User settings: account, security, appearance, audio, video, notifications and
+// the characters of the WoW Forever app (while it is enabled). The dialog is
+// opened from the account panel and stays open across navigation.
 
 import { useTranslation } from 'react-i18next'
 import { Dialog } from '../../components/Dialog'
@@ -10,10 +11,13 @@ import { AppearanceTab } from './AppearanceTab'
 import { AudioTab, VideoTab } from './MediaTabs'
 import { NotificationsTab } from './NotificationsTab'
 import { SecurityTab } from './SecurityTab'
+import { useWoWSettings } from '../apps/wow/store'
+import { WoWCharactersTab } from '../apps/wow/WoWCharactersTab'
 
 export function SettingsDialog() {
   const { t } = useTranslation()
   const tab = useUi((s) => s.settings)
+  const wow = useWoWSettings() !== null
   if (!tab) return null
   const close = () => useUi.getState().closeSettings()
   const setTab = (next: SettingsTab) => useUi.getState().openSettings(next)
@@ -32,6 +36,7 @@ export function SettingsDialog() {
           { id: 'audio', label: t('settings.tabs.audio'), icon: 'mic' },
           { id: 'video', label: t('settings.tabs.video'), icon: 'camera' },
           { id: 'notifications', label: t('settings.tabs.notifications'), icon: 'bell' },
+          ...(wow ? [{ id: 'wow' as const, label: t('settings.tabs.wow'), icon: 'shield' as const }] : []),
         ]}
       >
         <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4 sm:p-6">
@@ -41,6 +46,7 @@ export function SettingsDialog() {
           {tab === 'audio' && <AudioTab />}
           {tab === 'video' && <VideoTab />}
           {tab === 'notifications' && <NotificationsTab />}
+          {tab === 'wow' && <WoWCharactersTab />}
         </div>
       </Tabs>
     </Dialog>
