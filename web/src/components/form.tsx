@@ -102,14 +102,16 @@ export interface SwitchProps {
   onChange: (checked: boolean) => void
   disabled?: boolean
   className?: string
+  /** Keep the label for screen readers only (e.g. in a table row). */
+  hideLabel?: boolean
 }
 
 /** On/off toggle (role="switch") with a label and optional description. */
-export function Switch({ label, description, checked, onChange, disabled = false, className = '' }: SwitchProps) {
+export function Switch({ label, description, checked, onChange, disabled = false, className = '', hideLabel = false }: SwitchProps) {
   const id = useId()
   return (
     <div className={`flex items-start justify-between gap-4 ${className}`}>
-      <div className="min-w-0">
+      <div className={hideLabel ? 'sr-only' : 'min-w-0'}>
         <label htmlFor={id} className="text-sm font-medium">
           {label}
         </label>

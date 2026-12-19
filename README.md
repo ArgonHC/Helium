@@ -87,7 +87,16 @@ and bot accounts, and moderation tools (timeouts, word filter, bans).
 </td>
 </tr>
 <tr>
-<td colspan="2" valign="top">
+<td valign="top">
+
+**🧩 Apps**<br>
+Optional features that ship with Helium and are installed, switched on or
+off and configured in the admin panel, with their own permissions per role.
+Raid Voices gives members in a voice channel raid roles such as raid leader,
+tank or healer; priority roles talk over everyone else.
+
+</td>
+<td valign="top">
 
 **📱 Installable web app**<br>
 Works in any modern browser and installs as a PWA on desktop and mobile, with

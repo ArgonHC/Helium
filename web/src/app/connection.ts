@@ -2,6 +2,7 @@
 // stores. Voice and call events are handled by their own stores.
 
 import { listEmojis } from '../api/emojis'
+import '../features/apps/raid/store'
 import { socket } from '../api/socket'
 import { useEvents } from '../stores/events'
 import { useMessages } from '../stores/messages'
@@ -26,6 +27,7 @@ const STATE_EVENTS = [
   'read_state.updated',
   'dm.created',
   'dm.read',
+  'apps.update',
   'admin.update_available',
 ] as const
 

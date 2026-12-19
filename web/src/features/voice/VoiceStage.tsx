@@ -19,6 +19,7 @@ import { useUi } from '../../stores/ui'
 import { MembersToggle } from '../../components/MembersToggle'
 import { SidebarToggle } from '../../components/SidebarToggle'
 import { useVoice } from '../../stores/voice'
+import { RaidOverviewButton, RaidRoleBadge } from '../apps/raid/RaidRoles'
 import { UserMenu } from '../users/UserMenu'
 
 interface Tile {
@@ -109,6 +110,7 @@ export function VoiceStage({ channel }: { channel: ChannelView }) {
         <h1 className="truncate font-semibold">{channel.name}</h1>
         {channel.topic && <p className="hidden truncate text-sm text-muted md:block">{channel.topic}</p>}
         <span className="ml-auto text-xs text-muted">{t('voice.participants', { count: members.length })}</span>
+        <RaidOverviewButton channelId={channel.id} />
         <MembersToggle />
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
@@ -207,6 +209,7 @@ function StageTile({ tile, joined, focused, onFocus }: { tile: Tile; joined: boo
       </div>
       <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/70 to-transparent px-2 pt-6 pb-1.5 text-sm text-white">
         {tile.kind === 'screen' && <Icon name="screen" size={14} />}
+        {tile.kind === 'person' && vs && <RaidRoleBadge channelId={vs.channel_id} userId={tile.userId} />}
         <span className="truncate">{tile.kind === 'screen' ? t('voice.screenOf', { name }) : name}</span>
         {priority && tile.kind === 'person' && <Icon name="star" size={14} className="text-warning" />}
         {tile.kind === 'person' && muted && (
