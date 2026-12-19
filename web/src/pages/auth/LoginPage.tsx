@@ -2,9 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { login, loginWithPasskey, startOidc, verifyMfa, verifyMfaPasskey } from '../../api/auth'
+import { startFederatedLogin } from '../../api/federation'
 import { isApiError } from '../../api/errors'
 import type { LoginResponse, MfaMethod } from '../../api/types'
 import { passkeysSupported } from '../../api/webauthn'
+import { Icon } from '../../components/icons'
 import { Alert, Button, TextField } from '../../components/ui'
 import { errorText } from '../../i18n'
 import { useSession } from '../../stores/session'
@@ -113,6 +115,7 @@ export function LoginPage() {
 
   const registration = config.data?.registration_mode
   const showPasskey = config.data?.passkeys_enabled && passkeysSupported()
+  const federated = config.data?.federation ?? []
   return (
     <AuthLayout title={t('auth.login.title')}>
       <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
@@ -140,7 +143,7 @@ export function LoginPage() {
           {t('auth.login.submit')}
         </Button>
       </form>
-      {(showPasskey || config.data?.oidc) && (
+      {(showPasskey || config.data?.oidc || federated.length > 0) && (
         <div className="mt-4 flex flex-col gap-2">
           <div className="my-1 flex items-center gap-3 text-xs text-faint">
             <span className="h-px flex-1 bg-border" />
@@ -157,6 +160,12 @@ export function LoginPage() {
               {t('auth.login.oidc', { name: config.data.oidc.name })}
             </Button>
           )}
+          {federated.map((s) => (
+            <Button key={s.id} variant="secondary" block disabled={!!busy} onClick={() => startFederatedLogin(s.id)} title={s.url}>
+              <Icon name="globe" size={16} />
+              {t('auth.login.federated', { name: s.name })}
+            </Button>
+          ))}
         </div>
       )}
       {(registration === 'open' || registration === 'invite') && (

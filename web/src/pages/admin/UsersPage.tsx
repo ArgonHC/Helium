@@ -24,6 +24,7 @@ import { displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import { AdminPage, SectionGuard } from './AdminLayout'
 import { UserDetailDialog } from './UserDetail'
+import { HomeServerTag } from '../../features/federation/HomeServerTag'
 
 const PAGE_SIZE = 50
 
@@ -221,6 +222,7 @@ export function UsersPage() {
         <span className="inline-flex flex-wrap gap-1">
           {u.is_guest && <Tag tone="warning">{t('users.guest')}</Tag>}
           {u.is_bot && <Tag tone="accent">{t('users.bot')}</Tag>}
+          {u.home_server_id && <HomeServerTag serverId={u.home_server_id} />}
           <RoleTags ids={u.role_ids} roles={roleList} />
         </span>
       ),

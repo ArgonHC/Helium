@@ -15,6 +15,7 @@ import { formatDateTime, roleColor } from '../../lib/format'
 import { useCalls } from '../../stores/calls'
 import { displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
+import { HomeServerTag } from '../federation/HomeServerTag'
 import { openDirectMessage } from './actions'
 import { SocialLinksList } from './SocialLinksList'
 import { useWoW } from '../apps/wow/store'
@@ -63,6 +64,7 @@ export function ProfileDialog({ userId, onClose }: { userId: string; onClose: ()
         </div>
         {user.status_text && <p className="text-sm">{user.status_text}</p>}
         <p className="text-xs text-muted">{t(`presence.state.${user.presence}`)}</p>
+        {user.home_server_id && <HomeServerTag serverId={user.home_server_id} />}
         {(userRoles.length > 0 || user.is_guest) && (
           <div className="flex flex-wrap justify-center gap-1" aria-label={t('users.roles')}>
             {user.is_guest && <Tag tone="warning">{t('users.guest')}</Tag>}

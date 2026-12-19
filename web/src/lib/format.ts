@@ -108,3 +108,9 @@ export function fromDateTimeLocal(value: string): string | null {
   const d = new Date(value)
   return Number.isNaN(d.getTime()) ? null : d.toISOString()
 }
+
+/** Translation key for how a session was signed in. */
+export function sessionMethodKey(method: string): string {
+  const known = method === 'passkey' || method === 'oidc' || method === 'federation'
+  return `settings.security.method.${known ? method : 'password'}`
+}

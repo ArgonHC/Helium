@@ -173,6 +173,47 @@ Useful alerts: `helium_disk_free_bytes / helium_disk_size_bytes < 0.1`,
 `helium_backup_schedule_failing == 1` and `helium_update_available == 1`.
 The full list of metrics is in [api.md](api.md#metrics).
 
+## Connecting Helium servers (federation)
+
+Several Helium servers can trust each other, so members of one server sign
+in on another with their existing account (like a trust between directory
+domains). Both servers need a public HTTPS address (`HELIUM_DOMAIN`) and
+must reach each other on port 443.
+
+1. On server A, open **Administration → Federation**. The card *This
+   server* shows its address and fingerprint.
+2. Click **Connect a server**, enter the address of server B and click
+   **Check**. Compare the fingerprint shown with the one on B's Federation
+   page (by phone or chat with B's administrator). Connect only if they
+   match.
+3. Choose whether B's users may sign in on A (*Users of B may sign in
+   here*), which role their accounts get (never one with the Administrator
+   permission) and whether new accounts need approval.
+4. B's administrator does the same with A's address. The connection becomes
+   active as soon as both servers added each other.
+
+When only one server allows the other's users, the trust is one-way; when
+both do, it is two-way. Trust is not transitive: users who signed in from
+another server cannot use their account here to sign in on a third server.
+
+Users then find a button *Sign in with B* on A's login page. They sign in on
+B (with B's password, passkey, SSO and second factor), agree once, and
+return to A with an account of their own there, marked with B's name. A
+second factor confirmed on B counts on A as well. The dashboard of both
+servers lists the connected servers with the number of users online.
+
+The servers exchange their state every minute. When B disables, bans or
+deletes a user, or turns them into a guest, A signs that user out within a
+minute. Turning off the trust or removing the connection signs out all
+users of the other server immediately; their accounts stay and work again
+when the trust is restored. Users of other servers have no password here:
+reset passwords and second factors on their home server.
+
+The signing key is derived from `ENCRYPTION_KEY`. If you change that key,
+connected servers refuse the new signatures until their administrators
+click **Fetch the identity again** next to your server and confirm the new
+fingerprint.
+
 ## Administration CLI
 
 Run these from the installation directory (`/opt/helium` by default):
@@ -217,3 +258,4 @@ docker compose exec server helium audit verify
 | Voice connects but no audio | UDP 50000 and 3478 open? `HELIUM_PUBLIC_IP` correct? The connection HUD shows the candidate type |
 | Works on Wi-Fi, not on mobile data | TURN ports 3478 and 50001-50200/udp reachable? |
 | Server unhealthy | `docker compose logs --tail 200 server migrate` |
+| Connected server "Not reachable" | Does `curl https://<other>/api/federation/info` on the host answer with JSON? Both servers must reach each other on port 443 and run a Helium version with federation. |

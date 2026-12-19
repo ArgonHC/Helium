@@ -21,6 +21,8 @@ export interface SelfUser {
   is_guest: boolean
   guest_expires_at?: ISODate
   is_bot: boolean
+  /** Set for users of a trusted Helium server (see api/federation.ts). */
+  home_server_id?: UUID | null
   presence: PresencePreference
   status_text: string | null
   social_links: SocialLinks
@@ -53,6 +55,8 @@ export interface UserView {
   is_guest: boolean
   /** Bot accounts use the REST API with a token and never come online. */
   is_bot: boolean
+  /** Server id of the user's home server for users of a trusted Helium server. */
+  home_server_id?: UUID | null
   role_ids: UUID[]
   presence: Presence
   /** Set while the user is timed out. */
@@ -101,6 +105,8 @@ export interface AuthConfig {
   passkeys_enabled: boolean
   password_min_length: number
   oidc: { name: string; auto_create: boolean } | null
+  /** Trusted Helium servers whose users may sign in here. */
+  federation?: { id: UUID; name: string; url: string }[]
 }
 
 export interface SessionResponse {

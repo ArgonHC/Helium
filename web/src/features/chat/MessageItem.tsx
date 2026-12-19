@@ -11,6 +11,7 @@ import { Icon } from '../../components/icons'
 import { Markdown, type MentionInfo } from '../../components/Markdown'
 import { Menu, MenuItem } from '../../components/Menu'
 import { Avatar, BotTag, IconButton } from '../../components/ui'
+import { HomeServerTag } from '../federation/HomeServerTag'
 import { useMenu, type MenuAnchor } from '../../components/useMenu'
 import { apiErrorText, errorText } from '../../i18n'
 import { formatDateTime, formatTime } from '../../lib/format'
@@ -137,6 +138,7 @@ export const MessageItem = memo(function MessageItem({
             )}
             {author?.is_guest && <span className="rounded bg-warning/20 px-1 text-[10px] font-semibold text-warning uppercase">{t('users.guest')}</span>}
             {(author?.is_bot || m.webhook_id) && <BotTag />}
+            {author?.home_server_id && <HomeServerTag serverId={author.home_server_id} compact />}
             <time className="text-xs text-faint" dateTime={m.created_at} title={formatDateTime(m.created_at, i18n.language)}>
               {formatDateTime(m.created_at, i18n.language)}
             </time>

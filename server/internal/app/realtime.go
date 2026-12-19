@@ -75,6 +75,12 @@ func (a *App) InitRealtime(ctx context.Context) error {
 		a.Log.Warn("close dangling calls", "error", err)
 	}
 	a.Hub.Start()
+	a.Federation.SetPresence(a.Hub.OnlineCounts)
+	a.Federation.SetOnRevoked(func(ids []string, reason string) {
+		for _, id := range ids {
+			a.Hub.DisconnectUser(id, reason)
+		}
+	})
 	return nil
 }
 
