@@ -61,6 +61,8 @@ const (
 	UpdatesState    = "updates.state"
 	SystemVersion   = "system.last_version"
 	EnvBootstrapped = "bootstrap.env_applied"
+	// FederationServerID is this server's federation id (migration 000011).
+	FederationServerID = "federation.server_id"
 )
 
 type validator func(raw json.RawMessage, limits Limits) error

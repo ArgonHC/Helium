@@ -543,6 +543,10 @@ func (a *API) linkIdentity(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, apperr.NotFound("oidc_disabled", "Single sign-on is not configured."))
 		return
 	}
+	if userFrom(r.Context()).HomeServerID != nil {
+		a.fail(w, r, apperr.Forbidden("federation_login_required", "Sign in with your home server."))
+		return
+	}
 	var req reauthBody
 	if err := decode(w, r, &req); err != nil {
 		a.fail(w, r, err)

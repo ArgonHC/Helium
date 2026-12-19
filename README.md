@@ -73,6 +73,8 @@ privacy-preserving link previews and retention policies.
 TLS 1.3, DTLS-SRTP, optional end-to-end encryption per channel, Argon2id,
 TOTP with recovery codes, passkeys, OIDC single sign-on, session management,
 RBAC, rate limiting, strict security headers and a tamper-evident audit log.
+Connect several Helium servers with one-way or two-way trusts, so members
+sign in on a trusted server with their existing account.
 
 </td>
 <td valign="top">

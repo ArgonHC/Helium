@@ -462,6 +462,7 @@ abused to scan internal networks.
 | `mfa` | TOTP (RFC 6238), recovery codes |
 | `passkeys` | Passkeys via `go-webauthn/webauthn` |
 | `oidc` | OpenID Connect login via `coreos/go-oidc` + `x/oauth2` (PKCE) |
+| `federation` | Trust between Helium servers: Ed25519-signed server-to-server protocol, peer sync, sign-in with an account of a trusted server |
 | `rbac` | Permission bits, effective permission calculation, role hierarchy |
 | `audit` | Audit log writer and query API |
 | `channels` | In-memory channel tree, effective permissions per channel (overwrites), client views |
@@ -476,7 +477,7 @@ abused to scan internal networks.
 | `updates` | GitHub release checker |
 | `backups` | Database backups from the admin panel and on a schedule, retention, off-site copies to S3 (SigV4) or WebDAV |
 | `metrics` | Prometheus text format writer and HTTP request counters for `/metrics` |
-| `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders, backup schedule |
+| `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders, backup schedule, federation sync |
 
 ### 6.3 WebSocket protocol
 
@@ -709,6 +710,29 @@ issuer and audience validation, optional group-to-role mapping
 (`HELIUM_OIDC_ADMIN_GROUP`). Accounts are linked by `(provider, subject)`,
 never by e-mail alone.
 
+**Federation:** Helium servers can trust each other, similar to trusts
+between directory domains. Administrators add the other server's address and
+confirm the fingerprint of its Ed25519 key (derived from `ENCRYPTION_KEY`);
+the connection becomes active once both sides added each other. Each side
+decides whether the other server's users may sign in (one-way or two-way
+trust); trust is not transitive. A sign-in works like an OIDC authorization
+code flow between the servers: the user signs in and agrees on the home
+server, which hands a one-time code (2 minutes, bound to the target server
+and a nonce) to the browser; the target server redeems it with a signed
+request and binds the state to the browser with a `SameSite=Lax` cookie.
+All server-to-server requests and answers are signed (sender, audience,
+timestamp ±5 minutes, single-use nonce, body hash), redirects are not
+followed, and changed keys must be confirmed by an administrator. Accounts
+of other servers' users are linked by `(home_server_id, home_user_id)`,
+never get a role with the Administrator permission automatically, and have
+no local password, passkey, second factor or SSO link: their home server
+stays responsible for them. A minute sync revokes their sessions when the
+home server disables them, and withdrawing trust or removing a peer revokes
+all sessions of its users at once. Peer addresses are entered by
+administrators with MANAGE_SERVER; they must use HTTPS and may point to
+private addresses, so servers in one LAN or VPN can be connected. See
+[the API documentation](api.md#federation) for the protocol.
+
 **Registration modes:** `closed` (admins create users), `invite` (invite
 link required) and `open`; open registration can require admin approval
 (`account_status = pending_approval`). Invite codes are 128-bit random values
@@ -839,6 +863,7 @@ derived with HKDF-SHA-256:
 | `helium/v1/vapid` | Seed of the Web Push VAPID P-256 key pair |
 | `helium/v1/token-hmac` | Signatures of file download links |
 | `helium/v1/backup-secrets` | AES-256-GCM encryption of the S3 secret key and WebDAV password of the backup schedule |
+| `helium/v1/federation-ed25519` | Seed of the Ed25519 key that signs federation requests and answers |
 | `helium/v1/jwt` (from `JWT_SECRET`) | Access token signatures |
 
 Ciphertexts carry a key version byte so keys can be rotated with
@@ -865,7 +890,10 @@ Append-only table `audit_log`:
   `moderation.kick|ban|unban|mute|deafen|move`, `message.deleted_by_moderator`,
   `invite.created|revoked|used`, `settings.updated`,
   `system.update.available|started|completed|rolled_back`,
-  `system.backup.created|deleted`, `system.started`.
+  `system.backup.created|deleted`, `system.started`,
+  `federation.peer.added|updated|removed|connected|disconnected|key_changed`,
+  `federation.login.authorized`, `federation.user_created`,
+  `federation.users.revoked`.
 - Passwords, tokens, codes and message contents are never logged.
 
 ### 8.10 Container and host hardening
@@ -929,6 +957,7 @@ erDiagram
     users ||--o| bot_tokens : "signs in with"
     channels ||--o{ webhooks : "posted into by"
     webhooks ||--o{ messages : posts
+    federation_peers ||--o{ users : "home server of"
 ```
 
 | Table | Purpose |
@@ -952,6 +981,7 @@ erDiagram
 | `push_subscriptions` | Web Push endpoints |
 | `notification_overrides`, `notification_prefs` | Notification level and mute per channel or DM, quiet hours |
 | `webhooks`, `bot_tokens` | Incoming webhooks per channel and tokens of bot accounts (`users.is_bot`), both stored as SHA-256 hashes |
+| `federation_peers` | Connected Helium servers: address, public key, status, trust, default role for their users, last sync; `users.home_server_id`/`home_user_id` mark accounts of their users |
 | `audit_log` | Append-only, hash-chained security log |
 
 Database roles: `POSTGRES_USER` (default `helium`) owns the schema and runs

@@ -29,6 +29,9 @@ const (
 	MethodPassword = "password"
 	MethodPasskey  = "passkey"
 	MethodOIDC     = "oidc"
+	// MethodFederation: authenticated by the user's home server (a trusted
+	// Helium server, see internal/federation).
+	MethodFederation = "federation"
 )
 
 const (
@@ -171,8 +174,36 @@ func (s *Service) checkAccount(ctx context.Context, u *store.User, client Client
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
+	if u.HomeServerID != nil {
+		return s.checkHomeServer(ctx, *u.HomeServerID)
+	}
 	return nil
 }
+
+// ErrFederationUntrusted is returned for users of a server that is no longer
+// connected or trusted.
+var ErrFederationUntrusted = apperr.Forbidden("federation_untrusted", "This server no longer trusts your home server.")
+
+// checkHomeServer verifies that users of another Helium server may still
+// sign in: the connection must be active and trusted.
+func (s *Service) checkHomeServer(ctx context.Context, serverID string) error {
+	p, err := s.store.GetFederationPeerByServerID(ctx, serverID)
+	if errors.Is(err, store.ErrNotFound) {
+		return ErrFederationUntrusted
+	}
+	if err != nil {
+		return err
+	}
+	if p.Status != store.PeerActive || !p.TrustInbound {
+		return ErrFederationUntrusted
+	}
+	return nil
+}
+
+// errHomeServerLogin rejects local sign-in methods for accounts of users of
+// another server: they always authenticate at their home server, so that
+// disabling them there takes effect here.
+var errHomeServerLogin = apperr.Forbidden("federation_login_required", "Sign in with your home server.")
 
 // Roles returns the rbac roles of a user.
 func (s *Service) Roles(ctx context.Context, userID string) ([]rbac.Role, error) {
@@ -482,7 +513,11 @@ func (s *Service) CompletePasskeyLogin(ctx context.Context, client Client, userI
 		return nil, apperr.ErrInvalidCredentials
 	}
 	actor := &audit.Actor{UserID: u.ID, Username: u.Username, IP: client.IP, UserAgent: client.UserAgent}
-	if err := s.checkAccount(ctx, u, client); err != nil {
+	err = s.checkAccount(ctx, u, client)
+	if err == nil && u.HomeServerID != nil {
+		err = errHomeServerLogin
+	}
+	if err != nil {
 		s.audit.Log(ctx, audit.Event{Action: "auth.login.failure", Outcome: audit.Denied, Actor: actor,
 			TargetType: "user", TargetID: u.ID, Metadata: map[string]any{"reason": errCode(err), "method": MethodPasskey}})
 		return nil, err
@@ -641,6 +676,8 @@ func revokeReasonFor(err error) string {
 		return "banned"
 	case "account_disabled", "guest_expired", "account_pending":
 		return "account_disabled"
+	case "federation_untrusted":
+		return "federation"
 	}
 	return "admin"
 }
@@ -818,6 +855,9 @@ func (s *Service) VerifyReauth(ctx context.Context, u *store.User, sessionID str
 // ChangePassword changes the password of a signed-in user and signs out
 // all other sessions.
 func (s *Service) ChangePassword(ctx context.Context, u *store.User, sessionID, current, next string) error {
+	if u.HomeServerID != nil {
+		return errHomeServerLogin
+	}
 	if err := s.rateLimit(ctx, "pwchange:user:"+u.ID, ratelimit.PasswordChange); err != nil {
 		return err
 	}
@@ -858,6 +898,9 @@ func (s *Service) ChangePassword(ctx context.Context, u *store.User, sessionID, 
 func (s *Service) SetPasswordAdmin(ctx context.Context, u *store.User, password string) error {
 	if u.IsBot {
 		return apperr.BadRequest("invalid_bot", "Bot accounts sign in with their token and have no password.")
+	}
+	if u.HomeServerID != nil {
+		return apperr.BadRequest("federated_account", "Users of another server sign in there and have no password here.")
 	}
 	if err := ValidatePassword(password, int(s.settings.Int(ctx, settings.PasswordMinLength, MinPasswordLength)), u.Username); err != nil {
 		return apperr.Invalid("password", err.Error())
