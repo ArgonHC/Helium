@@ -328,6 +328,26 @@ func (h *Hub) ConnectionCount() (conns, users int) {
 	return conns, len(h.users)
 }
 
+// OnlineCounts returns the number of users that others see online (invisible
+// users are left out) and, among them, the users of each trusted Helium
+// server by its server id.
+func (h *Hub) OnlineCounts() (int, map[string]int) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	total := 0
+	byHome := map[string]int{}
+	for _, st := range h.users {
+		if presenceFor(st) == PresenceOffline {
+			continue
+		}
+		total++
+		if st.user.HomeServerID != nil {
+			byHome[*st.user.HomeServerID]++
+		}
+	}
+	return total, byHome
+}
+
 // ---------------------------------------------------------------------------
 // Hooks for the REST API
 // ---------------------------------------------------------------------------

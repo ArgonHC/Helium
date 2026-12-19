@@ -124,10 +124,8 @@ func setup(t *testing.T) (*app.App, string) {
 	if appURL == "" {
 		appURL = ownerURL
 	}
-	if v, _, err := db.MigrationVersion(ownerURL); err == nil && v > 0 {
-		if _, err := db.MigrateDown(ownerURL, int(v)); err != nil {
-			t.Fatalf("migrate down: %v", err)
-		}
+	if err := db.MigrateDownAll(ownerURL); err != nil {
+		t.Fatalf("migrate down: %v", err)
 	}
 	if _, err := db.MigrateUp(ownerURL); err != nil {
 		t.Fatalf("migrate up: %v", err)

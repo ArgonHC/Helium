@@ -7,8 +7,10 @@ import { Spinner } from '../components/ui'
 import { setLocale } from '../i18n'
 import { AdminIndex, AdminLayout } from '../pages/admin/AdminLayout'
 import { EventsView } from '../features/events/EventsView'
+import { pendingFederationResume } from '../features/federation/resume'
 import { HomeView } from '../features/home/HomeView'
 import { AppShell, ChannelRoute, DmRoute } from '../pages/app/AppShell'
+import { FederationAuthorizePage } from '../pages/auth/FederationAuthorizePage'
 import { LoginPage } from '../pages/auth/LoginPage'
 import { RegisterPage } from '../pages/auth/RegisterPage'
 import { SetupMfaPage } from '../pages/auth/SetupMfaPage'
@@ -25,6 +27,7 @@ const AuditPage = lazy(() => import('../pages/admin/AuditPage').then((m) => ({ d
 const BackupsPage = lazy(() => import('../pages/admin/BackupsPage').then((m) => ({ default: m.BackupsPage })))
 const BansPage = lazy(() => import('../pages/admin/BansPage').then((m) => ({ default: m.BansPage })))
 const EmojisPage = lazy(() => import('../pages/admin/EmojisPage').then((m) => ({ default: m.EmojisPage })))
+const FederationPage = lazy(() => import('../pages/admin/FederationPage').then((m) => ({ default: m.FederationPage })))
 const IntegrationsPage = lazy(() => import('../pages/admin/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })))
 const InvitesPage = lazy(() => import('../pages/admin/InvitesPage').then((m) => ({ default: m.InvitesPage })))
 const OverviewPage = lazy(() => import('../pages/admin/OverviewPage').then((m) => ({ default: m.OverviewPage })))
@@ -50,8 +53,11 @@ function RequireSession() {
   const status = useSession((s) => s.status)
   const enrollment = useSession((s) => s.mfaEnrollmentRequired)
   const location = useLocation()
-  if (status !== 'authenticated') return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  if (status !== 'authenticated') return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   if (enrollment) return <Navigate to="/setup-2fa" replace />
+  // A sign-in for another server was interrupted by this server's own sign-in.
+  const resume = pendingFederationResume()
+  if (resume) return <Navigate to={resume} replace />
   return <Outlet />
 }
 
@@ -102,6 +108,7 @@ function Root() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/invite/:code" element={<RegisterPage />} />
       </Route>
+      <Route path="/federation/authorize" element={<FederationAuthorizePage />} />
       <Route element={<RequireEnrollment />}>
         <Route path="/setup-2fa" element={<SetupMfaPage />} />
       </Route>
@@ -122,6 +129,7 @@ function Root() {
             <Route path="apps" element={<AppsPage />} />
             <Route path="apps/:id" element={<AppDetailPage />} />
             <Route path="integrations" element={<IntegrationsPage />} />
+            <Route path="federation" element={<FederationPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="backups" element={<BackupsPage />} />

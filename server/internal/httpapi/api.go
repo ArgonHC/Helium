@@ -24,6 +24,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/channels"
 	"github.com/ArgonHC/Helium/server/internal/chat"
 	"github.com/ArgonHC/Helium/server/internal/config"
+	"github.com/ArgonHC/Helium/server/internal/federation"
 	"github.com/ArgonHC/Helium/server/internal/files"
 	"github.com/ArgonHC/Helium/server/internal/metrics"
 	"github.com/ArgonHC/Helium/server/internal/oidc"
@@ -66,6 +67,8 @@ type API struct {
 	Apps     *apps.Manager
 	Raid     *raidvoices.Service
 
+	Federation *federation.Service
+
 	httpStats *metrics.HTTP
 }
 
@@ -91,6 +94,11 @@ func (a *API) Router() http.Handler {
 	// The WebSocket authenticates with its first message.
 	r.Get("/ws", a.Hub.ServeHTTP)
 
+	// Federation: the public identity and signed requests from other servers.
+	r.With(a.anonymousRateLimit).Get("/api/federation/info", a.federationInfo)
+	r.With(a.anonymousRateLimit).Post("/api/federation/v1/sync", a.federationSigned(a.federationSync))
+	r.With(a.anonymousRateLimit).Post("/api/federation/v1/token", a.federationSigned(a.federationToken))
+
 	r.Route("/api/auth", func(r chi.Router) {
 		r.Use(a.anonymousRateLimit)
 		r.Get("/config", a.authConfig)
@@ -106,6 +114,8 @@ func (a *API) Router() http.Handler {
 		r.With(a.cookieCSRF).Post("/logout", a.logout)
 		r.Get("/oidc/start", a.oidcStart)
 		r.Get("/oidc/callback", a.oidcCallback)
+		r.Get("/federation/start", a.federationStart)
+		r.Get("/federation/callback", a.federationCallback)
 	})
 
 	r.Group(func(r chi.Router) {
@@ -206,6 +216,10 @@ func (a *API) Router() http.Handler {
 			r.Delete("/channels/{id}/roles/{userId}", a.raidAssign(true))
 		})
 
+		r.Get("/api/federation/servers", a.federationServers)
+		r.Get("/api/federation/authorize", a.federationAuthorizeInfo)
+		r.Post("/api/federation/authorize", a.federationAuthorize)
+
 		r.Get("/api/push/key", a.pushKey)
 		r.Post("/api/push/subscriptions", a.pushSubscribe)
 		r.Delete("/api/push/subscriptions", a.pushUnsubscribe)
@@ -282,6 +296,13 @@ func (a *API) Router() http.Handler {
 			r.With(a.require(rbac.ManageServer)).Post("/bots", a.adminCreateBot)
 			r.With(a.require(rbac.ManageServer)).Post("/bots/{id}/token", a.adminResetBotToken)
 			r.With(a.require(rbac.ManageServer)).Delete("/bots/{id}/token", a.adminRevokeBotToken)
+
+			r.With(a.require(rbac.ManageServer)).Get("/federation", a.adminFederation)
+			r.With(a.require(rbac.ManageServer)).Post("/federation/preview", a.adminFederationPreview)
+			r.With(a.require(rbac.ManageServer)).Post("/federation/peers", a.adminFederationAdd)
+			r.With(a.require(rbac.ManageServer)).Patch("/federation/peers/{id}", a.adminFederationUpdate)
+			r.With(a.require(rbac.ManageServer)).Post("/federation/peers/{id}/refresh", a.adminFederationRefresh)
+			r.With(a.require(rbac.ManageServer)).Delete("/federation/peers/{id}", a.adminFederationRemove)
 		})
 	})
 	return r

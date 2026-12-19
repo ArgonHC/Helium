@@ -26,7 +26,7 @@ import { Section } from '../../components/form'
 import { Icon } from '../../components/icons'
 import { Alert, Button, EmptyState, IconButton, Spinner, Tag, TextField } from '../../components/ui'
 import { apiErrorText } from '../../i18n'
-import { describeUserAgent, formatDateTime } from '../../lib/format'
+import { describeUserAgent, formatDateTime, sessionMethodKey } from '../../lib/format'
 import { useSession } from '../../stores/session'
 import { toast } from '../../stores/toasts'
 import { useAuthConfig } from '../../pages/auth/useAuthConfig'
@@ -413,7 +413,7 @@ function SessionRow({ session, onRevoked }: { session: SessionInfo; onRevoked: (
         <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
           {session.device_label || describeUserAgent(session.user_agent)}
           {session.current && <Tag tone="success">{t('settings.security.thisDevice')}</Tag>}
-          <Tag>{t(`settings.security.method.${session.auth_method === 'passkey' || session.auth_method === 'oidc' ? session.auth_method : 'password'}`)}</Tag>
+          <Tag>{t(sessionMethodKey(session.auth_method))}</Tag>
         </p>
         <p className="text-xs text-muted">
           {t('settings.security.sessionDetails', {

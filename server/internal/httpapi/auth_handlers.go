@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -114,6 +113,12 @@ func (a *API) authConfig(w http.ResponseWriter, r *http.Request) {
 	if a.OIDC != nil {
 		resp["oidc"] = map[string]any{"name": a.OIDC.ProviderName(), "auto_create": a.OIDC.AutoCreate()}
 	}
+	servers, err := a.Federation.LoginServers(ctx)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	resp["federation"] = servers
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -482,19 +487,7 @@ func (a *API) oidcCallback(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) oidcFinishLogin(w http.ResponseWriter, r *http.Request, client auth.Client, u *store.User) {
 	res, err := a.Auth.ExternalLogin(r.Context(), client, u, auth.MethodOIDC)
-	if err != nil {
-		a.oidcError(w, r, err)
-		return
-	}
-	if res.Challenge != nil {
-		a.oidcRedirect(w, r, "/login", url.Values{
-			"mfa": {res.Challenge.Token}, "methods": {strings.Join(res.Challenge.Methods, ",")},
-		})
-		return
-	}
-	// The web app exchanges the refresh cookie for an access token.
-	a.setRefreshCookie(w, res.Session.RefreshToken, res.Session.RefreshExpiresAt)
-	a.oidcRedirect(w, r, "/", url.Values{"sso": {"1"}})
+	a.finishExternalLogin(w, r, res, err, a.oidcError)
 }
 
 func (a *API) oidcCreateUser(ctx context.Context, client auth.Client, c oidc.Claims, email *string) (*store.User, error) {

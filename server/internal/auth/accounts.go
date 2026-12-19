@@ -328,6 +328,32 @@ func (s *Service) ExternalLogin(ctx context.Context, client Client, u *store.Use
 	return &LoginResult{Session: sess}, nil
 }
 
+// FederatedLogin signs in the account of a user who was authenticated by
+// their home server. When the home server verified a second factor, the
+// session counts as MFA-verified; otherwise second factors configured here
+// are required, as for OIDC.
+func (s *Service) FederatedLogin(ctx context.Context, client Client, u *store.User, mfaVerified bool) (*LoginResult, error) {
+	if !mfaVerified {
+		return s.ExternalLogin(ctx, client, u, MethodFederation)
+	}
+	actor := &audit.Actor{UserID: u.ID, Username: u.Username, IP: client.IP, UserAgent: client.UserAgent}
+	if err := s.checkAccount(ctx, u, client); err != nil {
+		s.audit.Log(ctx, audit.Event{Action: "auth.login.failure", Outcome: audit.Denied, Actor: actor,
+			TargetType: "user", TargetID: u.ID, Metadata: map[string]any{"reason": errCode(err), "method": MethodFederation}})
+		return nil, err
+	}
+	if err := s.store.RecordLoginSuccess(ctx, u.ID); err != nil {
+		return nil, err
+	}
+	sess, err := s.IssueSession(ctx, client, u, MethodFederation, true)
+	if err != nil {
+		return nil, err
+	}
+	s.audit.Log(ctx, audit.Event{Action: "auth.login.success", Actor: actor, TargetType: "user", TargetID: u.ID,
+		Metadata: map[string]any{"method": MethodFederation, "second_factor": "home_server", "session_id": sess.SessionID}})
+	return &LoginResult{Session: sess}, nil
+}
+
 // ResetMFA removes every second factor of a user (TOTP, recovery codes and
 // passkeys) and signs the user out everywhere. Used by administrators and
 // the CLI when a user lost their devices.

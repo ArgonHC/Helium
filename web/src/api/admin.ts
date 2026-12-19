@@ -14,6 +14,7 @@ export interface AdminUser {
   is_guest: boolean
   guest_expires_at?: ISODate
   is_bot: boolean
+  home_server_id?: UUID | null
   presence: PresencePreference
   status_text: string | null
   avatar_file_id: string | null

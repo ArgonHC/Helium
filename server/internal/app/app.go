@@ -23,6 +23,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/chat"
 	"github.com/ArgonHC/Helium/server/internal/config"
 	"github.com/ArgonHC/Helium/server/internal/db"
+	"github.com/ArgonHC/Helium/server/internal/federation"
 	"github.com/ArgonHC/Helium/server/internal/files"
 	"github.com/ArgonHC/Helium/server/internal/httpapi"
 	"github.com/ArgonHC/Helium/server/internal/linkpreview"
@@ -57,6 +58,8 @@ type App struct {
 	Updates  *updates.Checker
 	Backups  *backups.Manager
 	Schedule *backups.Scheduler
+	// Federation connects this server with other Helium servers.
+	Federation *federation.Service
 
 	// Real-time services, created by InitRealtime.
 	Channels *channels.Service
@@ -124,6 +127,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		a.Close()
 		return nil, err
 	}
+	a.Federation = federation.New(federation.Options{
+		Store: a.Store, Settings: a.Settings, Redis: rc, Audit: a.Audit, Auth: a.Auth, Log: log,
+		PublicURL: cfg.PublicURL, EncryptionKey: cfg.EncryptionKey, Version: version.Version,
+	})
 	a.Backups = backups.New(backups.Options{
 		Dir: cfg.BackupDir, DatabaseURL: cfg.DatabaseURL, RootKey: cfg.EncryptionKey,
 		Version: version.Version, Commit: version.Commit, Log: log,
@@ -204,7 +211,7 @@ func (a *App) api() *httpapi.API {
 			Config: a.Config, Store: a.Store, Redis: a.Redis, Auth: a.Auth, Passkeys: a.Passkeys, OIDC: a.OIDC,
 			Settings: a.Settings, Audit: a.Audit, Updates: a.Updates, Limiter: a.Limiter, Log: a.Log, Started: time.Now(),
 			Channels: a.Channels, Chat: a.Chat, Files: a.Files, Hub: a.Hub, Push: a.Push, SFU: a.SFU, TURN: a.TURN,
-			Backups: a.Backups, Schedule: a.Schedule, Apps: a.Apps, Raid: a.Raid,
+			Backups: a.Backups, Schedule: a.Schedule, Apps: a.Apps, Raid: a.Raid, Federation: a.Federation,
 		}
 	})
 	return a.apiInst
@@ -244,6 +251,7 @@ func (a *App) Serve(ctx context.Context) error {
 		OnTimeoutExpired: func(id string) { a.Hub.UserChanged(context.Background(), id) },
 		OnEventReminders: a.Hub.SendEventReminders,
 		BackupSchedule:   a.Schedule,
+		FederationSync:   a.Federation.SyncAll,
 	}
 	w.Start(wctx, &wg)
 
