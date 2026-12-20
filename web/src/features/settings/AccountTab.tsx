@@ -18,6 +18,7 @@ import { toast } from '../../stores/toasts'
 import { useAuthConfig } from '../../pages/auth/useAuthConfig'
 import { SOCIAL_PLATFORMS } from '../users/social'
 import { UserAvatar } from '../users/UserAvatar'
+import { AppShellSection } from './AppShellSection'
 
 const AVATAR_TYPES = 'image/png,image/jpeg,image/gif,image/webp'
 const AVATAR_MAX_BYTES = 10 << 20
@@ -32,6 +33,7 @@ export function AccountTab() {
       <PrivacySection />
       <PasswordSection />
       <AccountInfo />
+      <AppShellSection />
     </>
   )
 }

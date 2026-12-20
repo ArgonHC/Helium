@@ -1,0 +1,25 @@
+{
+  "appId": "io.github.argonhc.helium",
+  "appName": "Helium",
+  "webDir": "../connect",
+  "backgroundColor": "#0b0d12",
+  "server": {
+    "errorPath": "unreachable.html"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false
+  },
+  "ios": {
+    "contentInset": "never"
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": []
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_helium",
+      "iconColor": "#5B8CFF"
+    }
+  }
+}

@@ -105,10 +105,12 @@ recordings for download in the admin panel.
 </td>
 <td valign="top">
 
-**📱 Installable web app**<br>
+**📱 Web app and native apps**<br>
 Works in any modern browser and installs as a PWA on desktop and mobile, with
 Web Push notifications (per-channel levels, muting and quiet hours) and an
-English and German interface.
+English and German interface. Android and iOS apps keep voice running with
+the screen off and get native push; the Windows and macOS app adds global
+push-to-talk, mute and deafen keys and a tray icon ([clients](clients/README.md)).
 
 </td>
 </tr>
@@ -258,6 +260,7 @@ and restore are described in the [operations guide](docs/operations.md#updates).
 | [Architecture](docs/architecture.md) | System and security design, data flows, SFU, data model |
 | [API reference](docs/api.md) | REST endpoints and the WebSocket protocol |
 | [Development](docs/development.md) | Running the server and web app locally, tests |
+| [Apps](clients/README.md) | Android, iOS and desktop apps: builds, signing, push credentials |
 | [Brand assets](docs/brand/README.md) | Logo files, colours and usage |
 
 ## Contributing

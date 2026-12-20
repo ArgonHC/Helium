@@ -25,6 +25,7 @@ const (
 	PurposeBackupSecrets = "helium/v1/backup-secrets"
 	PurposeFederation    = "helium/v1/federation-ed25519"
 	PurposeAppSecrets    = "helium/v1/app-secrets"
+	PurposePushSecrets   = "helium/v1/push-secrets"
 )
 
 // CurrentVersion is the key version byte written in front of ciphertexts.

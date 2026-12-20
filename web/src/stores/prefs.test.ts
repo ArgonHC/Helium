@@ -58,6 +58,12 @@ describe('sanitizeDevice', () => {
     })
   })
 
+  it('keeps only valid hotkeys', () => {
+    const d = sanitizeDevice({ hotkeyMute: 'key:F9', hotkeyDeafen: 'key:F9; rm' })
+    expect(d.hotkeyMute).toBe('key:F9')
+    expect(d.hotkeyDeafen).toBe('')
+  })
+
   it('accepts only known themes', () => {
     expect(sanitizeDevice({ theme: 'light' }).theme).toBe('light')
     expect(sanitizeDevice({ theme: 'neon' }).theme).toBe('system')

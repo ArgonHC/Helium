@@ -41,7 +41,7 @@ func (a *App) InitRealtime(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	a.Push, err = push.New(a.Store, cfg.EncryptionKey, cfg.PublicURL, a.Log)
+	a.Push, err = push.New(ctx, a.Store, a.Settings, cfg.EncryptionKey, cfg.PublicURL, a.Log)
 	if err != nil {
 		return err
 	}

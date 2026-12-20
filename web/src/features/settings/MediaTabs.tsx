@@ -1,5 +1,6 @@
 // Audio and video settings: devices, microphone test, voice activation or
-// push-to-talk, processing, volumes, the hotkey companion and the camera.
+// push-to-talk, processing, volumes, global hotkeys (desktop app or the
+// companion) and the camera.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,6 +13,7 @@ import { Section, SelectField, Slider, Switch } from '../../components/form'
 import { Alert, Button, Kbd, Tag, TextField } from '../../components/ui'
 import { VideoView } from '../../components/VideoView'
 import { SoundboardVolumeSlider } from '../apps/soundboard/Soundboard'
+import { hotkeyStatus, inMobileShell, requestHotkeyPermission, shell, type HotkeyStatus } from '../../native'
 import { usePrefs, type InputMode } from '../../stores/prefs'
 import { toast } from '../../stores/toasts'
 import { companion, startMicTest, stopMicTest, useVoice } from '../../stores/voice'
@@ -39,7 +41,7 @@ export function AudioTab() {
       <MicTestSection />
       <InputModeSection />
       <ProcessingSection />
-      <CompanionSection />
+      {shell === 'desktop' ? <DesktopHotkeysSection /> : !inMobileShell && <CompanionSection />}
     </>
   )
 }
@@ -164,14 +166,7 @@ function MicTestSection() {
           <p className="text-xs text-muted">{vad ? t('settings.audio.meterVadHint') : t('settings.audio.meterPttHint')}</p>
         </div>
       )}
-      {testing && (
-        <Switch
-          label={t('settings.audio.loopback')}
-          description={t('settings.audio.loopbackHint')}
-          checked={loopback}
-          onChange={toggleLoopback}
-        />
-      )}
+      {testing && <Switch label={t('settings.audio.loopback')} description={t('settings.audio.loopbackHint')} checked={loopback} onChange={toggleLoopback} />}
     </Section>
   )
 }
@@ -235,7 +230,12 @@ function InputModeSection() {
       ) : null}
       {(synced.inputMode === 'ptt' || forced) && (
         <div className="grid gap-4 sm:grid-cols-2">
-          <PttKeyPicker value={synced.pttKey} onChange={(key) => update({ pttKey: key })} />
+          <KeyPicker
+            label={t('settings.audio.pttKey')}
+            hint={t(shell === 'desktop' ? 'settings.audio.pttKeyHintDesktop' : inMobileShell ? 'settings.audio.pttKeyHintApp' : 'settings.audio.pttKeyHint')}
+            value={synced.pttKey}
+            onChange={(key) => update({ pttKey: key })}
+          />
           <Slider
             label={t('settings.audio.release')}
             min={0}
@@ -252,7 +252,15 @@ function InputModeSection() {
   )
 }
 
-function PttKeyPicker({ value, onChange }: { value: string | null; onChange: (key: string | null) => void }) {
+interface KeyPickerProps {
+  label: string
+  hint: string
+  value: string | null
+  onChange: (key: string | null) => void
+}
+
+/** Binds a key or a middle/side mouse button (serialized PttBinding). */
+function KeyPicker({ label, hint, value, onChange }: KeyPickerProps) {
   const { t } = useTranslation()
   const [listening, setListening] = useState(false)
   const binding = parseBinding(value)
@@ -286,7 +294,7 @@ function PttKeyPicker({ value, onChange }: { value: string | null; onChange: (ke
 
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-xs font-semibold tracking-wide text-muted uppercase">{t('settings.audio.pttKey')}</span>
+      <span className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</span>
       <div className="flex flex-wrap items-center gap-2">
         <Kbd>{binding ? bindingLabel(binding) : t('settings.audio.noKey')}</Kbd>
         <Button variant={listening ? 'primary' : 'secondary'} onClick={() => setListening((v) => !v)} aria-pressed={listening}>
@@ -298,7 +306,7 @@ function PttKeyPicker({ value, onChange }: { value: string | null; onChange: (ke
           </Button>
         )}
       </div>
-      <p className="text-xs text-muted">{t('settings.audio.pttKeyHint')}</p>
+      <p className="text-xs text-muted">{hint}</p>
     </div>
   )
 }
@@ -334,6 +342,69 @@ function ProcessingSection() {
         checked={synced.autoGainControl}
         onChange={(v) => update({ autoGainControl: v })}
       />
+    </Section>
+  )
+}
+
+/** Global hotkeys of the desktop app: read while other programs are focused. */
+function DesktopHotkeysSection() {
+  const { t } = useTranslation()
+  const device = usePrefs((s) => s.device)
+  const updateDevice = usePrefs((s) => s.updateDevice)
+  const [status, setStatus] = useState<HotkeyStatus | null>(null)
+  const [asked, setAsked] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    hotkeyStatus().then(
+      (s) => {
+        if (!cancelled) setStatus(s)
+      },
+      () => undefined,
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const askPermission = async () => {
+    setAsked(true)
+    try {
+      setStatus(await requestHotkeyPermission())
+    } catch (err) {
+      toast('ui.errorWithReason', 'error', { reason: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  return (
+    <Section title={t('settings.audio.companion')} description={t('settings.audio.hotkeysHint')}>
+      {status && !status.supported && <Alert tone="warning">{t('settings.audio.hotkeysUnsupported')}</Alert>}
+      {status?.supported && !status.permitted && (
+        <Alert tone="warning">
+          <span className="flex flex-wrap items-center gap-2">
+            {t(asked ? 'settings.audio.hotkeysPermissionAsked' : 'settings.audio.hotkeysPermission')}
+            {!asked && (
+              <Button variant="secondary" onClick={() => void askPermission()}>
+                {t('settings.notifications.allow')}
+              </Button>
+            )}
+          </span>
+        </Alert>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <KeyPicker
+          label={t('settings.audio.hotkeyMute')}
+          hint={t('settings.audio.hotkeyMuteHint')}
+          value={device.hotkeyMute || null}
+          onChange={(key) => updateDevice({ hotkeyMute: key ?? '' })}
+        />
+        <KeyPicker
+          label={t('settings.audio.hotkeyDeafen')}
+          hint={t('settings.audio.hotkeyDeafenHint')}
+          value={device.hotkeyDeafen || null}
+          onChange={(key) => updateDevice({ hotkeyDeafen: key ?? '' })}
+        />
+      </div>
     </Section>
   )
 }

@@ -75,7 +75,7 @@ export function MemberList() {
       {open && <button type="button" aria-label={t('members.close')} className="fixed inset-0 z-20 bg-black/50 lg:hidden" onClick={close} />}
       <aside
         aria-label={t('members.title')}
-        className={`fixed inset-y-0 right-0 z-30 w-72 max-w-[85vw] shrink-0 flex-col border-l border-border bg-surface shadow-xl lg:static lg:z-auto lg:flex lg:max-w-none lg:shadow-none ${open ? 'flex' : 'hidden'} ${layout.width}`}
+        className={`fixed inset-y-0 right-0 z-30 w-72 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] lg:p-0 max-w-[85vw] shrink-0 flex-col border-l border-border bg-surface shadow-xl lg:static lg:z-auto lg:flex lg:max-w-none lg:shadow-none ${open ? 'flex' : 'hidden'} ${layout.width}`}
       >
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
           <h2 className={`min-w-0 flex-1 truncate text-sm font-semibold ${layout.full}`}>{t('members.title')}</h2>

@@ -13,6 +13,7 @@ import { Alert, Avatar, Button, Spinner } from '../../components/ui'
 import { clearFederationResume, rememberFederationResume } from '../../features/federation/resume'
 import { hostOf } from '../../features/federation/servers'
 import { apiErrorText } from '../../i18n'
+import { beforeExternalNavigation } from '../../native'
 import { displayName, useRealtime } from '../../stores/realtime'
 import { useSession } from '../../stores/session'
 import { AuthLayout } from './AuthLayout'
@@ -103,6 +104,7 @@ function Consent() {
     setError(null)
     try {
       const res = await authorize(server, state, nonce)
+      await beforeExternalNavigation()
       window.location.assign(res.redirect)
     } catch (err) {
       setError(apiErrorText(err))
@@ -111,7 +113,7 @@ function Consent() {
   }
   const onCancel = () => {
     setBusy('cancel')
-    if (cancelUrl) window.location.assign(cancelUrl)
+    if (cancelUrl) void beforeExternalNavigation().then(() => window.location.assign(cancelUrl))
   }
 
   return (

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LanguageSwitcher } from '../../components/LanguageSwitcher'
 import { Logo } from '../../components/ui'
+import { changeServer, inAppShell } from '../../native'
 import { useAuthConfig } from './useAuthConfig'
 
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
@@ -26,6 +27,11 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
       </main>
       <footer className="mt-8 flex items-center gap-4 text-xs text-faint">
         <LanguageSwitcher />
+        {inAppShell && (
+          <button type="button" className="hover:text-text hover:underline" onClick={() => void changeServer()}>
+            {t('app.changeServer')}
+          </button>
+        )}
         <span className="inline-flex items-center gap-1.5">
           <Logo size={14} />
           {t('app.poweredBy')} · v{__HELIUM_VERSION__}

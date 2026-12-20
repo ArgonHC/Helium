@@ -9,6 +9,7 @@ import { audioEngine } from '../audio/engine'
 import i18n from '../i18n'
 import { formatTime } from '../lib/format'
 import { markdownToText } from '../lib/markdown'
+import { appInForeground, nativeNotifications, showAppNotification } from '../native'
 import { useMessages } from '../stores/messages'
 import { usePrefs } from '../stores/prefs'
 import { authorName, displayName, useRealtime } from '../stores/realtime'
@@ -19,7 +20,7 @@ import { conversationOf, decideNotification, inQuietHours, isMuted } from './not
 const BODY_MAX = 160
 
 function attentive(): boolean {
-  return typeof document !== 'undefined' && document.visibilityState === 'visible' && document.hasFocus()
+  return typeof document !== 'undefined' && document.visibilityState === 'visible' && document.hasFocus() && appInForeground()
 }
 
 function trimBody(text: string): string {
@@ -27,7 +28,7 @@ function trimBody(text: string): string {
 }
 
 async function showDesktopNotification(msg: MessageView): Promise<void> {
-  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+  if (!nativeNotifications && (typeof Notification === 'undefined' || Notification.permission !== 'granted')) return
   const rt = useRealtime.getState()
   const author = authorName(msg, rt.users)
   const channel = msg.channel_id ? rt.channels[msg.channel_id] : undefined
@@ -35,6 +36,8 @@ async function showDesktopNotification(msg: MessageView): Promise<void> {
   const text = markdownToText(msg.content, (id) => displayName(rt.users[id]))
   const body = text || (msg.attachments.length > 0 ? i18n.t('notifications.attachment', { count: msg.attachments.length }) : '')
   const path = msg.channel_id ? `/channels/${msg.channel_id}?message=${msg.id}` : `/dms/${msg.dm_id ?? ''}?message=${msg.id}`
+  // The mobile and desktop apps show notifications through the system.
+  if (await showAppNotification({ title, body: trimBody(body), tag: conversationOf(msg) ?? msg.id, url: path })) return
   const options: NotificationOptions = {
     body: trimBody(body),
     tag: conversationOf(msg) ?? msg.id,
@@ -85,7 +88,7 @@ export function announceMessage(msg: MessageView): void {
 }
 
 /** Opens an app path from outside of React (the router follows popstate). */
-function openPath(path: string): void {
+export function openPath(path: string): void {
   window.history.pushState(null, '', path)
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
@@ -113,10 +116,16 @@ export function announceEvent(ev: EventView): void {
       .then(() => audioEngine.sounds.play('mention'))
       .catch(() => undefined)
   }
-  if (attentive() || !prefs.desktopNotifications || typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+  if (attentive() || !prefs.desktopNotifications) return
   const title = ev.title
+  const body = i18n.t(started ? 'events.reminderNow' : 'events.reminderSoon', { title: ev.title, time: when })
+  if (nativeNotifications) {
+    showAppNotification({ title, body, tag: `event:${ev.id}`, url: path }).catch((err: unknown) => console.warn('notification failed', err))
+    return
+  }
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
   const options: NotificationOptions = {
-    body: i18n.t(started ? 'events.reminderNow' : 'events.reminderSoon', { title: ev.title, time: when }),
+    body,
     tag: `event:${ev.id}`,
     icon: '/icons/icon-192.png',
     badge: '/icons/badge-96.png',

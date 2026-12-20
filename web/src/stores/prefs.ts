@@ -1,11 +1,12 @@
 // Client preferences. Account-wide settings are stored on the server
-// (/api/users/me/settings) and cached locally; device choices and the
-// companion pairing token stay on this device only.
+// (/api/users/me/settings) and cached locally; device choices, the
+// companion pairing token and the desktop app's hotkeys stay on this device.
 
 import { create } from 'zustand'
 import { getClientSettings, getVolumes, putClientSettings, putVolume } from '../api/me'
 import type { NoiseSuppression } from '../audio/engine'
 import { clampVolume, type UserVolume } from '../audio/mixer'
+import { parseBinding, serializeBinding } from '../audio/ptt'
 import type { SoundPack } from '../audio/sounds'
 
 export type InputMode = 'vad' | 'ptt'
@@ -36,6 +37,9 @@ export interface DevicePrefs {
   cameraDeviceId: string
   companionEnabled: boolean
   companionToken: string
+  /** Desktop app: global hotkeys that toggle mute and deafen (serialized bindings, '' = none). */
+  hotkeyMute: string
+  hotkeyDeafen: string
   theme: Theme
 }
 
@@ -63,6 +67,8 @@ export const DEFAULT_DEVICE: DevicePrefs = {
   cameraDeviceId: 'default',
   companionEnabled: false,
   companionToken: '',
+  hotkeyMute: '',
+  hotkeyDeafen: '',
   theme: 'system',
 }
 
@@ -104,6 +110,11 @@ export function sanitizeSynced(raw: unknown): SyncedPrefs {
   }
 }
 
+function hotkey(v: unknown): string {
+  const b = typeof v === 'string' ? parseBinding(v) : null
+  return b ? serializeBinding(b) : ''
+}
+
 export function sanitizeDevice(raw: unknown): DevicePrefs {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const id = (v: unknown) => (typeof v === 'string' && v.length > 0 && v.length <= 256 ? v : 'default')
@@ -113,6 +124,8 @@ export function sanitizeDevice(raw: unknown): DevicePrefs {
     cameraDeviceId: id(r.cameraDeviceId),
     companionEnabled: bool(r.companionEnabled, false),
     companionToken: typeof r.companionToken === 'string' && r.companionToken.length <= 128 ? r.companionToken : '',
+    hotkeyMute: hotkey(r.hotkeyMute),
+    hotkeyDeafen: hotkey(r.hotkeyDeafen),
     theme: oneOf(r.theme, ['system', 'dark', 'light'] as const, 'system'),
   }
 }

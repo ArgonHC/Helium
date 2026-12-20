@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- Error page of the apps: shown when the chosen server cannot be loaded. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https: ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Helium</title>
+    <link rel="stylesheet" href="connect.css" />
+    <script src="connect.js" defer></script>
+  </head>
+  <body data-error="unreachable">
+    <main>
+      <img class="mark" src="mark.svg" alt="" width="72" height="72" />
+      <h1 data-i18n="title">Connect to your Helium server</h1>
+      <p class="lead" data-i18n="lead">Enter the address you open Helium with in the browser.</p>
+      <form id="connect" novalidate>
+        <label for="address" data-i18n="address">Server address</label>
+        <div class="row">
+          <input id="address" name="address" type="url" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" placeholder="chat.example.com" required />
+          <button id="submit" type="submit" data-i18n="connect">Connect</button>
+        </div>
+        <p id="error" class="error" role="alert" hidden></p>
+      </form>
+      <section id="recent" hidden>
+        <h2 data-i18n="recent">Recent servers</h2>
+        <ul id="servers"></ul>
+      </section>
+    </main>
+  </body>
+</html>

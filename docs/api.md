@@ -804,6 +804,26 @@ Push payloads are JSON `{title, body, url, tag, kind: dm|mention|message|missed_
 `/dms/{id}?message={id}`. See [Notification settings](#notification-settings)
 for when a push is sent.
 
+### Mobile and desktop apps
+
+The apps in `clients/` load the server's own web app; these endpoints serve
+their server picker and native push (FCM for Android, APNs for iOS). Native
+push follows the same rules as Web Push: only users without a live
+connection get notifications.
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/api/client` | `{app: "helium", server_name}`; no authentication, `Access-Control-Allow-Origin: *` (the picker runs on the app's own origin) |
+| GET | `/api/push/native` | `{android, ios}`: whether the server has push credentials for the platform |
+| POST | `/api/push/devices` | `{platform: android\|ios, token, sandbox?}` → 204. Registers the app installation for the current session (deleted with the session). Android tokens are FCM registration tokens, iOS tokens hex APNs device tokens; `sandbox` selects the APNs development environment |
+| DELETE | `/api/push/devices` | `{token}` → 204 |
+| GET | `/api/admin/push` | MANAGE_SERVER. `{fcm: {project_id, client_email}\|null, apns: {key_id, team_id, bundle_id}\|null, devices: {android, ios}}`; secrets are never returned |
+| PUT | `/api/admin/push` | MANAGE_SERVER. `{fcm_service_account?, apns?: {key_id, team_id, bundle_id, private_key}, remove_apns?}`: the Firebase service account JSON (`""` removes it) and the APNs `.p8` key (an empty `private_key` keeps the stored key). Secrets are stored encrypted. Returns the admin view; audit `push.native_updated` |
+| POST | `/api/admin/push/test` | MANAGE_SERVER. `{title?, body?}` → `{devices, sent, errors}`: a test notification to the caller's own app installations |
+
+Devices that the provider reports as unregistered are removed, as are
+devices after ten failed deliveries in a row.
+
 ## Moderation (`/api/moderation`)
 
 Actions on users need a strictly higher role than the target (administrators

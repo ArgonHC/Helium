@@ -1,5 +1,6 @@
 // Federation with other Helium servers (docs/api.md "Federation").
 
+import { beforeExternalNavigation } from '../native'
 import { request } from './http'
 import type { ISODate, UUID } from './types'
 
@@ -184,6 +185,7 @@ export function authorize(server: string, state: string, nonce: string): Promise
 }
 
 /** Starts a sign-in with an account of a trusted server (browser redirect). */
-export function startFederatedLogin(peerId: UUID): void {
+export async function startFederatedLogin(peerId: UUID): Promise<void> {
+  await beforeExternalNavigation()
   window.location.assign(`/api/auth/federation/start?server=${encodeURIComponent(peerId)}`)
 }

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive launcher icon foreground: the Helium mark (docs/brand/helium-mark.svg) centred in the 66 dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateX="22" android:translateY="22">
+        <group android:translateX="-0.9" android:translateY="1">
+            <group android:rotation="12" android:pivotX="32" android:pivotY="31">
+                <path android:pathData="M32,5C44.4,5 54,14.6 54,26.8C54,38.6 44.3,47.4 33.2,50.3L34.6,54.4Q35,55.6 33.8,55.6H30.2Q29,55.6 29.4,54.4L30.8,50.3C19.7,47.4 10,38.6 10,26.8C10,14.6 19.6,5 32,5Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient
+                            android:type="linear"
+                            android:startX="16.6"
+                            android:startY="5"
+                            android:endX="47.4"
+                            android:endY="55.6">
+                            <item android:offset="0" android:color="#FF67E8F9" />
+                            <item android:offset="0.5" android:color="#FF5B8CFF" />
+                            <item android:offset="1" android:color="#FFA26BFA" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+                <path
+                    android:pathData="M17.5,21A16,16 0,0 1,26 12"
+                    android:strokeWidth="3"
+                    android:strokeColor="#80FFFFFF"
+                    android:strokeLineCap="round" />
+            </group>
+            <path
+                android:pathData="M25.5,25v6M33,19v18M40.5,23v10"
+                android:strokeWidth="4.5"
+                android:strokeColor="#FFFFFFFF"
+                android:strokeLineCap="round" />
+        </group>
+    </group>
+</vector>
