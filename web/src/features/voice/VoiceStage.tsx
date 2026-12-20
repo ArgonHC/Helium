@@ -150,7 +150,7 @@ export function VoiceStage({ channel }: { channel: ChannelView }) {
         <ControlBar />
       ) : (
         canConnect && (
-          <div className="flex justify-center border-t border-border p-3">
+          <div className="flex min-h-footer items-center justify-center border-t border-border p-3">
             <Button onClick={join} busy={joining}>
               <Icon name="phone" size={16} />
               {t('voice.joinChannel', { name: channel.name })}
@@ -275,7 +275,7 @@ function ControlBar() {
   const screenSupported = typeof navigator.mediaDevices?.getDisplayMedia === 'function'
 
   return (
-    <div role="toolbar" aria-label={t('voice.controls')} className="flex flex-wrap items-center justify-center gap-2 border-t border-border bg-surface px-3 py-2">
+    <div role="toolbar" aria-label={t('voice.controls')} className="flex min-h-footer flex-wrap items-center justify-center gap-2 border-t border-border bg-surface px-3 py-2">
       <IconButton
         icon={selfMute ? 'micOff' : 'mic'}
         size="lg"
