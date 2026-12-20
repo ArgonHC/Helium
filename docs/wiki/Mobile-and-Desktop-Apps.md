@@ -1,0 +1,103 @@
+# Mobile and desktop apps
+
+Helium works in every modern browser and can be installed as a web app
+(PWA). In addition there are native apps for **Android**, **iOS**,
+**Windows** and **macOS**. They load the web app of the server you choose,
+so one app works with every Helium server and never needs an update when the
+server is updated.
+
+> [!NOTE]
+> The apps are new (since Helium 0.4.0) and have not been tested widely on
+> real devices yet. Please report problems as
+> [issues](https://github.com/ArgonHC/Helium/issues/new/choose).
+
+## What the apps add
+
+| | Android | iOS | Windows, macOS |
+|---|---|---|---|
+| Voice and calls with the screen off or the app in the background | ✅ | ✅ | ✅ (tray) |
+| Push notifications while the app is closed | ✅ | ✅ | stays connected in the tray |
+| Global push-to-talk, mute and deafen keys | – | – | ✅ |
+| Notifications while connected | ✅ | ✅ | ✅ |
+
+## Download and install
+
+The installers are attached to every release on the
+[releases page](https://github.com/ArgonHC/Helium/releases/latest):
+
+| System | File |
+|---|---|
+| Windows 10/11 (64-bit) | `Helium_<version>_x64-setup.exe` |
+| macOS (Apple Silicon and Intel) | `Helium_<version>_universal.dmg` |
+| Android | `Helium-<version>-android-*.apk` |
+
+- **Windows**: the installer is not code-signed yet. SmartScreen warns on
+  first start: choose *More info › Run anyway*.
+- **macOS**: open the DMG and drag Helium into *Applications*. The app is
+  not notarized yet: right-click it and choose *Open* the first time.
+- **Android**: allow your browser or file manager to install apps, then open
+  the APK. Release 0.4.0 ships a test (debug) build without Android push;
+  a later signed build cannot be installed over it, so uninstall the test
+  build first.
+- **iOS**: there is no App Store build yet. You can build and install the app
+  yourself with Xcode and an Apple Developer account (see
+  [`clients/README.md`](https://github.com/ArgonHC/Helium/blob/main/clients/README.md)).
+- **Linux**: no app, because the WebKitGTK of most distributions has no
+  WebRTC. Use Helium in the browser.
+
+### Installing the web app instead
+
+In Chrome or Edge, use the install icon in the address bar. On iPhone and
+iPad, open the server in Safari and choose *Share › Add to Home Screen*;
+this is also needed for push notifications on iOS.
+
+## Connecting to a server
+
+On first start, enter the address of your Helium server (for example
+`chat.example.com`) and sign in as usual. The server needs a valid TLS
+certificate (Let's Encrypt) and Helium 0.4.0 or later.
+
+To switch servers later, use **Settings › My account › App › Change server**
+or the link at the bottom of the sign-in page. Each server keeps its own
+sign-in.
+
+## Phones (Android and iOS)
+
+- Voice channels and calls keep running with the screen off or the app in
+  the background. On Android an ongoing notification offers *Mute* and
+  *Leave*.
+- When the app is in the background without voice or a call, it disconnects
+  after 30 seconds, so the server sends push notifications instead.
+- **Push notifications** for mentions, direct messages, missed calls and
+  event reminders work once the server administrator has set them up (see
+  [Push for the mobile apps](Push-Notifications-for-Apps)). Turn them on
+  under **Settings › Notifications**.
+- Some Android vendors stop background apps aggressively. Allowing Helium to
+  run unrestricted in the battery settings helps in voice channels.
+- On iOS, incoming calls ring only while the app is open; otherwise you get
+  a missed-call notification.
+
+## Desktop (Windows and macOS)
+
+- **Global hotkeys**: push-to-talk (your usual key from **Settings › Voice
+  and audio**) and separate **mute** and **deafen** keys work while another
+  program, such as a game, is in the foreground. Keyboard keys and middle or
+  side mouse buttons are supported. They are only read while you are in a
+  voice channel or call.
+- On macOS, Helium asks once for *Input Monitoring*
+  (*System Settings › Privacy & Security*); restart the app after allowing it.
+- Closing the window keeps Helium running in the **tray**, with system
+  notifications. Quit it from the tray menu to go offline.
+
+## Sign-in and links
+
+- Single sign-on and sign-in with an account of another Helium server open
+  inside the app. Some identity providers (for example Google) refuse
+  embedded sign-ins; use a password or passkey there, or the browser.
+- Links to other sites and files from chats open in your system browser.
+
+## Security
+
+Only the server you connected to may use the app's native functions; other
+sites never get them. The desktop app grants that server notifications, the
+hotkeys and the server switch, nothing else.

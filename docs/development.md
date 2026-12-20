@@ -2,7 +2,7 @@
 
 This guide runs the Go server and the web app directly on a workstation,
 without the Docker Compose stack. Production deployments use
-`scripts/install.sh` (see the [README](../README.md#installation)).
+`scripts/install.sh` (see the [README](../README.md#quick-start)).
 
 ## Requirements
 
