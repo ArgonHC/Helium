@@ -398,7 +398,11 @@ func (p *Participant) readMic(track *webrtc.TrackRemote, receiver *webrtc.RTPRec
 				break
 			}
 		}
-		p.room.forwardAudio(p, &rtpPacket{pkt: pkt, arrival: time.Now()})
+		in := &rtpPacket{pkt: pkt, arrival: time.Now()}
+		if tap := p.room.tap.Load(); tap != nil {
+			(*tap).WriteAudio(p.userID, pkt, in.arrival)
+		}
+		p.room.forwardAudio(p, in)
 	}
 }
 

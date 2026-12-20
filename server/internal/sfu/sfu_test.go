@@ -214,6 +214,26 @@ func (c *testClient) speak(stop <-chan struct{}) {
 	}
 }
 
+type testTap struct {
+	mu      sync.Mutex
+	packets map[string]int
+}
+
+func (tt *testTap) WriteAudio(userID string, _ *rtp.Packet, _ time.Time) {
+	tt.mu.Lock()
+	defer tt.mu.Unlock()
+	if tt.packets == nil {
+		tt.packets = map[string]int{}
+	}
+	tt.packets[userID]++
+}
+
+func (tt *testTap) count(userID string) int {
+	tt.mu.Lock()
+	defer tt.mu.Unlock()
+	return tt.packets[userID]
+}
+
 func TestActiveSpeakerForwarding(t *testing.T) {
 	if testing.Short() {
 		t.Skip("media test")
@@ -231,6 +251,13 @@ func TestActiveSpeakerForwarding(t *testing.T) {
 	defer alice.sub.Close()
 	defer bob.pub.Close()
 	defer bob.sub.Close()
+
+	// A tap attached before the speaker starts receives her microphone.
+	tap := &testTap{}
+	s.SetAudioTap("room", tap)
+	if s.AudioTapOf("room") != tap {
+		t.Fatal("tap not attached")
+	}
 
 	stop := make(chan struct{})
 	defer close(stop)
@@ -275,11 +302,22 @@ func TestActiveSpeakerForwarding(t *testing.T) {
 		t.Fatalf("slot map of bob does not contain alice: %v", slots)
 	}
 
+	if n := tap.count("alice"); n == 0 {
+		t.Fatal("the audio tap received no packets")
+	}
+	s.SetAudioTap("room", nil)
+	time.Sleep(100 * time.Millisecond)
+	before := tap.count("alice")
+	time.Sleep(300 * time.Millisecond)
+	if after := tap.count("alice"); after != before || s.AudioTapOf("room") != nil {
+		t.Fatalf("detached tap still receives packets (%d -> %d)", before, after)
+	}
+
 	// Self mute stops forwarding.
 	alice.p.SetSelfState(true, false)
 	time.Sleep(700 * time.Millisecond)
 	bob.mu.Lock()
-	before := bob.received
+	before = bob.received
 	bob.mu.Unlock()
 	time.Sleep(500 * time.Millisecond)
 	bob.mu.Lock()

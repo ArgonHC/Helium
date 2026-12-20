@@ -36,6 +36,9 @@ var (
 	CallInvite     = Limit{Rate: 10, Period: time.Minute, Burst: 5}
 	LinkPreview    = Limit{Rate: 60, Period: time.Minute, Burst: 20}
 	Webhook        = Limit{Rate: 30, Period: time.Minute, Burst: 10}
+	// RecordingStart limits how often a member starts recordings (each
+	// start plays a tone to the whole channel).
+	RecordingStart = Limit{Rate: 6, Period: time.Minute, Burst: 3}
 )
 
 // GCRA: the bucket stores the theoretical arrival time (TAT) in ms.

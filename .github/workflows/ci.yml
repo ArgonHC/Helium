@@ -180,6 +180,10 @@ jobs:
         run: |
           PGHOST=localhost PGPASSWORD=ci-owner-password POSTGRES_USER=helium POSTGRES_DB=helium \
             POSTGRES_APP_PASSWORD=ci-app-password sh deploy/postgres/initdb/10-helium-app-role.sh
+      # The Podcaster app mixes recordings with opusdec and lame (both are
+      # in the server image); the tests use them when they are installed.
+      - name: Install audio tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends opus-tools lame
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: go vet

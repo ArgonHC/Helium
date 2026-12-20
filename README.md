@@ -98,6 +98,9 @@ Raid Voices gives members in a voice channel raid roles such as raid leader,
 tank or healer; priority roles talk over everyone else. WoW Forever links
 members' World of Warcraft characters and shows the main next to their name.
 The Soundboard plays short server-stored sounds to everyone in a voice channel.
+Podcaster records voice channels on the server (one track per speaker plus
+a mixed MP3), marks them with a red REC sign and a start tone, and offers the
+recordings for download in the admin panel.
 
 </td>
 <td valign="top">

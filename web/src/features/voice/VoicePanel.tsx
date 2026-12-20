@@ -7,6 +7,7 @@ import { Icon } from '../../components/icons'
 import { IconButton } from '../../components/ui'
 import { useRealtime } from '../../stores/realtime'
 import { useVoice } from '../../stores/voice'
+import { RecordingTag } from '../apps/podcaster/Podcaster'
 import { SoundboardButton } from '../apps/soundboard/Soundboard'
 
 function qualityTone(rtt: number | null | undefined, loss: number | null | undefined): string {
@@ -38,9 +39,12 @@ export function VoicePanel() {
             <Icon name="activity" size={14} />
             {t(`voice.phase.${phase}`)}
           </p>
-          <button type="button" className="max-w-full truncate text-xs text-muted hover:text-text hover:underline" onClick={() => navigate(`/channels/${channelId}`)}>
-            {channel?.name ?? ''}
-          </button>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <button type="button" className="min-w-0 truncate text-xs text-muted hover:text-text hover:underline" onClick={() => navigate(`/channels/${channelId}`)}>
+              {channel?.name ?? ''}
+            </button>
+            <RecordingTag channelId={channelId} />
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <SoundboardButton size="md" />

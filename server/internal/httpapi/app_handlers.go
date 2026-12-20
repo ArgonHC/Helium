@@ -440,3 +440,105 @@ func (a *API) playSound(w http.ResponseWriter, r *http.Request) {
 	}
 	noContent(w)
 }
+
+// ---------------------------------------------------------------------------
+// Podcaster
+// ---------------------------------------------------------------------------
+
+func (a *API) activeRecordings(w http.ResponseWriter, r *http.Request) {
+	list, err := a.Podcaster.Active(a.subject(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"recordings": list})
+}
+
+// listRecordings pages through recordings, newest first (?before=<id>,
+// ?limit=1-100).
+func (a *API) listRecordings(w http.ResponseWriter, r *http.Request) {
+	limit := queryInt(r, "limit", 50, 1, 100)
+	list, err := a.Podcaster.List(r.Context(), a.subject(r), r.URL.Query().Get("before"), limit)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"recordings": list, "has_more": len(list) == limit})
+}
+
+type startRecordingRequest struct {
+	ChannelID string  `json:"channel_id"`
+	Title     *string `json:"title"`
+}
+
+func (a *API) startRecording(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var in startRecordingRequest
+	if err := decode(w, r, &in); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if !isUUID(in.ChannelID) {
+		a.fail(w, r, apperr.Invalid("channel_id", "Choose a voice channel."))
+		return
+	}
+	rec, err := a.Podcaster.Start(ctx, a.subject(r), in.ChannelID, in.Title)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"recording": rec})
+}
+
+func (a *API) stopRecording(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if err := a.Podcaster.Stop(r.Context(), a.subject(r), id); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	noContent(w)
+}
+
+type renameRecordingRequest struct {
+	Title *string `json:"title"`
+}
+
+func (a *API) renameRecording(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	var in renameRecordingRequest
+	if err := decode(w, r, &in); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	rec, err := a.Podcaster.Rename(r.Context(), a.subject(r), id, in.Title)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"recording": rec})
+}
+
+func (a *API) deleteRecording(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	ctx := r.Context()
+	rec, err := a.Podcaster.Delete(ctx, a.subject(r), id)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.Audit.Log(ctx, audit.Event{Action: "app.podcaster.recording_deleted", Outcome: audit.Success, TargetType: "recording", TargetID: rec.ID,
+		Metadata: map[string]any{"channel": rec.ChannelName}})
+	noContent(w)
+}

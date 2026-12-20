@@ -37,6 +37,9 @@ type Workers struct {
 	FederationSync func(context.Context) error
 	// WoWRefresh refreshes linked WoW characters (WoW Forever app).
 	WoWRefresh func(context.Context) error
+	// RecordingRetention deletes recordings past their retention period
+	// (Podcaster app).
+	RecordingRetention func(context.Context) error
 }
 
 // Start launches all jobs; they stop when ctx is cancelled.
@@ -53,6 +56,9 @@ func (w *Workers) Start(ctx context.Context, wg *sync.WaitGroup) {
 	}
 	if w.WoWRefresh != nil {
 		w.every(ctx, wg, "wow-refresh", 10*time.Minute, w.WoWRefresh)
+	}
+	if w.RecordingRetention != nil {
+		w.every(ctx, wg, "recording-retention", time.Hour, w.RecordingRetention)
 	}
 	if w.Files != nil {
 		w.every(ctx, wg, "message-retention", time.Hour, w.purgeMessages)

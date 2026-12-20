@@ -23,6 +23,7 @@ import { toast } from '../../stores/toasts'
 import { useUi } from '../../stores/ui'
 import { useVoice } from '../../stores/voice'
 import { adminAccess } from '../admin/access'
+import { useAppAccess } from '../admin/useAppAccess'
 import { NotificationMenu } from '../notifications/NotificationMenu'
 import { UserAvatar } from '../users/UserAvatar'
 import { UserMenu } from '../users/UserMenu'
@@ -30,6 +31,8 @@ import { NewMessageDialog } from '../users/UserDialogs'
 import { UserPanel } from '../users/UserPanel'
 import { VoicePanel } from '../voice/VoicePanel'
 import { RaidRoleBadge } from '../apps/raid/RaidRoles'
+import { RecordingTag } from '../apps/podcaster/Podcaster'
+import { useChannelRecording } from '../apps/podcaster/store'
 import { SoundboardTag } from '../apps/soundboard/Soundboard'
 import { WoWMainTag } from '../apps/wow/WoW'
 import { computeMove, computeStep, dropParent, type DropWhere } from './tree'
@@ -129,7 +132,8 @@ function ServerHeader() {
   const [button, setButton] = useState<HTMLButtonElement | null>(null)
   const manage = hasPermission(perms, Permission.ManageChannels)
   const temp = !manage && hasPermission(perms, Permission.CreateTempChannels) && !!limits?.temp_channels
-  const admin = adminAccess(perms)
+  const appAccess = useAppAccess()
+  const admin = adminAccess(perms, appAccess)
   const openModal = useUi.getState().openModal
   return (
     <header className="flex h-12 shrink-0 items-center border-b border-border">
@@ -409,6 +413,7 @@ function VoiceChannelItem({ channel, indent }: { channel: ChannelView; indent: {
   const navigate = useNavigate()
   const voice = useRealtime((s) => s.voice)
   const current = useVoice((s) => s.channelId)
+  const recording = !!useChannelRecording(channel.id)
   const [askPassword, setAskPassword] = useState(false)
   const [userHint, setUserHint] = useState(false)
   const menu = useMenu()
@@ -474,10 +479,11 @@ function VoiceChannelItem({ channel, indent }: { channel: ChannelView; indent: {
         disabled={!canConnect}
         onClick={onClick}
         className={`flex w-full items-center gap-2 rounded-md py-1.5 pr-8 text-left text-sm disabled:opacity-50 ${current === channel.id ? 'bg-surface-3 text-text' : 'text-muted hover:bg-surface-2 hover:text-text'}`}
-        aria-label={t('voice.joinChannel', { name: channel.name })}
+        aria-label={recording ? t('apps.podcaster.joinRecorded', { name: channel.name }) : t('voice.joinChannel', { name: channel.name })}
       >
         <Icon name="volume" size={16} className="text-faint" />
         <span className="flex-1 truncate">{channel.name}</span>
+        <RecordingTag channelId={channel.id} />
         {channel.has_password && <Icon name="lock" size={12} className="text-faint" />}
         {channel.e2ee_enabled && <Icon name="shieldCheck" size={12} className="text-faint" />}
         {channel.max_participants !== null && (

@@ -22,9 +22,11 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
+	"github.com/pion/rtp"
 	"github.com/pion/sdp/v3"
 	"github.com/pion/webrtc/v4"
 )
@@ -86,6 +88,13 @@ type Listener interface {
 	ConnectionFailed(roomID, userID string)
 }
 
+// AudioTap receives the microphone audio of every participant of a room,
+// for example to record it. WriteAudio is called from the media goroutines
+// with packets that are not modified afterwards; it must not block.
+type AudioTap interface {
+	WriteAudio(userID string, pkt *rtp.Packet, arrival time.Time)
+}
+
 // Level is the speaking state of one participant.
 type Level struct {
 	UserID string `json:"user_id"`
@@ -111,6 +120,7 @@ type SFU struct {
 
 	mu    sync.Mutex
 	rooms map[string]*Room
+	taps  map[string]AudioTap // room id -> tap, kept while the room is empty
 
 	bytesIn  atomic.Uint64
 	bytesOut atomic.Uint64
@@ -122,7 +132,7 @@ func New(cfg Config, l Listener) (*SFU, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sfu: listen udp %d: %w", cfg.UDPPort, err)
 	}
-	s := &SFU{cfg: cfg, conn: conn, listener: l, log: cfg.Log, rooms: map[string]*Room{}}
+	s := &SFU{cfg: cfg, conn: conn, listener: l, log: cfg.Log, rooms: map[string]*Room{}, taps: map[string]AudioTap{}}
 	s.mux = webrtc.NewICEUDPMux(nil, conn)
 	return s, nil
 }
@@ -224,11 +234,40 @@ func (s *SFU) Join(roomID string, o JoinOptions) (*Participant, error) {
 			return nil, err
 		}
 		r = newRoom(s, roomID, api, o.Slots)
+		if tap := s.taps[roomID]; tap != nil {
+			r.tap.Store(&tap)
+		}
 		s.rooms[roomID] = r
 		go r.run()
 	}
 	s.mu.Unlock()
 	return r.join(o)
+}
+
+// SetAudioTap attaches a tap to the microphone audio of a room (nil removes
+// it). The tap stays attached when the room empties and is created again.
+func (s *SFU) SetAudioTap(roomID string, tap AudioTap) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if tap == nil {
+		delete(s.taps, roomID)
+	} else {
+		s.taps[roomID] = tap
+	}
+	if r := s.rooms[roomID]; r != nil {
+		if tap == nil {
+			r.tap.Store(nil)
+		} else {
+			r.tap.Store(&tap)
+		}
+	}
+}
+
+// AudioTapOf returns the tap attached to a room, or nil.
+func (s *SFU) AudioTapOf(roomID string) AudioTap {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.taps[roomID]
 }
 
 // Leave removes a participant from its room.

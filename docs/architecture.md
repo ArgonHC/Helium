@@ -488,7 +488,8 @@ abused to scan internal networks.
 | `apps/raidvoices` | Raid Voices app: raid roles per voice channel and member, priority speakers |
 | `apps/wowforever` | WoW Forever app: Blizzard API client, linked characters, background refresh, re-hosted avatars and class icons |
 | `apps/soundboard` | Soundboard app: sound library, audio format and duration check, play events to voice channels, cooldown |
-| `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders, backup schedule, federation sync, WoW character refresh |
+| `apps/podcaster` | Podcaster app: voice channel recording from the SFU (one Ogg Opus track per speaker), ZIP and MP3 mix, recovery after restarts, retention |
+| `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders, backup schedule, federation sync, WoW character refresh, recording retention |
 
 ### 6.3 WebSocket protocol
 
@@ -529,7 +530,7 @@ Messages are JSON envelopes:
 | `/api/dms/*` | DM conversations and messages |
 | `/api/files/*` | upload, download, delete |
 | `/api/admin/*` | users, roles, invites, settings, audit log, metrics, status, updates, backups and their schedule, webhooks, bots, apps |
-| `/api/apps/*` | installed apps and the member endpoints of each app (`/api/apps/raid-voices/*`, `/api/apps/wow-forever/*`, `/api/apps/soundboard/*`) |
+| `/api/apps/*` | installed apps and the member endpoints of each app (`/api/apps/raid-voices/*`, `/api/apps/wow-forever/*`, `/api/apps/soundboard/*`, `/api/apps/podcaster/*`) |
 | `/api/push/*` | Web Push subscriptions |
 | `/api/webhooks/{id}/{token}` | Incoming webhooks (the token in the URL authenticates) |
 | `/metrics` | Prometheus metrics, only with `HELIUM_METRICS_TOKEN` |
@@ -561,8 +562,8 @@ which of them run on a server.
   holds the permission if one of their roles is granted it. Administrators
   always hold every app permission, timed-out members none. On installation
   each key is granted to the roles that hold a matching server permission
-  (for example raid `assign`: `MOVE_MEMBERS`, soundboard `play`:
-  `MUTE_MEMBERS`), except administrator roles. Clients
+  (for example raid `assign`: `MOVE_MEMBERS`, soundboard `play` and
+  podcaster `record`: `MUTE_MEMBERS`), except administrator roles. Clients
   compute their app permissions from the grants and their own role ids.
 - Server side, an app implements `apps.App` (definition, default settings,
   validation, purge, change hook) and is registered with `apps.Manager` at
@@ -609,6 +610,36 @@ it through the master bus of its audio engine (own output volume, silent
 while deafened, scaled by the listener's soundboard volume). The player must
 be connected and audible (not server-muted, SPEAK allowed); a per-member
 cooldown (1-60 s) is kept in memory.
+
+Podcaster (`podcaster`) records voice channels on the server. Starting a
+recording attaches an audio tap to the channel's SFU room: the room hands
+every microphone RTP packet it forwards (so nothing from muted members or
+members without SPEAK) to the recorder, which writes one Ogg Opus file per
+speaker under `<data>/recordings/<id>/` without decoding. Packets are placed
+on the recording's timeline by their RTP timestamp, anchored to the arrival
+time of the first packet (again after an SSRC change or more than 2 s of
+drift), gaps are filled with Opus silence frames, so all tracks start at the
+recording's start and stay in sync. Channels with end-to-end encryption are
+not recorded because the SFU only sees encrypted frames. A supervisor stops
+the recording when the channel has been empty for 30 s, after the maximum
+duration, or when the channel is deleted, gets E2EE or the app is switched
+off. The hub publishes `podcaster.recording` to the channel's viewers;
+clients show a red REC mark at the channel and play a start tone (also to
+members who join later).
+
+After the recording ends, the server packs the tracks into a ZIP (stored,
+not compressed: Opus does not compress further) and mixes them into one MP3:
+one `opusdec` process per track decodes to 48 kHz float PCM, the server sums
+the streams with a soft limiter and pipes 16-bit PCM into `lame` (mono
+96 kbit/s, stereo 160 kbit/s for stereo and music-mode channels). The server
+image ships `opus-tools` and `lame`; without them the ZIP is still stored and
+the recording is marked `mix_error: unavailable`. Both results are files with
+purpose `recording` (encrypted at rest when upload encryption is on, not
+counted against quotas). Recordings are processed one at a time. A recording that was running when the
+server stopped is finished at the next start from the tracks written so far
+(an Ogg page is written per second of audio and synced to disk every 5 s; a
+cut last page is dropped) with `stop_reason: restart`. A worker deletes finished recordings
+after the configured retention (default 30 days) every hour.
 
 ## 7. Frontend architecture
 
@@ -980,7 +1011,8 @@ Append-only table `audit_log`:
   `federation.users.revoked`,
   `app.installed|configured|enabled|disabled|uninstalled`,
   `app.wow_forever.character_removed` (a character removed by someone else),
-  `app.soundboard.sound_created|updated|deleted`.
+  `app.soundboard.sound_created|updated|deleted`,
+  `app.podcaster.recording_started|stopped|deleted`.
 - Passwords, tokens, codes and message contents are never logged.
 
 ### 8.10 Container and host hardening
@@ -1053,6 +1085,11 @@ erDiagram
     files ||--o| wow_characters : "avatar of"
     files ||--o| wow_class_icons : "icon of"
     files ||--|| soundboard_sounds : "audio of"
+    channels ||--o{ podcaster_recordings : "recorded in"
+    users ||--o{ podcaster_recordings : "started by"
+    podcaster_recordings ||--o{ podcaster_tracks : has
+    users ||--o{ podcaster_tracks : "speaker of"
+    files ||--o| podcaster_recordings : "ZIP and MP3 of"
 ```
 
 | Table | Purpose |
@@ -1081,6 +1118,7 @@ erDiagram
 | `federation_peers` | Connected Helium servers: address, public key, status, trust, default role for their users, last sync; `users.home_server_id`/`home_user_id` mark accounts of their users |
 | `wow_characters`, `wow_class_icons` | WoW Forever: linked characters with their normalised Blizzard data, main flag and refresh state; cached class icons |
 | `soundboard_sounds` | Soundboard: name, emoji, volume, duration and audio file of each sound |
+| `podcaster_recordings`, `podcaster_tracks` | Podcaster: recordings with channel, title, status, stop reason, ZIP and MP3 file; one track per speaker |
 | `audit_log` | Append-only, hash-chained security log |
 
 Database roles: `POSTGRES_USER` (default `helium`) owns the schema and runs
