@@ -325,10 +325,11 @@ func (s *Store) ExpireGuests(ctx context.Context) ([]string, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// CountUsers returns the number of user accounts.
+// CountUsers returns the number of user accounts (without users of other
+// servers known only from shared channels).
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
 	var n int
-	err := s.q.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&n)
+	err := s.q.QueryRow(ctx, `SELECT count(*) FROM users WHERE account_status <> 'remote'`).Scan(&n)
 	return n, mapErr(err)
 }
 

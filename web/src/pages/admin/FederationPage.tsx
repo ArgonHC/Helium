@@ -31,6 +31,7 @@ import { apiErrorText } from '../../i18n'
 import { formatDateTime } from '../../lib/format'
 import { toast } from '../../stores/toasts'
 import { AdminPage, SectionGuard } from './AdminLayout'
+import { SharedChannelsSection } from './SharedChannelsSection'
 
 const FEDERATION_KEY = ['admin', 'federation']
 
@@ -440,6 +441,9 @@ export function FederationPage() {
             empty={t('admin.federation.none')}
           />
         </Section>
+        {overview.data && (
+          <SharedChannelsSection peers={overview.data.peers} shares={overview.data.shares} links={overview.data.links} onChanged={reload} />
+        )}
         <Alert tone="info">{t('admin.federation.how')}</Alert>
       </AdminPage>
       {adding && (

@@ -53,8 +53,8 @@ export function UserMenu({ userId, anchor, onClose, ignore }: { userId: string; 
     setVoiceRestrictions(userId, change).catch(fail)
   }
 
-  const canMessage = !self && hasPermission(permissions, Permission.DirectMessages) && !!user
-  const canCall = !self && hasPermission(permissions, Permission.P2PCalls) && !!user && user.presence !== 'offline' && !inCall
+  const canMessage = !self && hasPermission(permissions, Permission.DirectMessages) && !!user && !user.is_remote
+  const canCall = !self && hasPermission(permissions, Permission.P2PCalls) && !!user && !user.is_remote && user.presence !== 'offline' && !inCall
   const moderation = rights.mute || rights.deafen || rights.move || rights.disconnect || rights.timeout || rights.kick || rights.ban || rights.manageUsers
   const timedOut = timeoutEnd(user) !== null
 

@@ -38,8 +38,9 @@ type FederationPeer struct {
 	CreatedBy       *string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
-	// Accounts is the number of local accounts of the peer's users (only
-	// filled by ListFederationPeers).
+	// Accounts is the number of local accounts of the peer's users, not
+	// counting authors known only from shared channels (only filled by
+	// ListFederationPeers).
 	Accounts int
 }
 
@@ -65,7 +66,7 @@ func scanPeer(row pgx.Row) (*FederationPeer, error) {
 // local accounts of their users.
 func (s *Store) ListFederationPeers(ctx context.Context) ([]FederationPeer, error) {
 	rows, err := s.q.Query(ctx, `
-		SELECT `+peerColumns+`, (SELECT count(*) FROM users u WHERE u.home_server_id = p.server_id)
+		SELECT `+peerColumns+`, (SELECT count(*) FROM users u WHERE u.home_server_id = p.server_id AND u.account_status <> 'remote')
 		FROM federation_peers p ORDER BY lower(p.name), p.url`)
 	if err != nil {
 		return nil, mapErr(err)

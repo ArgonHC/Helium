@@ -76,6 +76,8 @@ export function Composer({
   const maxAttachments = useRealtime((s) => s.limits?.max_attachments ?? 0)
   const customEmojis = useRealtime((s) => s.emojis)
   const channelPerms = useRealtime((s) => (conversation.kind === 'channel' ? (s.channels[conversation.id]?.permissions ?? 0) : 0))
+  // Shared channels also mention authors of other servers.
+  const federated = useRealtime((s) => conversation.kind === 'channel' && !!s.channels[conversation.id]?.federation)
   const [text, setText] = useState(() => drafts.get(key) ?? '')
   const [caret, setCaret] = useState(0)
   const [active, setActive] = useState(0)
@@ -109,7 +111,7 @@ export function Composer({
       suggestions.push({ id: 'everyone', label: '@everyone', detail: t('chat.mentionEveryone'), insert: '@everyone ' })
     }
     const matches = Object.values(users)
-      .filter((u) => u.id !== selfId && (u.username.toLowerCase().startsWith(q) || (u.display_name ?? '').toLowerCase().startsWith(q) || (q.length >= 2 && u.username.toLowerCase().includes(q))))
+      .filter((u) => u.id !== selfId && (federated || !u.is_remote) && (u.username.toLowerCase().startsWith(q) || (u.display_name ?? '').toLowerCase().startsWith(q) || (q.length >= 2 && u.username.toLowerCase().includes(q))))
       .sort((a, b) => Number(a.presence === 'offline') - Number(b.presence === 'offline') || a.username.localeCompare(b.username))
       .slice(0, 8)
     for (const u of matches) suggestions.push({ id: u.id, label: displayName(u), detail: `@${u.username}`, insert: `@${u.username} `, avatar: u.avatar_url })
@@ -170,7 +172,11 @@ export function Composer({
   const send = async (e?: FormEvent) => {
     e?.preventDefault()
     if (uploads.busy) return
-    const byName = new Map(Object.values(useRealtime.getState().users).map((u) => [u.username.toLowerCase(), u.id]))
+    const byName = new Map(
+      Object.values(useRealtime.getState().users)
+        .filter((u) => federated || !u.is_remote)
+        .map((u) => [u.username.toLowerCase(), u.id]),
+    )
     const content = encodeCustomEmojis(
       encodeMentions(text.trim(), (name) => byName.get(name)),
       emojiByName(useRealtime.getState().emojis),

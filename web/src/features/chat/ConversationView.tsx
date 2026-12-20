@@ -19,6 +19,8 @@ import { useMessages, type LocalMessage } from '../../stores/messages'
 import { displayName, timeoutEnd, useRealtime } from '../../stores/realtime'
 import { useSession } from '../../stores/session'
 import { toast } from '../../stores/toasts'
+import { sharedWritable } from '../federation/shared'
+import { SharedChannelTag } from '../federation/SharedChannel'
 import { Composer } from './Composer'
 import { buildRows, seenMessageId } from './grouping'
 import { MediaPanel } from './MediaPanel'
@@ -72,7 +74,17 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
 
   const perms = conversation.kind === 'channel' ? (channel?.permissions ?? 0) : basePerms
   const timedOut = timeoutEnd({ timeout_until: selfTimeout })
-  const canSend = !timedOut && (conversation.kind === 'dm' || hasPermission(perms, Permission.SendMessages))
+  // Copies of another server's channel: only this server's own members write
+  // here, and only while the owning server still shares the channel.
+  const selfHome = useRealtime((s) => (s.selfId ? (s.users[s.selfId]?.home_server_id ?? null) : null))
+  const sharedNotice = !channel?.federation?.host
+    ? null
+    : !sharedWritable(channel)
+      ? t('federation.shared.unavailable', { name: channel.federation.host.name })
+      : selfHome
+        ? t('federation.shared.homeOnly', { name: channel.federation.host.name })
+        : null
+  const canSend = !timedOut && !sharedNotice && (conversation.kind === 'dm' || hasPermission(perms, Permission.SendMessages))
   const canAttach = canSend && hasPermission(perms, Permission.AttachFiles) && !!limits?.uploads_enabled
   const canManage = conversation.kind === 'channel' && hasPermission(perms, Permission.ManageMessages)
   const canPin = conversation.kind === 'dm' || canManage
@@ -216,6 +228,7 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
         <SidebarToggle />
         {icon}
         <h1 className="truncate font-semibold">{title}</h1>
+        <SharedChannelTag channel={channel} />
         {topic && <p className="hidden min-w-0 truncate border-l border-border pl-3 text-sm text-muted lg:block">{topic}</p>}
         <div className="ml-auto flex items-center gap-1">
           {actions}
@@ -312,6 +325,11 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
               onCancelReply={() => setReplyTo(null)}
               onEditLast={editLast}
             />
+          ) : sharedNotice ? (
+            <p className="flex items-center gap-2 border-t border-border px-4 py-3 text-sm text-muted">
+              <Icon name="globe" size={16} className="shrink-0" />
+              {sharedNotice}
+            </p>
           ) : timedOut ? (
             <p className="flex items-center gap-2 border-t border-border px-4 py-3 text-sm text-warning">
               <Icon name="hourglass" size={16} />
