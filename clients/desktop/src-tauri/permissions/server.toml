@@ -1,0 +1,16 @@
+# Commands that the web app of the connected Helium server may call. The app
+# grants this set at runtime to the server's origin only (main.rs).
+
+[[set]]
+identifier = "server"
+description = "Integration of the Helium web app: notifications, global hotkeys, sign-in redirects and the server switch."
+permissions = [
+  "allow-shell-info",
+  "allow-change-server",
+  "allow-allow-external-navigation",
+  "allow-notify",
+  "allow-attach",
+  "allow-set-hotkeys",
+  "allow-hotkey-status",
+  "allow-request-hotkey-permission",
+]
