@@ -29,7 +29,7 @@ export function UserPanel() {
       .catch((err: unknown) => toast('ui.errorWithReason', 'error', { reason: apiErrorText(err) }))
   }
   return (
-    <section aria-label={t('app.account')} className="flex items-center gap-2 border-t border-border px-2 py-2">
+    <section aria-label={t('app.account')} className="flex min-h-footer shrink-0 items-center gap-2 border-t border-border px-2 py-2">
       <button
         type="button"
         aria-label={t('settings.open')}
