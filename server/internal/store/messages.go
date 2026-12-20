@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -43,6 +44,10 @@ type Message struct {
 	// WebhookID and AuthorName identify webhook messages (AuthorID is nil).
 	WebhookID  *string
 	AuthorName *string
+	// AppID and AppData are set on messages an app created (dice rolls);
+	// clients draw them from the data, Content is the plain text form.
+	AppID   *string
+	AppData json.RawMessage
 	// ReplyCount is the number of visible messages that reply to this one.
 	ReplyCount   int
 	Mentions     []string
@@ -53,12 +58,13 @@ type Message struct {
 
 const messageColumns = `m.id::text, m.channel_id::text, m.dm_id::text, m.author_id::text, m.kind, m.content,
 	m.reply_to_id::text, m.mentions_everyone, m.created_at, m.edited_at, m.deleted_at, m.pinned_at, m.pinned_by::text,
-	m.webhook_id::text, m.author_name`
+	m.webhook_id::text, m.author_name, m.app_id, m.app_data`
 
 func scanMessage(row pgx.Row) (*Message, error) {
 	m := &Message{}
 	err := row.Scan(&m.ID, &m.ChannelID, &m.DMID, &m.AuthorID, &m.Kind, &m.Content, &m.ReplyToID,
-		&m.MentionsEveryone, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PinnedAt, &m.PinnedBy, &m.WebhookID, &m.AuthorName)
+		&m.MentionsEveryone, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PinnedAt, &m.PinnedBy, &m.WebhookID, &m.AuthorName,
+		&m.AppID, &m.AppData)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -77,6 +83,9 @@ type NewMessage struct {
 	AttachmentIDs    []string
 	WebhookID        *string
 	AuthorName       *string
+	// AppID and AppData mark a message created by an app (both or neither).
+	AppID   *string
+	AppData json.RawMessage
 	// ID and CreatedAt are set for copies of another server's message
 	// (shared channels); empty means a new id and the current time.
 	ID        string
@@ -110,9 +119,9 @@ func (s *Store) CreateMessage(ctx context.Context, n NewMessage) (*Message, erro
 			id = n.ID
 		}
 		m, err := scanMessage(tx.q.QueryRow(ctx, `
-			INSERT INTO messages AS m (id, channel_id, dm_id, author_id, kind, content, reply_to_id, mentions_everyone, webhook_id, author_name, created_at)
-			VALUES (coalesce($10::uuid, uuidv7()), $1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce($11::timestamptz, now())) RETURNING `+messageColumns,
-			ch, dm, n.AuthorID, n.Kind, n.Content, n.ReplyToID, n.MentionsEveryone, n.WebhookID, n.AuthorName, id, n.CreatedAt))
+			INSERT INTO messages AS m (id, channel_id, dm_id, author_id, kind, content, reply_to_id, mentions_everyone, webhook_id, author_name, created_at, app_id, app_data)
+			VALUES (coalesce($10::uuid, uuidv7()), $1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce($11::timestamptz, now()), $12, $13) RETURNING `+messageColumns,
+			ch, dm, n.AuthorID, n.Kind, n.Content, n.ReplyToID, n.MentionsEveryone, n.WebhookID, n.AuthorName, id, n.CreatedAt, n.AppID, appData(n.AppData)))
 		if err != nil {
 			return err
 		}
@@ -159,6 +168,14 @@ func (s *Store) CreateMessage(ctx context.Context, n NewMessage) (*Message, erro
 		}
 	}
 	return out, nil
+}
+
+// appData passes app data to PostgreSQL (NULL when empty).
+func appData(raw json.RawMessage) any {
+	if len(raw) == 0 {
+		return nil
+	}
+	return raw
 }
 
 func (s *Store) bumpMentions(ctx context.Context, userID string, t Target) error {

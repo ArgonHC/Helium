@@ -48,6 +48,8 @@ const (
 	PurposeSound = "sound"
 	// PurposeRecording: voice channel recordings (Podcaster app).
 	PurposeRecording = "recording"
+	// PurposePnPMap: battle maps of the Pen & Paper app.
+	PurposePnPMap = "pnp_map"
 )
 
 const (

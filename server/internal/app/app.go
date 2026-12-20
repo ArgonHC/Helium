@@ -15,6 +15,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/ArgonHC/Helium/server/internal/apps"
+	"github.com/ArgonHC/Helium/server/internal/apps/penandpaper"
 	"github.com/ArgonHC/Helium/server/internal/apps/podcaster"
 	"github.com/ArgonHC/Helium/server/internal/apps/raidvoices"
 	"github.com/ArgonHC/Helium/server/internal/apps/soundboard"
@@ -80,6 +81,8 @@ type App struct {
 	Sounds   *soundboard.Service
 	// Podcaster records voice channels.
 	Podcaster *podcaster.Service
+	// PnP is the Pen & Paper app.
+	PnP *penandpaper.Service
 	// SharedChannels shares text channels with connected servers.
 	SharedChannels *fedchat.Service
 
@@ -222,7 +225,7 @@ func (a *App) api() *httpapi.API {
 			Settings: a.Settings, Audit: a.Audit, Updates: a.Updates, Limiter: a.Limiter, Log: a.Log, Started: time.Now(),
 			Channels: a.Channels, Chat: a.Chat, Files: a.Files, Hub: a.Hub, Push: a.Push, SFU: a.SFU, TURN: a.TURN,
 			Backups: a.Backups, Schedule: a.Schedule, Apps: a.Apps, Raid: a.Raid, Federation: a.Federation, WoW: a.WoW, Sounds: a.Sounds,
-			Podcaster: a.Podcaster, SharedChannels: a.SharedChannels,
+			Podcaster: a.Podcaster, SharedChannels: a.SharedChannels, PnP: a.PnP,
 		}
 	})
 	return a.apiInst

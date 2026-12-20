@@ -277,6 +277,36 @@ func (h *Hub) PublishChannel(channelID, typ string, data any) {
 	}
 }
 
+// PublishChannelVariants sends one of several payloads to every connected
+// user who can view the channel: pick returns the index of the payload for
+// a user, or -1 to leave them out. pick runs under the hub lock and must not
+// call the hub.
+func (h *Hub) PublishChannelVariants(channelID, typ string, pick func(channels.Subject) int, variants ...any) {
+	msgs := make([][]byte, len(variants))
+	for i, v := range variants {
+		msg, err := encode(typ, v)
+		if err != nil {
+			h.Log.Error("encode event", "type", typ, "error", err)
+			return
+		}
+		msgs[i] = msg
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, st := range h.users {
+		if !h.Channels.CanView(st.subject, channelID) {
+			continue
+		}
+		i := pick(st.subject)
+		if i < 0 || i >= len(msgs) {
+			continue
+		}
+		for c := range st.conns {
+			c.enqueue(msgs[i])
+		}
+	}
+}
+
 // PublishAll sends an event to every connection.
 func (h *Hub) PublishAll(typ string, data any) {
 	msg, err := encode(typ, data)

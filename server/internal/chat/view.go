@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/ArgonHC/Helium/server/internal/store"
@@ -30,6 +31,14 @@ type View struct {
 	CreatedAt        time.Time        `json:"created_at"`
 	EditedAt         *time.Time       `json:"edited_at"`
 	Nonce            string           `json:"nonce,omitempty"`
+	// App is set on messages an app created (dice rolls).
+	App *AppView `json:"app,omitempty"`
+}
+
+// AppView is the data an app attached to a message.
+type AppView struct {
+	ID   string          `json:"id"`
+	Data json.RawMessage `json:"data"`
 }
 
 // AttachmentView is a file attached to a message.
@@ -68,6 +77,9 @@ func (s *Service) View(m *store.Message) View {
 		Attachments: make([]AttachmentView, 0, len(m.Attachments)),
 		Embeds:      make([]EmbedView, 0, len(m.LinkPreviews)),
 		Reactions:   make([]ReactionView, 0, len(m.Reactions)),
+	}
+	if m.AppID != nil && len(m.AppData) > 0 {
+		v.App = &AppView{ID: *m.AppID, Data: m.AppData}
 	}
 	for _, r := range m.Reactions {
 		v.Reactions = append(v.Reactions, ReactionView{Emoji: r.Emoji, UserIDs: r.UserIDs})

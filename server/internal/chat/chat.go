@@ -5,6 +5,7 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -148,6 +149,12 @@ var (
 	ErrChannelUnavailable = apperr.Forbidden("shared_channel_unavailable", "This channel is no longer shared with this server. You can still read it.")
 	// ErrRemoteCustomEmoji: custom emojis exist only on their own server.
 	ErrRemoteCustomEmoji = apperr.Invalid("emoji", "Custom emojis of this server cannot be used in channels of other servers.")
+	// ErrNotEditable: messages created by an app (dice rolls) keep their
+	// content.
+	ErrNotEditable = apperr.Forbidden("message_not_editable", "This message cannot be edited.")
+	// ErrAppRemote: app messages cannot be sent to copies of another
+	// server's channel.
+	ErrAppRemote = apperr.BadRequest("app_shared_channel", "This is not available in channels shared by another server.")
 )
 
 // linked returns whether a channel is a copy of another server's channel
@@ -332,6 +339,15 @@ type SendInput struct {
 	ReplyToID     *string
 	AttachmentIDs []string
 	Nonce         string // echoed to the sender for optimistic UI
+	// App marks a message created by an app for the actor (a dice roll);
+	// Content is its plain text form.
+	App *AppData
+}
+
+// AppData is the data an app attaches to a message.
+type AppData struct {
+	ID   string
+	Data json.RawMessage
 }
 
 // Send validates and stores a message and publishes it.
@@ -421,10 +437,16 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 		ReplyToID: in.ReplyToID, MentionsEveryone: everyoneMention, Mentions: mentions,
 		AttachmentIDs: in.AttachmentIDs,
 	}
+	if in.App != nil {
+		nm.AppID, nm.AppData = &in.App.ID, in.App.Data
+	}
 	var m *store.Message
 	if remote, rerr := s.linked(in.Target.ChannelID); rerr != nil {
 		return nil, rerr
 	} else if remote {
+		if in.App != nil {
+			return nil, ErrAppRemote
+		}
 		m, err = s.Remote.Send(ctx, a, nm)
 	} else {
 		m, err = s.Store.CreateMessage(ctx, nm)
@@ -627,6 +649,9 @@ func (s *Service) Edit(ctx context.Context, a Actor, id, content string) (*View,
 	}
 	if m.AuthorID == nil || *m.AuthorID != a.UserID || m.Kind != "default" {
 		return nil, ErrNotAuthor
+	}
+	if m.AppID != nil {
+		return nil, ErrNotEditable
 	}
 	if a.TimedOut() {
 		return nil, ErrTimedOut
