@@ -57,6 +57,15 @@ const ManagementMask Permissions = (1 << 17) - 1
 const GuestForbidden = ManagementMask | AttachFiles | CreateTempChannels |
 	DirectMessages | P2PCalls | MentionEveryone
 
+// ChannelScoped are the permissions channel overwrites can allow or deny:
+// everything a member does inside a channel plus the channel-bound
+// management and moderation rights. MANAGE_CHANNELS in a category lets a
+// role create, edit, sort and delete the channels in it. The other
+// management bits (server settings, roles, users, bans, ...) are
+// server-wide and always come from the roles alone.
+const ChannelScoped = (All &^ ManagementMask) | ManageChannels | KickMembers | MuteMembers | DeafenMembers |
+	MoveMembers | ManageMessages | PrioritySpeaker | BypassChannelLimits
+
 // TimeoutDenied are the permissions a member loses while timed out: they can
 // still read, but not write, react, talk, share or start calls.
 const TimeoutDenied = SendMessages | AttachFiles | EmbedLinks | MentionEveryone | Connect | Speak | Video |
@@ -148,13 +157,17 @@ func HighestPosition(roles []Role) int {
 	return highest
 }
 
-// Overwrite is a channel permission overwrite for a role or a user.
+// Overwrite is a channel permission overwrite for a role, a user or, with
+// both ids empty, everyone.
 type Overwrite struct {
-	RoleID string // empty for user overwrites
-	UserID string // empty for role overwrites
+	RoleID string // empty for user and everyone overwrites
+	UserID string // empty for role and everyone overwrites
 	Allow  Permissions
 	Deny   Permissions
 }
+
+// Everyone reports whether the overwrite applies to every member.
+func (o Overwrite) Everyone() bool { return o.RoleID == "" && o.UserID == "" }
 
 // ChannelLevel holds the overwrites of one channel in the ancestry chain.
 type ChannelLevel struct {
@@ -162,7 +175,11 @@ type ChannelLevel struct {
 }
 
 // InChannel computes effective permissions in a channel. levels must be
-// ordered from the root ancestor down to the channel itself.
+// ordered from the root ancestor down to the channel itself. On every level
+// the everyone overwrite applies first, then the combined role overwrites
+// (an allow of one role beats a deny of another), then the user overwrite.
+// Only ChannelScoped bits change; the other bits always come from the
+// roles.
 func InChannel(s Subject, userID string, levels []ChannelLevel) Permissions {
 	base := Base(s)
 	if base&Administrator != 0 {
@@ -175,29 +192,34 @@ func InChannel(s Subject, userID string, levels []ChannelLevel) Permissions {
 	p := base
 	for _, level := range levels {
 		var allow, deny Permissions
-		var userOW *Overwrite
+		var everyoneOW, userOW *Overwrite
 		for i := range level.Overwrites {
 			ow := &level.Overwrites[i]
-			if ow.UserID != "" {
+			switch {
+			case ow.Everyone():
+				everyoneOW = ow
+			case ow.UserID != "":
 				if ow.UserID == userID {
 					userOW = ow
 				}
-				continue
+			default:
+				if _, ok := roleIDs[ow.RoleID]; ok {
+					allow |= ow.Allow
+					deny |= ow.Deny
+				}
 			}
-			if _, ok := roleIDs[ow.RoleID]; ok {
-				allow |= ow.Allow
-				deny |= ow.Deny
-			}
+		}
+		if everyoneOW != nil {
+			p = (p &^ everyoneOW.Deny) | everyoneOW.Allow
 		}
 		p = (p &^ deny) | allow
 		if userOW != nil {
 			p = (p &^ userOW.Deny) | userOW.Allow
 		}
 	}
-	// Channel overwrites can never grant server management permissions.
-	p &^= ManagementMask &^ (KickMembers | BanMembers | MuteMembers | DeafenMembers | MoveMembers |
-		ManageMessages | PrioritySpeaker | BypassChannelLimits)
-	p |= base & ManagementMask
+	// Server-wide permissions can neither be granted nor taken away per
+	// channel.
+	p = (p & ChannelScoped) | (base &^ ChannelScoped)
 	if s.IsGuest {
 		p &^= GuestForbidden
 	}
@@ -211,6 +233,30 @@ func InChannel(s Subject, userID string, levels []ChannelLevel) Permissions {
 		return 0
 	}
 	return p
+}
+
+// HiddenFromEveryone reports whether the everyone overwrites alone hide a
+// channel: it is private itself or sits below a private category or
+// channel. levels are ordered from the root down to the channel; a channel
+// is only visible when all its ancestors are visible too.
+func HiddenFromEveryone(levels []ChannelLevel) bool {
+	hidden := false
+	for _, level := range levels {
+		for _, ow := range level.Overwrites {
+			if !ow.Everyone() {
+				continue
+			}
+			if ow.Deny&ViewChannel != 0 {
+				hidden = true
+			} else if ow.Allow&ViewChannel != 0 {
+				hidden = false
+			}
+		}
+		if hidden {
+			return true
+		}
+	}
+	return false
 }
 
 // CanManage reports whether an actor may act on a target (moderation, role

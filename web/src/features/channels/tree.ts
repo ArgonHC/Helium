@@ -1,6 +1,7 @@
 // Pure helpers for reordering the channel tree (drag and drop, move up/down).
 
 import type { ChannelPosition } from '../../api/chat'
+import { Permission, hasPermission } from '../../api/permissions'
 import type { ChannelView } from '../../api/types'
 
 export type DropWhere = 'before' | 'after' | 'inside'
@@ -73,4 +74,24 @@ export function computeStep(channels: Record<string, ChannelView>, id: string, d
   const neighbour = list[idx + direction]
   if (!neighbour) return null
   return computeMove(channels, id, neighbour.id, direction < 0 ? 'before' : 'after')
+}
+
+/**
+ * Whether the member may apply a move (the server checks the same): every
+ * moved channel needs MANAGE_CHANNELS, and a channel that gets a new parent
+ * needs it in the new parent too, or server-wide for the top level.
+ */
+export function canApplyMove(channels: Record<string, ChannelView>, items: ChannelPosition[] | null, basePerms: number): boolean {
+  if (!items) return false
+  const manages = (id: string) => hasPermission(channels[id]?.permissions ?? 0, Permission.ManageChannels)
+  return items.every((it) => {
+    if (!manages(it.id)) return false
+    if ((channels[it.id]?.parent_id ?? null) === it.parent_id) return true
+    return it.parent_id === null ? hasPermission(basePerms, Permission.ManageChannels) : manages(it.parent_id)
+  })
+}
+
+/** Whether the member manages any channel (drag and drop is offered then). */
+export function managesAnyChannel(channels: Record<string, ChannelView>, basePerms: number): boolean {
+  return hasPermission(basePerms, Permission.ManageChannels) || Object.values(channels).some((c) => hasPermission(c.permissions, Permission.ManageChannels))
 }

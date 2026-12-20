@@ -25,6 +25,7 @@ const AppsPage = lazy(() => import('../pages/admin/AppsPage').then((m) => ({ def
 const AppDetailPage = lazy(() => import('../pages/admin/AppsPage').then((m) => ({ default: m.AppDetailPage })))
 const AuditPage = lazy(() => import('../pages/admin/AuditPage').then((m) => ({ default: m.AuditPage })))
 const BackupsPage = lazy(() => import('../pages/admin/BackupsPage').then((m) => ({ default: m.BackupsPage })))
+const ChannelsPage = lazy(() => import('../pages/admin/ChannelsPage').then((m) => ({ default: m.ChannelsPage })))
 const BansPage = lazy(() => import('../pages/admin/BansPage').then((m) => ({ default: m.BansPage })))
 const EmojisPage = lazy(() => import('../pages/admin/EmojisPage').then((m) => ({ default: m.EmojisPage })))
 const FederationPage = lazy(() => import('../pages/admin/FederationPage').then((m) => ({ default: m.FederationPage })))
@@ -125,6 +126,7 @@ function Root() {
             <Route path="updates" element={<UpdatesPage />} />
             <Route path="users" element={<UsersPage />} />
             <Route path="roles" element={<RolesPage />} />
+            <Route path="channels" element={<ChannelsPage />} />
             <Route path="invites" element={<InvitesPage />} />
             <Route path="emojis" element={<EmojisPage />} />
             <Route path="apps" element={<AppsPage />} />
