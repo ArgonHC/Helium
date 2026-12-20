@@ -1,0 +1,74 @@
+name: Wiki
+
+# Publishes docs/wiki to the GitHub wiki of this repository whenever the
+# folder changes on main. The wiki is generated: edits made directly in the
+# wiki are overwritten by the next run, so change the files in docs/wiki.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/wiki/**
+      - .github/workflows/wiki.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish wiki
+    runs-on: ubuntu-latest
+    steps:
+      # The repository uses SHA-256 object IDs, which actions/checkout does
+      # not support (it initialises a SHA-1 repository), so check out with git.
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 origin "+${REF}:refs/remotes/origin/ci"
+          git checkout -q --detach refs/remotes/origin/ci
+          git log -1 --format='Checked out %H'
+
+      - name: Check links between wiki pages
+        run: |
+          # Every [text](Page-Name) or [text](Page-Name#anchor) outside code spans
+          # must name an existing page.
+          missing=0
+          while IFS= read -r link; do
+            page="${link%%#*}"
+            if [[ ! -f "docs/wiki/${page}.md" ]]; then
+              echo "::error::Link to missing wiki page: ${link}"
+              missing=1
+            fi
+          done < <(sed -E 's/`[^`]*`//g' docs/wiki/*.md | grep -oE '\]\([A-Z][A-Za-z0-9-]*(#[a-z0-9-]+)?\)' | sed -E 's/^\]\((.*)\)$/\1/' | sort -u)
+          exit "$missing"
+
+      - name: Publish
+        env:
+          TOKEN: ${{ github.token }}
+          WIKI: ${{ github.server_url }}/${{ github.repository }}.wiki.git
+        run: |
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" clone -q "$WIKI" "$RUNNER_TEMP/wiki"
+          rsync -a --delete --exclude .git docs/wiki/ "$RUNNER_TEMP/wiki/"
+          cd "$RUNNER_TEMP/wiki"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The wiki is up to date."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Update from ${GITHUB_REPOSITORY}@${GITHUB_SHA:0:12}"
+          git -c http.extraheader="$auth" push -q origin HEAD
+          echo "Published $(git ls-files '*.md' | wc -l) pages."

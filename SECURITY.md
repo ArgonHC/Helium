@@ -15,7 +15,8 @@ Report vulnerabilities through GitHub's private vulnerability reporting:
 
 Include, if possible:
 
-- affected version (`/api/health` shows it) and configuration,
+- affected version (shown on the sign-in page and under Administration ›
+  Overview) and configuration,
 - a description of the issue and its impact,
 - steps to reproduce or a proof of concept,
 - any suggested fix.
@@ -26,8 +27,10 @@ notes unless they prefer to stay anonymous.
 
 ## Scope
 
-In scope: the Helium server, web app, deployment files (Docker Compose,
-Caddyfile, coturn configuration) and the scripts in `scripts/`.
+In scope: the Helium server, web app, the Android, iOS and desktop apps in
+`clients/`, deployment files (Docker Compose, Caddyfile, coturn
+configuration), the scripts in `scripts/` and the federation protocol
+between Helium servers.
 
 Out of scope: vulnerabilities in third-party components without a
 Helium-specific impact (report them upstream), denial of service through

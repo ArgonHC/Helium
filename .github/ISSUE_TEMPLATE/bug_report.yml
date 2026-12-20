@@ -5,15 +5,15 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report a bug.
+        Thanks for taking the time to report a bug. The [troubleshooting page](https://github.com/ArgonHC/Helium/wiki/Troubleshooting) of the wiki covers the most common problems with certificates, voice and sign-in.
 
         **Do not report security problems here.** Use [private vulnerability reporting](https://github.com/ArgonHC/Helium/security/advisories/new) instead, see the [security policy](https://github.com/ArgonHC/Helium/blob/main/SECURITY.md).
   - type: input
     id: version
     attributes:
       label: Helium version
-      description: Shown on the sign-in page and in the admin dashboard.
-      placeholder: v0.1.0
+      description: Shown on the sign-in page and under Administration › Overview.
+      placeholder: v0.4.0
     validations:
       required: true
   - type: dropdown
@@ -23,8 +23,13 @@ body:
       options:
         - Voice, video or screen sharing
         - Chat, direct messages or files
-        - Sign-in, accounts, 2FA or passkeys
+        - Notifications
+        - Sign-in, accounts, 2FA, passkeys or SSO
+        - Roles, channels and permissions
         - Admin dashboard or moderation
+        - Apps (Raid Voices, WoW Forever, Soundboard, Podcaster)
+        - Federation or shared channels
+        - Android, iOS or desktop app
         - Installation, update or backup scripts
         - Other
     validations:
@@ -55,8 +60,8 @@ body:
   - type: input
     id: client
     attributes:
-      label: Browser and operating system
-      placeholder: Firefox 147 on Windows 11, Safari on iOS 26, installed PWA, ...
+      label: Browser or app, and operating system
+      placeholder: Firefox 147 on Windows 11, Safari on iOS 26, installed PWA, Helium desktop app 0.4.0 on macOS 26, ...
   - type: input
     id: server
     attributes:
