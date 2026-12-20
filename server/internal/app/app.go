@@ -27,6 +27,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/config"
 	"github.com/ArgonHC/Helium/server/internal/db"
 	"github.com/ArgonHC/Helium/server/internal/federation"
+	"github.com/ArgonHC/Helium/server/internal/fedchat"
 	"github.com/ArgonHC/Helium/server/internal/files"
 	"github.com/ArgonHC/Helium/server/internal/httpapi"
 	"github.com/ArgonHC/Helium/server/internal/linkpreview"
@@ -79,6 +80,8 @@ type App struct {
 	Sounds   *soundboard.Service
 	// Podcaster records voice channels.
 	Podcaster *podcaster.Service
+	// SharedChannels shares text channels with connected servers.
+	SharedChannels *fedchat.Service
 
 	apiOnce sync.Once
 	apiInst *httpapi.API
@@ -219,7 +222,7 @@ func (a *App) api() *httpapi.API {
 			Settings: a.Settings, Audit: a.Audit, Updates: a.Updates, Limiter: a.Limiter, Log: a.Log, Started: time.Now(),
 			Channels: a.Channels, Chat: a.Chat, Files: a.Files, Hub: a.Hub, Push: a.Push, SFU: a.SFU, TURN: a.TURN,
 			Backups: a.Backups, Schedule: a.Schedule, Apps: a.Apps, Raid: a.Raid, Federation: a.Federation, WoW: a.WoW, Sounds: a.Sounds,
-			Podcaster: a.Podcaster,
+			Podcaster: a.Podcaster, SharedChannels: a.SharedChannels,
 		}
 	})
 	return a.apiInst
@@ -260,6 +263,7 @@ func (a *App) Serve(ctx context.Context) error {
 		OnEventReminders:   a.Hub.SendEventReminders,
 		BackupSchedule:     a.Schedule,
 		FederationSync:     a.Federation.SyncAll,
+		SharedDelivery:     a.SharedChannels.DeliverAll,
 		WoWRefresh:         a.WoW.RefreshStale,
 		RecordingRetention: a.Podcaster.PurgeExpired,
 	}

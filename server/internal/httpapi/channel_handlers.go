@@ -51,7 +51,7 @@ func (a *API) getChannel(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, channels.ViewOf(c, int64(perms)))
+	writeJSON(w, http.StatusOK, a.Channels.View(c, int64(perms)))
 }
 
 // channelRequest is the body of create and update requests. Pointer fields
@@ -353,7 +353,7 @@ func (a *API) updateChannel(w http.ResponseWriter, r *http.Request) {
 	a.Audit.Log(ctx, audit.Event{Action: "channel.updated", Outcome: audit.Success, TargetType: "channel", TargetID: c.ID,
 		Metadata: map[string]any{"name": updated.Name}})
 	a.Hub.ChannelsChanged(ctx)
-	writeJSON(w, http.StatusOK, channels.ViewOf(*updated, int64(a.Channels.Permissions(a.subject(r), c.ID))))
+	writeJSON(w, http.StatusOK, a.Channels.View(*updated, int64(a.Channels.Permissions(a.subject(r), c.ID))))
 }
 
 func (a *API) deleteChannel(w http.ResponseWriter, r *http.Request) {

@@ -77,6 +77,10 @@ type NewMessage struct {
 	AttachmentIDs    []string
 	WebhookID        *string
 	AuthorName       *string
+	// ID and CreatedAt are set for copies of another server's message
+	// (shared channels); empty means a new id and the current time.
+	ID        string
+	CreatedAt *time.Time
 }
 
 // ErrAttachmentUnavailable is returned when an attachment is not an unused
@@ -101,10 +105,14 @@ func (s *Store) CreateMessage(ctx context.Context, n NewMessage) (*Message, erro
 			}
 		}
 		ch, dm := n.Target.args()
+		var id any
+		if n.ID != "" {
+			id = n.ID
+		}
 		m, err := scanMessage(tx.q.QueryRow(ctx, `
-			INSERT INTO messages AS m (channel_id, dm_id, author_id, kind, content, reply_to_id, mentions_everyone, webhook_id, author_name)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+messageColumns,
-			ch, dm, n.AuthorID, n.Kind, n.Content, n.ReplyToID, n.MentionsEveryone, n.WebhookID, n.AuthorName))
+			INSERT INTO messages AS m (id, channel_id, dm_id, author_id, kind, content, reply_to_id, mentions_everyone, webhook_id, author_name, created_at)
+			VALUES (coalesce($10::uuid, uuidv7()), $1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce($11::timestamptz, now())) RETURNING `+messageColumns,
+			ch, dm, n.AuthorID, n.Kind, n.Content, n.ReplyToID, n.MentionsEveryone, n.WebhookID, n.AuthorName, id, n.CreatedAt))
 		if err != nil {
 			return err
 		}

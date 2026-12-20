@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -37,44 +39,68 @@ func (a *API) federationInfo(w http.ResponseWriter, r *http.Request) {
 // federationSigned verifies a signed request from another server and signs
 // the answer (errors included, so the sender can trust the error code).
 func (a *API) federationSigned(handle func(ctx context.Context, p *store.FederationPeer, body []byte) (any, error)) http.HandlerFunc {
+	return a.federationSignedLimit(federationBodyLimit, handle)
+}
+
+func (a *API) federationSignedLimit(limit int64, handle func(ctx context.Context, p *store.FederationPeer, body []byte) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, federationBodyLimit))
-		if err != nil {
-			a.fail(w, r, apperr.New(http.StatusRequestEntityTooLarge, "body_too_large", "The request body is too large."))
-			return
-		}
-		p, nonce, err := a.Federation.Authenticate(ctx, r, body)
+		p, nonce, body, err := a.readSigned(w, r, limit)
 		if nonce == "" {
 			a.fail(w, r, err)
 			return
 		}
 		var out any
 		if err == nil {
-			out, err = handle(ctx, p, body)
+			out, err = handle(r.Context(), p, body)
 		}
-		status := http.StatusOK
-		if err != nil {
-			e, ok := apperr.As(err)
-			if !ok {
-				a.Log.Error("federation request failed", "error", err, "path", r.URL.Path)
-				e = apperr.New(http.StatusInternalServerError, "internal_error", "An internal error occurred.")
-			}
-			status = e.Status
-			out = problem{Type: "about:blank", Title: http.StatusText(e.Status), Status: e.Status, Code: e.Code, Detail: e.Message, RequestID: requestIDFrom(ctx)}
-		}
-		raw, merr := json.Marshal(out)
-		if merr != nil {
-			a.fail(w, r, merr)
-			return
-		}
-		for k, v := range a.Federation.SignResponse(status, nonce, raw) {
-			w.Header()[k] = v
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(status)
-		_, _ = w.Write(raw)
+		a.writeSigned(w, r, nonce, out, err)
 	}
+}
+
+// readSigned reads and verifies a signed request. The nonce is empty when
+// the answer cannot be signed (the request is not a signed request).
+func (a *API) readSigned(w http.ResponseWriter, r *http.Request, limit int64) (*store.FederationPeer, string, []byte, error) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		return nil, "", nil, apperr.New(http.StatusRequestEntityTooLarge, "body_too_large", "The request body is too large.")
+	}
+	p, nonce, err := a.Federation.Authenticate(r.Context(), r, body)
+	return p, nonce, body, err
+}
+
+// writeSigned writes a signed JSON answer (or problem) to a signed request.
+func (a *API) writeSigned(w http.ResponseWriter, r *http.Request, nonce string, out any, err error) {
+	ctx := r.Context()
+	status := http.StatusOK
+	if err != nil {
+		e, ok := apperr.As(err)
+		switch {
+		case ok:
+		case errors.Is(err, store.ErrNotFound):
+			e = apperr.ErrNotFound
+		default:
+			a.Log.Error("federation request failed", "error", err, "path", r.URL.Path)
+			e = apperr.New(http.StatusInternalServerError, "internal_error", "An internal error occurred.")
+		}
+		status = e.Status
+		prob := problem{Type: "about:blank", Title: http.StatusText(e.Status), Status: e.Status, Code: e.Code, Detail: e.Message,
+			Field: e.Field, RequestID: requestIDFrom(ctx)}
+		if e.RetryAfter > 0 {
+			prob.RetryAfter = int(math.Ceil(e.RetryAfter.Seconds()))
+		}
+		out = prob
+	}
+	raw, merr := json.Marshal(out)
+	if merr != nil {
+		a.fail(w, r, merr)
+		return
+	}
+	for k, v := range a.Federation.SignResponse(status, nonce, raw) {
+		w.Header()[k] = v
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(raw)
 }
 
 func (a *API) federationSync(ctx context.Context, p *store.FederationPeer, body []byte) (any, error) {
@@ -280,9 +306,16 @@ func (a *API) adminFederation(w http.ResponseWriter, r *http.Request) {
 	for i := range peers {
 		views[i] = a.viewPeer(&peers[i], here)
 	}
+	shares, links, err := a.sharedChannelViews(ctx)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"server": map[string]string{"server_id": info.ServerID, "name": info.Name, "url": info.URL, "fingerprint": a.Federation.Fingerprint()},
 		"peers":  views,
+		"shares": shares,
+		"links":  links,
 	})
 }
 

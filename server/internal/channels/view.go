@@ -25,6 +25,32 @@ type View struct {
 	SlowmodeSeconds int     `json:"slowmode_seconds"`
 	RetentionDays   *int    `json:"retention_days"`
 	Permissions     int64   `json:"permissions"`
+	// Federation is set for channels shared with other servers and for
+	// local copies of other servers' channels.
+	Federation *FederationView `json:"federation"`
+}
+
+// FederationView describes a shared channel. Host is set for copies of
+// another server's channel; Servers lists the servers that accepted a
+// channel of this server.
+type FederationView struct {
+	Host      *store.ServerRef  `json:"host"`
+	Available bool              `json:"available"`
+	Servers   []store.ServerRef `json:"servers"`
+}
+
+func federationView(f *store.ChannelFederation) *FederationView {
+	if f == nil {
+		return nil
+	}
+	v := &FederationView{Available: f.Available, Servers: f.Servers}
+	if v.Servers == nil {
+		v.Servers = []store.ServerRef{}
+	}
+	if f.HostServerID != nil {
+		v.Host = &store.ServerRef{ServerID: *f.HostServerID, Name: *f.HostName}
+	}
+	return v
 }
 
 // ViewOf converts a channel with the viewer's permissions.
@@ -39,12 +65,21 @@ func ViewOf(c store.Channel, perms int64) View {
 	}
 }
 
+// View converts a channel with the viewer's permissions and its federation
+// state.
+func (s *Service) View(c store.Channel, perms int64) View {
+	v := ViewOf(c, perms)
+	v.Federation = federationView(s.Federation(c.ID))
+	return v
+}
+
 // Views returns the visible channel tree of a subject.
 func (s *Service) Views(sub Subject) []View {
 	vis := s.Visible(sub)
 	out := make([]View, len(vis))
 	for i, v := range vis {
 		out[i] = ViewOf(v.Channel, int64(v.Permissions))
+		out[i].Federation = federationView(s.Federation(v.Channel.ID))
 	}
 	return out
 }

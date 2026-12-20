@@ -26,6 +26,9 @@ var (
 	UpdateCheck    = Limit{Rate: 1, Period: time.Minute, Burst: 1}
 	APIUser        = Limit{Rate: 300, Period: time.Minute, Burst: 100}
 	APIAnonymousIP = Limit{Rate: 120, Period: time.Minute, Burst: 60}
+	// FederationIP limits requests of other servers for shared channels
+	// (signed; a busy channel causes several requests per message).
+	FederationIP = Limit{Rate: 1200, Period: time.Minute, Burst: 300}
 	Refresh        = Limit{Rate: 30, Period: time.Minute, Burst: 30}
 	PasskeyBegin   = Limit{Rate: 20, Period: time.Minute, Burst: 20}
 	MessageSend    = Limit{Rate: 20, Period: 10 * time.Second, Burst: 10}

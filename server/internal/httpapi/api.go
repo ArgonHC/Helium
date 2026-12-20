@@ -28,6 +28,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/chat"
 	"github.com/ArgonHC/Helium/server/internal/config"
 	"github.com/ArgonHC/Helium/server/internal/federation"
+	"github.com/ArgonHC/Helium/server/internal/fedchat"
 	"github.com/ArgonHC/Helium/server/internal/files"
 	"github.com/ArgonHC/Helium/server/internal/metrics"
 	"github.com/ArgonHC/Helium/server/internal/oidc"
@@ -73,6 +74,8 @@ type API struct {
 	Sounds   *soundboard.Service
 	// Podcaster records voice channels.
 	Podcaster *podcaster.Service
+	// SharedChannels shares text channels with connected servers.
+	SharedChannels *fedchat.Service
 
 	Federation *federation.Service
 
@@ -107,6 +110,17 @@ func (a *API) Router() http.Handler {
 	r.With(a.anonymousRateLimit).Get("/api/federation/info", a.federationInfo)
 	r.With(a.anonymousRateLimit).Post("/api/federation/v1/sync", a.federationSigned(a.federationSync))
 	r.With(a.anonymousRateLimit).Post("/api/federation/v1/token", a.federationSigned(a.federationToken))
+	r.Route("/api/federation/v1", func(r chi.Router) {
+		r.Use(a.federationRateLimit)
+		r.Post("/channels/subscribe", a.fedSubscribe())
+		r.Post("/channels/unsubscribe", a.fedUnsubscribe())
+		r.Post("/channels/events", a.fedEvents())
+		r.Post("/channels/send", a.fedSend())
+		r.Post("/channels/edit", a.fedEdit())
+		r.Post("/channels/delete", a.fedDelete())
+		r.Post("/channels/react", a.fedReact())
+		r.Post("/files", a.federationFile)
+	})
 
 	r.Route("/api/auth", func(r chi.Router) {
 		r.Use(a.anonymousRateLimit)
@@ -335,6 +349,10 @@ func (a *API) Router() http.Handler {
 			r.With(a.require(rbac.ManageServer)).Patch("/federation/peers/{id}", a.adminFederationUpdate)
 			r.With(a.require(rbac.ManageServer)).Post("/federation/peers/{id}/refresh", a.adminFederationRefresh)
 			r.With(a.require(rbac.ManageServer)).Delete("/federation/peers/{id}", a.adminFederationRemove)
+			r.With(a.require(rbac.ManageServer)).Post("/federation/peers/{id}/shares", a.adminShareChannel)
+			r.With(a.require(rbac.ManageServer)).Delete("/federation/shares/{id}", a.adminUnshareChannel)
+			r.With(a.require(rbac.ManageServer)).Post("/federation/links/{id}/accept", a.adminAcceptChannel)
+			r.With(a.require(rbac.ManageServer)).Post("/federation/links/{id}/leave", a.adminLeaveChannel)
 		})
 	})
 	return r

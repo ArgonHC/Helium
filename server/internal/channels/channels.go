@@ -44,11 +44,14 @@ type Service struct {
 	channels   map[string]*store.Channel
 	overwrites map[string][]rbac.Overwrite
 	raw        map[string][]store.ChannelOverwrite
+	// fed holds shared channels and local copies of other servers' channels.
+	fed map[string]*store.ChannelFederation
 }
 
 // New creates the service; call Reload before use.
 func New(s *store.Store) *Service {
-	return &Service{store: s, channels: map[string]*store.Channel{}, overwrites: map[string][]rbac.Overwrite{}}
+	return &Service{store: s, channels: map[string]*store.Channel{}, overwrites: map[string][]rbac.Overwrite{},
+		fed: map[string]*store.ChannelFederation{}}
 }
 
 // Reload reads all channels and overwrites from the database.
@@ -58,6 +61,10 @@ func (s *Service) Reload(ctx context.Context) error {
 		return err
 	}
 	ows, err := s.store.ListOverwrites(ctx)
+	if err != nil {
+		return err
+	}
+	fed, err := s.store.ChannelFederations(ctx)
 	if err != nil {
 		return err
 	}
@@ -79,9 +86,50 @@ func (s *Service) Reload(ctx context.Context) error {
 		raw[o.ChannelID] = append(raw[o.ChannelID], o)
 	}
 	s.mu.Lock()
-	s.channels, s.overwrites, s.raw = chans, ow, raw
+	s.channels, s.overwrites, s.raw, s.fed = chans, ow, raw, fed
 	s.mu.Unlock()
 	return nil
+}
+
+// Federation returns how a channel takes part in federation (nil for
+// channels that are neither shared nor copies of another server's channel).
+func (s *Service) Federation(id string) *store.ChannelFederation {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	f := s.fed[id]
+	if f == nil {
+		return nil
+	}
+	c := *f
+	c.Servers = append([]store.ServerRef(nil), f.Servers...)
+	return &c
+}
+
+// Linked reports whether a channel is the local copy of another server's
+// channel, the host's server id, and whether the host still shares it.
+func (s *Service) Linked(id string) (hostServerID string, available, ok bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	f := s.fed[id]
+	if f == nil || f.HostServerID == nil {
+		return "", false, false
+	}
+	return *f.HostServerID, f.Available, true
+}
+
+// Shared reports whether other servers have accepted the channel.
+func (s *Service) Shared(id string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	f := s.fed[id]
+	return f != nil && f.HostServerID == nil && len(f.Servers) > 0
+}
+
+// Federated reports whether a channel is shared or a copy.
+func (s *Service) Federated(id string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.fed[id] != nil
 }
 
 // Get returns a copy of a channel.
