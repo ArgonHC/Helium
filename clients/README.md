@@ -25,7 +25,7 @@ The web app side lives in `web/src/native/`.
 - A valid TLS certificate (Let's Encrypt). The apps only connect over https
   and do not accept self-signed certificates, so the internal CA mode of
   `docker-compose.yml` does not work with them.
-- Helium 0.3.0 or later (the picker checks `GET /api/client`).
+- Helium 0.4.0 or later (the picker checks `GET /api/client`, which older servers do not have).
 - For push notifications on phones: credentials under *Admin › Integrations ›
   Push notifications for the mobile apps* (see below).
 
