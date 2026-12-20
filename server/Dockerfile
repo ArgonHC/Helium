@@ -26,14 +26,15 @@ RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.
         -o /out/helium ./cmd/helium
 
 # Runtime: Alpine (instead of distroless) because the admin backup feature
-# needs pg_dump in the exact major version of the database server.
+# needs pg_dump in the exact major version of the database server, and the
+# Podcaster app mixes recordings with opusdec (opus-tools) and lame.
 FROM alpine:3.24
 ARG HELIUM_COMMIT=unknown
 LABEL org.opencontainers.image.title="helium-server" \
       org.opencontainers.image.source="https://github.com/ArgonHC/Helium" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.revision="${HELIUM_COMMIT}"
-RUN apk add --no-cache ca-certificates tzdata postgresql18-client && \
+RUN apk add --no-cache ca-certificates tzdata postgresql18-client opus-tools lame && \
     addgroup -S -g 10001 helium && \
     adduser -S -D -H -u 10001 -G helium -s /sbin/nologin helium && \
     mkdir -p /data /backups && chown helium:helium /data /backups && chmod 0700 /data

@@ -15,6 +15,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/ArgonHC/Helium/server/internal/apps"
+	"github.com/ArgonHC/Helium/server/internal/apps/podcaster"
 	"github.com/ArgonHC/Helium/server/internal/apps/raidvoices"
 	"github.com/ArgonHC/Helium/server/internal/apps/soundboard"
 	"github.com/ArgonHC/Helium/server/internal/apps/wowforever"
@@ -76,6 +77,8 @@ type App struct {
 	Raid     *raidvoices.Service
 	WoW      *wowforever.Service
 	Sounds   *soundboard.Service
+	// Podcaster records voice channels.
+	Podcaster *podcaster.Service
 
 	apiOnce sync.Once
 	apiInst *httpapi.API
@@ -216,6 +219,7 @@ func (a *App) api() *httpapi.API {
 			Settings: a.Settings, Audit: a.Audit, Updates: a.Updates, Limiter: a.Limiter, Log: a.Log, Started: time.Now(),
 			Channels: a.Channels, Chat: a.Chat, Files: a.Files, Hub: a.Hub, Push: a.Push, SFU: a.SFU, TURN: a.TURN,
 			Backups: a.Backups, Schedule: a.Schedule, Apps: a.Apps, Raid: a.Raid, Federation: a.Federation, WoW: a.WoW, Sounds: a.Sounds,
+			Podcaster: a.Podcaster,
 		}
 	})
 	return a.apiInst
@@ -251,12 +255,13 @@ func (a *App) Serve(ctx context.Context) error {
 	var wg sync.WaitGroup
 	w := &workers.Workers{Store: a.Store, Auth: a.Auth, Updates: a.Updates, Log: a.Log, Audit: a.Audit,
 		UpdateInterval: a.Config.UpdateCheckInterval, Settings: a.Settings, Files: a.Files,
-		OnGuestExpired:   func(id string) { a.Hub.UserRemoved(id, "guest_expired") },
-		OnTimeoutExpired: func(id string) { a.Hub.UserChanged(context.Background(), id) },
-		OnEventReminders: a.Hub.SendEventReminders,
-		BackupSchedule:   a.Schedule,
-		FederationSync:   a.Federation.SyncAll,
-		WoWRefresh:       a.WoW.RefreshStale,
+		OnGuestExpired:     func(id string) { a.Hub.UserRemoved(id, "guest_expired") },
+		OnTimeoutExpired:   func(id string) { a.Hub.UserChanged(context.Background(), id) },
+		OnEventReminders:   a.Hub.SendEventReminders,
+		BackupSchedule:     a.Schedule,
+		FederationSync:     a.Federation.SyncAll,
+		WoWRefresh:         a.WoW.RefreshStale,
+		RecordingRetention: a.Podcaster.PurgeExpired,
 	}
 	w.Start(wctx, &wg)
 

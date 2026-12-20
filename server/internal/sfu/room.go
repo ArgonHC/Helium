@@ -34,6 +34,8 @@ type Room struct {
 
 	// routes maps a publisher to the subscriber slots it currently feeds.
 	routes atomic.Pointer[map[string][]*slot]
+	// tap receives the microphone audio (recording), if set.
+	tap atomic.Pointer[AudioTap]
 	// lastLevels is the last reported speaking set.
 	lastLevels []Level
 	tick       int

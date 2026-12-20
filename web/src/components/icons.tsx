@@ -283,6 +283,18 @@ const PATHS = {
     </>
   ),
   plug: <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />,
+  record: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="4" fill="currentColor" />
+    </>
+  ),
+  podcast: (
+    <>
+      <circle cx="12" cy="10" r="2.5" />
+      <path d="M8.1 13.9a5.5 5.5 0 1 1 7.8 0M5.3 16.7a9.5 9.5 0 1 1 13.4 0M12 12.5V21" />
+    </>
+  ),
   sliders: <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4" />,
   waves: <path d="M2 12h2M6 8v8M10 5v14M14 8v8M18 10v4M22 12h-2" />,
   puzzle: <path d="M4 8h4a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4h-4a2 2 0 1 0-4 0H4v-4a2 2 0 1 0 0-4z" />,

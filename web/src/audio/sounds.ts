@@ -19,6 +19,8 @@ export type Cue =
   | 'disconnected'
   | 'reconnected'
   | 'callEnd'
+  | 'recordStart'
+  | 'recordStop'
 
 export type Ring = 'incoming' | 'outgoing'
 
@@ -102,7 +104,20 @@ export const CUES: Record<Cue, Note[]> = {
     { f: E4, t: 0.12, d: 0.12 },
     { f: C4, t: 0.24, d: 0.2 },
   ],
+  // Recording notices (Podcaster app): two beeps and a long high tone.
+  recordStart: [
+    { f: A5, t: 0, d: 0.12 },
+    { f: A5, t: 0.2, d: 0.12 },
+    { f: C6, t: 0.4, d: 0.45 },
+  ],
+  recordStop: [
+    { f: C6, t: 0, d: 0.12 },
+    { f: A5, t: 0.16, d: 0.3 },
+  ],
 }
+
+/** Cues that are played even with the sound pack "off" (see notice). */
+export const NOTICE_MIN_VOLUME = 0.6
 
 const RINGS: Record<Ring, { notes: Note[]; period: number }> = {
   incoming: {
@@ -148,6 +163,23 @@ export class SoundPlayer {
 
   play(cue: Cue): void {
     this.schedule(CUES[cue], 0)
+  }
+
+  /**
+   * Plays a cue everyone must hear, such as the notice that a channel is
+   * recorded: also with the sound pack "off" (then with the classic pack)
+   * and at least at NOTICE_MIN_VOLUME.
+   */
+  notice(cue: Cue): void {
+    const { pack, volume } = this
+    this.pack = pack === 'off' ? 'classic' : pack
+    this.volume = Math.max(volume, NOTICE_MIN_VOLUME)
+    try {
+      this.schedule(CUES[cue], 0)
+    } finally {
+      this.pack = pack
+      this.volume = volume
+    }
   }
 
   startRing(kind: Ring): void {

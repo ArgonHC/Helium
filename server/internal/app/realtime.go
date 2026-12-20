@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/ArgonHC/Helium/server/internal/apps"
+	"github.com/ArgonHC/Helium/server/internal/apps/podcaster"
 	"github.com/ArgonHC/Helium/server/internal/apps/raidvoices"
 	"github.com/ArgonHC/Helium/server/internal/apps/soundboard"
 	"github.com/ArgonHC/Helium/server/internal/apps/wowforever"
@@ -65,6 +66,7 @@ func (a *App) InitRealtime(ctx context.Context) error {
 	a.Raid.Voice = a.Hub
 	a.WoW.Publisher = a.Hub
 	a.Sounds.Voice = a.Hub
+	a.Podcaster.Voice = a.Hub
 	a.Apps.OnChange(a.Hub.AppsChanged)
 	a.SFU, err = sfu.New(sfu.Config{UDPPort: cfg.SFUUDPPort, PublicIP: cfg.PublicIP, Log: a.Log}, a.Hub)
 	if err != nil {
@@ -73,10 +75,14 @@ func (a *App) InitRealtime(ctx context.Context) error {
 		return err
 	}
 	a.Hub.SetSFU(a.SFU)
+	a.Podcaster.Media = a.SFU
 	if err := a.Store.FailDanglingCalls(ctx); err != nil {
 		a.Log.Warn("close dangling calls", "error", err)
 	}
 	a.Hub.Start()
+	if err := a.Podcaster.Recover(ctx); err != nil {
+		a.Log.Warn("recover recordings", "error", err)
+	}
 	a.Federation.SetPresence(a.Hub.OnlineCounts)
 	a.Federation.SetOnRevoked(func(ids []string, reason string) {
 		for _, id := range ids {
@@ -99,6 +105,12 @@ func (a *App) initApps(ctx context.Context) error {
 	a.Apps.Register(a.WoW)
 	a.Sounds = soundboard.New(a.Store, a.Apps, a.Files)
 	a.Apps.Register(a.Sounds)
+	a.Podcaster, err = podcaster.New(a.Store, a.Apps, a.Files, a.Channels, a.Audit, a.Config.DataDir, a.Log)
+	if err != nil {
+		return err
+	}
+	a.Podcaster.Limiter = a.Limiter
+	a.Apps.Register(a.Podcaster)
 	if err := a.Apps.Load(ctx); err != nil {
 		return fmt.Errorf("load apps: %w", err)
 	}
@@ -121,6 +133,9 @@ func (h appHooks) Views() any { return h.a.Apps.Views() }
 func (a *App) closeRealtime() {
 	if a.Hub != nil {
 		a.Hub.Shutdown()
+	}
+	if a.Podcaster != nil {
+		a.Podcaster.Shutdown()
 	}
 	if a.SFU != nil {
 		a.SFU.Close()

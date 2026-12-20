@@ -30,6 +30,7 @@ const EmojisPage = lazy(() => import('../pages/admin/EmojisPage').then((m) => ({
 const FederationPage = lazy(() => import('../pages/admin/FederationPage').then((m) => ({ default: m.FederationPage })))
 const IntegrationsPage = lazy(() => import('../pages/admin/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })))
 const InvitesPage = lazy(() => import('../pages/admin/InvitesPage').then((m) => ({ default: m.InvitesPage })))
+const RecordingsPage = lazy(() => import('../pages/admin/RecordingsPage').then((m) => ({ default: m.RecordingsPage })))
 const OverviewPage = lazy(() => import('../pages/admin/OverviewPage').then((m) => ({ default: m.OverviewPage })))
 const RolesPage = lazy(() => import('../pages/admin/RolesPage').then((m) => ({ default: m.RolesPage })))
 const SettingsPage = lazy(() => import('../pages/admin/SettingsPage').then((m) => ({ default: m.SettingsPage })))
@@ -128,6 +129,7 @@ function Root() {
             <Route path="emojis" element={<EmojisPage />} />
             <Route path="apps" element={<AppsPage />} />
             <Route path="apps/:id" element={<AppDetailPage />} />
+            <Route path="recordings" element={<RecordingsPage />} />
             <Route path="integrations" element={<IntegrationsPage />} />
             <Route path="federation" element={<FederationPage />} />
             <Route path="settings" element={<SettingsPage />} />

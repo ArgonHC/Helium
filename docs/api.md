@@ -119,6 +119,10 @@ responses (429) also send a `Retry-After` header.
 | `soundboard_not_in_voice` | 400 | Soundboard: the caller is not connected to a voice channel |
 | `soundboard_muted` | 403 | Soundboard: the caller is server-muted or may not speak in the channel |
 | `soundboard_cooldown` | 429 | Soundboard: the caller played a sound within the cooldown (`Retry-After`) |
+| `podcaster_not_in_voice` / `podcaster_e2ee` | 400 | Podcaster: the caller is not connected to the voice channel / the channel uses end-to-end encryption |
+| `podcaster_already_recording` / `podcaster_busy` | 409 | Podcaster: the channel is being recorded already / 10 channels are being recorded on the server |
+| `podcaster_not_recording` / `podcaster_processing` | 409 | Podcaster: the recording has ended already / is still running or being processed |
+| `podcaster_unavailable` | 503 | Podcaster: the voice server is not running |
 | `rate_limited` / `account_locked` | 429 | Too many attempts |
 | `federation_*` / `federated_account` | various | Federation, see [Federation](#federation) |
 
@@ -864,6 +868,65 @@ Unicode emoji or null, `volume` 1-100 (%), `url` a signed file URL.
 Uploads follow the server upload settings (disabled uploads, blocked types,
 virus scan, encryption at rest) but do not count against user quotas.
 
+### Podcaster (`podcaster`)
+
+Members with `record` record the voice channel they are connected to. The
+server records in the SFU: one track per speaker from the audio it already
+receives, so the recording goes on when the member who started it leaves. It
+ends when someone stops it, when the channel has been empty for 30 seconds,
+after `max_duration_minutes`, or when the channel is deleted, switches to
+end-to-end encryption or the app is switched off. Channels with end-to-end
+encryption cannot be recorded (the server cannot read their audio). Muted
+members and members who may not speak are not recorded.
+
+While a channel is recorded, every member who can see it gets
+`podcaster.recording`; clients mark the channel and play a start tone to
+everyone in it, also to members who join later. After the recording ends the
+server packs the tracks (one Ogg Opus file per speaker in a ZIP) and mixes
+them into one MP3; both are stored as files with purpose `recording`
+(encrypted at rest when upload encryption is on, not counted against quotas,
+not bound to the other upload settings).
+
+Settings: `{max_duration_minutes: 10-720 (default 240), retention_days:
+0-365 (default 30, 0 keeps recordings until they are deleted by hand)}`;
+members see the same values. The server deletes finished recordings older
+than `retention_days` every hour.
+
+Permissions: `record` (seeded from MUTE_MEMBERS, so moderators): start
+recordings and stop those of the own voice channel or started by oneself;
+`recordings` (seeded from MUTE_MEMBERS): list, play, download, rename and
+delete recordings and stop any recording (the admin section "Recordings"). At
+most 10 channels are recorded at once; a member can start 6 recordings a
+minute. Starting, stopping and deleting are audited as
+`app.podcaster.recording_started`, `app.podcaster.recording_stopped` and
+`app.podcaster.recording_deleted`.
+
+ActiveView = `{id, channel_id, title, started_by, started_at, ends_at}`
+(`ends_at` = start + `max_duration_minutes`). RecordingView = `{id,
+channel_id, channel_name, title, status: recording|processing|ready|failed,
+started_by, stopped_by, stop_reason, started_at, ended_at, duration_ms,
+audio_channels: 1|2, tracks: [{position, user_id, name, duration_ms,
+size}], archive: {url, size} | null, mix: {url, size} | null, mix_error:
+unavailable|failed|null}`. `title` is 1-100 characters or null;
+`channel_id`, `started_by`, `stopped_by` and a track's `user_id` become null
+when the channel or member is deleted (`channel_name` and the track `name`
+keep the names from the time of the recording). `stop_reason` is
+`stopped|empty|max_duration|channel_deleted|e2ee|app_disabled|error|restart`;
+`restart` marks a recording the server finished after a restart from the
+tracks written so far. Stereo channels (stereo or music mode) are mixed in
+stereo at 160 kbit/s, others in mono at 96 kbit/s. `mix_error` is
+`unavailable` when the server has no `opusdec`/`lame` (the ZIP is still
+there). `url` values are signed file URLs.
+
+| Method | Path | Body / Response |
+|---|---|---|
+| GET | `/api/apps/podcaster/active` | `{recordings: [ActiveView]}`: running recordings of the channels the caller can see (any member) |
+| POST | `/api/apps/podcaster/recordings` | `{channel_id, title?}` → `201 {recording: ActiveView}`. The caller must be connected to that voice channel (`400 podcaster_not_in_voice`) |
+| POST | `/api/apps/podcaster/recordings/{id}/stop` | 204: stops a running recording (`409 podcaster_not_recording` when it has ended) |
+| GET | `/api/apps/podcaster/recordings[?before=&limit=]` | `{recordings: [RecordingView], has_more}` newest first; `before` is the id of the last recording of the previous page, `limit` 1-100 (default 50) |
+| PATCH | `/api/apps/podcaster/recordings/{id}` | `{title}` (null or "" removes it) → `{recording: RecordingView}` |
+| DELETE | `/api/apps/podcaster/recordings/{id}` | 204: deletes a finished recording and its files (`409 podcaster_processing` while it runs or is processed) |
+
 ## WebSocket (`/ws`)
 
 Connect to `wss://<domain>/ws` with subprotocol `helium.v1`. The first frame
@@ -927,6 +990,8 @@ protocol error, 4010 server shutdown.
 | `wow.characters` | `{user_id, main: MainView \| null}`: a member's WoW Forever characters changed |
 | `soundboard.sounds` | `{}`: the soundboard's sounds changed (members who may play or manage reload them) |
 | `soundboard.play` | `{channel_id, user_id, sound: SoundView}`: to the participants of a voice channel when someone plays a sound |
+| `podcaster.recording` | `{channel_id, recording: ActiveView \| null, reason?, stopped_by?}`: to the members who can see the channel when a recording starts, is renamed (`recording` set) or ends (`recording` null, `reason` = stop reason) |
+| `podcaster.recordings` | `{}`: the list of recordings changed (members with `recordings` reload it) |
 | `notifications.updated` | `{override}` or `{quiet_hours}`: the user changed a notification setting in another session |
 | `event.updated` / `event.deleted` | EventView / `{id}` |
 | `event.reminder` | EventView: an event the user answered `going` or `maybe` starts soon |

@@ -12,6 +12,7 @@ export type AdminSection =
   | 'invites'
   | 'emojis'
   | 'apps'
+  | 'recordings'
   | 'integrations'
   | 'federation'
   | 'settings'
@@ -24,7 +25,14 @@ export interface AdminSectionInfo {
   icon: IconName
   /** Any of these permissions opens the section. */
   anyOf: number[]
+  /** An app permission that opens the section too (while the app is enabled). */
+  app?: { id: string; perm: string }
 }
+
+/** Whether the signed-in member holds an app permission. */
+export type AppAccess = (appId: string, perm: string) => boolean
+
+const NO_APPS: AppAccess = () => false
 
 export const ADMIN_SECTIONS: AdminSectionInfo[] = [
   { id: 'overview', icon: 'activity', anyOf: [Permission.ManageServer, Permission.ManageUpdates] },
@@ -34,6 +42,7 @@ export const ADMIN_SECTIONS: AdminSectionInfo[] = [
   { id: 'invites', icon: 'ticket', anyOf: [Permission.ManageInvites] },
   { id: 'emojis', icon: 'smile', anyOf: [Permission.ManageServer] },
   { id: 'apps', icon: 'puzzle', anyOf: [Permission.ManageServer] },
+  { id: 'recordings', icon: 'record', anyOf: [], app: { id: 'podcaster', perm: 'recordings' } },
   { id: 'integrations', icon: 'plug', anyOf: [Permission.ManageServer] },
   { id: 'federation', icon: 'globe', anyOf: [Permission.ManageServer] },
   { id: 'settings', icon: 'sliders', anyOf: [Permission.ManageServer] },
@@ -42,16 +51,20 @@ export const ADMIN_SECTIONS: AdminSectionInfo[] = [
   { id: 'bans', icon: 'ban', anyOf: [Permission.BanMembers] },
 ]
 
-export function canOpenSection(perms: number, id: AdminSection): boolean {
-  const section = ADMIN_SECTIONS.find((s) => s.id === id)
-  return !!section && section.anyOf.some((bit) => hasPermission(perms, bit))
+function opens(section: AdminSectionInfo, perms: number, apps: AppAccess): boolean {
+  return section.anyOf.some((bit) => hasPermission(perms, bit)) || (!!section.app && apps(section.app.id, section.app.perm))
 }
 
-export function allowedSections(perms: number): AdminSectionInfo[] {
-  return ADMIN_SECTIONS.filter((s) => s.anyOf.some((bit) => hasPermission(perms, bit)))
+export function canOpenSection(perms: number, id: AdminSection, apps: AppAccess = NO_APPS): boolean {
+  const section = ADMIN_SECTIONS.find((s) => s.id === id)
+  return !!section && opens(section, perms, apps)
+}
+
+export function allowedSections(perms: number, apps: AppAccess = NO_APPS): AdminSectionInfo[] {
+  return ADMIN_SECTIONS.filter((s) => opens(s, perms, apps))
 }
 
 /** Whether the dashboard link is shown at all. */
-export function adminAccess(perms: number): boolean {
-  return allowedSections(perms).length > 0
+export function adminAccess(perms: number, apps: AppAccess = NO_APPS): boolean {
+  return allowedSections(perms, apps).length > 0
 }

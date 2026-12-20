@@ -242,3 +242,107 @@ export function deleteSound(id: UUID): Promise<void> {
 export function playSound(id: UUID): Promise<void> {
   return request(`${soundPath}/${encodeURIComponent(id)}/play`, { method: 'POST' })
 }
+
+// ---------------------------------------------------------------------------
+// Podcaster
+// ---------------------------------------------------------------------------
+
+const podcasterPath = '/api/apps/podcaster'
+
+/** A running recording, as everyone who can see the channel sees it. */
+export interface ActiveRecording {
+  id: UUID
+  channel_id: UUID
+  title: string | null
+  started_by: UUID | null
+  started_at: ISODate
+  /** The recording stops at this time at the latest. */
+  ends_at: ISODate
+}
+
+/** podcaster.recording: a recording started (recording set) or ended. */
+export interface RecordingEvent {
+  channel_id: UUID
+  recording: ActiveRecording | null
+  reason?: RecordingStopReason
+  stopped_by?: UUID | null
+}
+
+export type RecordingStopReason = 'stopped' | 'empty' | 'max_duration' | 'channel_deleted' | 'e2ee' | 'app_disabled' | 'error' | 'restart'
+
+export type RecordingStatus = 'recording' | 'processing' | 'ready' | 'failed'
+
+/** A downloadable file of a recording; url is a signed link that expires. */
+export interface RecordingFile {
+  url: string
+  size: number
+}
+
+export interface RecordingTrack {
+  position: number
+  user_id: UUID | null
+  /** Display name at the time of the recording. */
+  name: string
+  duration_ms: number
+  size: number
+}
+
+export interface Recording {
+  id: UUID
+  channel_id: UUID | null
+  channel_name: string
+  title: string | null
+  status: RecordingStatus
+  started_by: UUID | null
+  stopped_by: UUID | null
+  stop_reason: RecordingStopReason | null
+  started_at: ISODate
+  ended_at: ISODate | null
+  duration_ms: number
+  audio_channels: 1 | 2
+  tracks: RecordingTrack[]
+  /** ZIP file with one Ogg Opus track per speaker. */
+  archive: RecordingFile | null
+  /** Mixed MP3 file. */
+  mix: RecordingFile | null
+  mix_error: 'unavailable' | 'failed' | null
+}
+
+export async function listActiveRecordings(): Promise<ActiveRecording[]> {
+  const res = await request<{ recordings: ActiveRecording[] }>(`${podcasterPath}/active`)
+  return res.recordings
+}
+
+export async function startRecording(channelId: UUID, title: string): Promise<ActiveRecording> {
+  const res = await request<{ recording: ActiveRecording }>(`${podcasterPath}/recordings`, {
+    method: 'POST',
+    body: { channel_id: channelId, title: title.trim() || null },
+  })
+  return res.recording
+}
+
+export function stopRecording(id: UUID): Promise<void> {
+  return request(`${podcasterPath}/recordings/${encodeURIComponent(id)}/stop`, { method: 'POST' })
+}
+
+export interface RecordingPage {
+  recordings: Recording[]
+  has_more: boolean
+}
+
+export function listRecordings(before?: UUID): Promise<RecordingPage> {
+  const query = before ? `?before=${encodeURIComponent(before)}` : ''
+  return request<RecordingPage>(`${podcasterPath}/recordings${query}`)
+}
+
+export async function renameRecording(id: UUID, title: string): Promise<Recording> {
+  const res = await request<{ recording: Recording }>(`${podcasterPath}/recordings/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: { title: title.trim() || null },
+  })
+  return res.recording
+}
+
+export function deleteRecording(id: UUID): Promise<void> {
+  return request(`${podcasterPath}/recordings/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}

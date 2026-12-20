@@ -10,6 +10,9 @@ without the Docker Compose stack. Production deployments use
 - Node.js 22.12 or newer (CI uses Node.js 24)
 - PostgreSQL 18 (the schema uses the built-in `uuidv7()`) and Redis 7 or newer
 - OpenSSL (for a local TLS certificate)
+- Optional: `opusdec` (opus-tools) and `lame` for the MP3 mix of Podcaster
+  recordings (`apt install opus-tools lame`, `brew install opus-tools lame`);
+  without them recordings only get the per-speaker ZIP
 
 PostgreSQL and Redis can run in containers:
 

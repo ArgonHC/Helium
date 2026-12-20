@@ -9,12 +9,14 @@ import { MembersToggle } from '../../components/MembersToggle'
 import { SidebarToggle } from '../../components/SidebarToggle'
 import { Alert, Spinner } from '../../components/ui'
 import { allowedSections, canOpenSection, type AdminSection } from '../../features/admin/access'
+import { useAppAccess } from '../../features/admin/useAppAccess'
 import { useRealtime } from '../../stores/realtime'
 
 export function AdminLayout() {
   const { t } = useTranslation()
   const perms = useRealtime((s) => s.permissions)
-  const sections = allowedSections(perms)
+  const apps = useAppAccess()
+  const sections = allowedSections(perms, apps)
   if (sections.length === 0) {
     return (
       <div className="p-6">
@@ -65,7 +67,8 @@ export function AdminLayout() {
 /** Sends /admin to the first section the user may open. */
 export function AdminIndex() {
   const perms = useRealtime((s) => s.permissions)
-  const first = allowedSections(perms)[0]
+  const apps = useAppAccess()
+  const first = allowedSections(perms, apps)[0]
   return <Navigate to={first ? `/admin/${first.id}` : '/'} replace />
 }
 
@@ -73,7 +76,8 @@ export function AdminIndex() {
 export function SectionGuard({ section, children }: { section: AdminSection; children: ReactNode }) {
   const { t } = useTranslation()
   const perms = useRealtime((s) => s.permissions)
-  if (!canOpenSection(perms, section)) {
+  const apps = useAppAccess()
+  if (!canOpenSection(perms, section, apps)) {
     return (
       <div className="p-6">
         <Alert>{t('errors.forbidden')}</Alert>

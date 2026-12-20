@@ -17,6 +17,7 @@ import (
 
 	"github.com/ArgonHC/Helium/server/internal/apperr"
 	"github.com/ArgonHC/Helium/server/internal/apps"
+	"github.com/ArgonHC/Helium/server/internal/apps/podcaster"
 	"github.com/ArgonHC/Helium/server/internal/apps/raidvoices"
 	"github.com/ArgonHC/Helium/server/internal/apps/soundboard"
 	"github.com/ArgonHC/Helium/server/internal/apps/wowforever"
@@ -70,6 +71,8 @@ type API struct {
 	Raid     *raidvoices.Service
 	WoW      *wowforever.Service
 	Sounds   *soundboard.Service
+	// Podcaster records voice channels.
+	Podcaster *podcaster.Service
 
 	Federation *federation.Service
 
@@ -235,6 +238,14 @@ func (a *API) Router() http.Handler {
 			r.Put("/sounds/{id}", a.updateSound)
 			r.Delete("/sounds/{id}", a.deleteSound)
 			r.Post("/sounds/{id}/play", a.playSound)
+		})
+		r.Route("/api/apps/podcaster", func(r chi.Router) {
+			r.Get("/active", a.activeRecordings)
+			r.Get("/recordings", a.listRecordings)
+			r.Post("/recordings", a.startRecording)
+			r.Post("/recordings/{id}/stop", a.stopRecording)
+			r.Patch("/recordings/{id}", a.renameRecording)
+			r.Delete("/recordings/{id}", a.deleteRecording)
 		})
 
 		r.Get("/api/federation/servers", a.federationServers)

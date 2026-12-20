@@ -214,6 +214,33 @@ connected servers refuse the new signatures until their administrators
 click **Fetch the identity again** next to your server and confirm the new
 fingerprint.
 
+## Recordings (Podcaster app)
+
+The Podcaster app records voice channels on the server. Install it under
+**Administration → Apps**; finished recordings are listed under
+**Administration → Recordings** for roles with *Manage recordings*.
+
+- Storage: running recordings are written to `recordings/` in the uploads
+  volume, finished ones are stored as files there as well (encrypted when
+  upload encryption is on). Plan for about 30 MB per hour and speaker at the
+  default voice bitrate of 64 kbit/s (silence takes almost no space) plus
+  the MP3: 43 MB per hour (mono) or 72 MB per hour (stereo channels). While
+  a recording is processed it needs about twice its final size for a short
+  time.
+- Retention: finished recordings are deleted after 30 days by default
+  (setting *Keep recordings*, 0 keeps them). `backup.sh` includes them with
+  the uploads; `--no-uploads` leaves them out, and the server's automatic
+  backups never contain them.
+- The prebuilt images include `opusdec` (opus-tools) and `lame` for the
+  MP3 mix. Without them a recording only offers the ZIP with one Ogg Opus
+  file per speaker.
+- After a restart or crash the server finishes interrupted recordings from
+  what was written up to then (shown as *Ended by a server restart*).
+- Everyone in a recorded channel sees a red REC sign and hears a start tone,
+  and channels with end-to-end encryption cannot be recorded. Recording
+  conversations may still need the consent of the people involved in your
+  country: tell your members when and why you record.
+
 ## Administration CLI
 
 Run these from the installation directory (`/opt/helium` by default):

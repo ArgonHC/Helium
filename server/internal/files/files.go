@@ -46,6 +46,8 @@ const (
 	PurposeWoWMedia = "wow_media"
 	// PurposeSound: soundboard sounds.
 	PurposeSound = "sound"
+	// PurposeRecording: voice channel recordings (Podcaster app).
+	PurposeRecording = "recording"
 )
 
 const (
@@ -57,6 +59,8 @@ const (
 	maxImageBytes  = 64 << 20
 	maxAvatarBytes = 10 << 20
 	maxEmojiBytes  = 2 << 20
+	// Files the server generates (recordings) are capped here.
+	maxGeneratedBytes = 64 << 30
 	// Signed URLs are valid for one to two hours and stable within an hour,
 	// so browsers can cache them.
 	urlBucket = time.Hour
@@ -170,17 +174,25 @@ type UploadInput struct {
 	SkipQuota bool
 	// MaxBytes overrides the configured limit when smaller (0 = setting).
 	MaxBytes int64
+	// Generated marks files the server produced itself (recordings): they
+	// are stored while uploads are disabled and are not bound to the upload
+	// size limit (only to MaxBytes), the quotas, the type block list or the
+	// virus scanner.
+	Generated bool
 }
 
 // Upload validates, processes and stores a file and returns its row.
 // Attachments expire unless they are attached to a message within 24 hours.
 func (s *Service) Upload(ctx context.Context, in UploadInput) (*store.File, error) {
 	// Images the server fetches itself are stored even with uploads off.
-	serverFetched := in.Purpose == PurposeLinkPreview || in.Purpose == PurposeWoWMedia
+	serverFetched := in.Purpose == PurposeLinkPreview || in.Purpose == PurposeWoWMedia || in.Generated
 	if !serverFetched && !s.settings.Bool(ctx, settings.UploadsEnabled, true) {
 		return nil, ErrDisabled
 	}
 	limit := s.settings.Int(ctx, settings.UploadsMaxFileBytes, 100<<20)
+	if in.Generated {
+		limit = maxGeneratedBytes
+	}
 	if in.Purpose == PurposeAvatar && limit > maxAvatarBytes {
 		limit = maxAvatarBytes
 	}
@@ -203,7 +215,7 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*store.File, erro
 		return nil, ErrEmpty
 	}
 
-	if !in.SkipQuota {
+	if !in.SkipQuota && !in.Generated {
 		if err := s.checkQuota(ctx, in.UploaderID, size); err != nil {
 			return nil, err
 		}
@@ -216,7 +228,7 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*store.File, erro
 	if err != nil {
 		return nil, err
 	}
-	if s.blocked(ctx, mt) {
+	if !in.Generated && s.blocked(ctx, mt) {
 		return nil, ErrBlockedType
 	}
 	mime := baseMime(mt.String())
@@ -270,7 +282,7 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*store.File, erro
 		contentSize = int64(len(out))
 	}
 
-	if s.clam != nil && s.settings.Bool(ctx, settings.UploadsVirusScan, false) {
+	if s.clam != nil && !in.Generated && s.settings.Bool(ctx, settings.UploadsVirusScan, false) {
 		if _, err := content.Seek(0, io.SeekStart); err != nil {
 			return nil, err
 		}

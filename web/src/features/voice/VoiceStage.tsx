@@ -20,6 +20,7 @@ import { MembersToggle } from '../../components/MembersToggle'
 import { SidebarToggle } from '../../components/SidebarToggle'
 import { useVoice } from '../../stores/voice'
 import { RaidOverviewButton, RaidRoleBadge } from '../apps/raid/RaidRoles'
+import { RecordButton, RecordingBanner } from '../apps/podcaster/Podcaster'
 import { SoundboardButton, SoundboardTag } from '../apps/soundboard/Soundboard'
 import { WoWMainTag } from '../apps/wow/WoW'
 import { UserMenu } from '../users/UserMenu'
@@ -115,6 +116,7 @@ export function VoiceStage({ channel }: { channel: ChannelView }) {
         <RaidOverviewButton channelId={channel.id} />
         <MembersToggle />
       </header>
+      <RecordingBanner channelId={channel.id} />
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
         {members.length === 0 && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center text-muted">
@@ -350,6 +352,7 @@ function ControlBar() {
           onClick={() => setShowCode(true)}
         />
       )}
+      <RecordButton />
       <SoundboardButton />
       <IconButton icon="settings" size="lg" tone="active" label={t('settings.audio.title')} onClick={() => useUi.getState().openSettings('audio')} />
       <IconButton icon="phoneOff" size="lg" tone="danger" label={t('voice.leave')} onClick={() => void v.leave()} />

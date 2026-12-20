@@ -489,6 +489,13 @@ func (h *Hub) VoiceStates(channelID string) []VoiceState {
 	return h.roomStatesLocked(channelID)
 }
 
+// VoiceUserCount returns the number of users connected to a voice channel.
+func (h *Hub) VoiceUserCount(channelID string) int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.rooms[channelID])
+}
+
 // KickVoice disconnects a user from voice.
 func (h *Hub) KickVoice(userID string) bool {
 	if h.VoiceChannelOf(userID) == "" {

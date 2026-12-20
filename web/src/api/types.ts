@@ -1,6 +1,6 @@
 // Wire types of the Helium REST API and WebSocket protocol (docs/api.md).
 
-import type { SoundPlay, WoWMain } from './apps'
+import type { RecordingEvent, SoundPlay, WoWMain } from './apps'
 
 export type UUID = string
 export type ISODate = string
@@ -472,6 +472,8 @@ export interface ServerEvents {
   'wow.characters': { user_id: UUID; main: WoWMain | null }
   'soundboard.sounds': Record<string, never>
   'soundboard.play': SoundPlay
+  'podcaster.recording': RecordingEvent
+  'podcaster.recordings': Record<string, never>
   'admin.update_available': { current: string; latest: string; url: string; published_at: ISODate }
 }
 
