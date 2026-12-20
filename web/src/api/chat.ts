@@ -1,7 +1,7 @@
 // Channels, messages, direct messages, files and voice helpers (REST).
 
 import { request, upload, type UploadOptions } from './http'
-import type { ChannelView, DMView, IceServer, MediaItem, MessageThread, MessageView, ReadState, UploadedFile, UserView, VoiceState } from './types'
+import type { ChannelKind, ChannelView, DMView, IceServer, MediaItem, MessageThread, MessageView, ReadState, UploadedFile, UserView, VoiceState } from './types'
 
 /** A conversation is either a channel or a direct message thread. */
 export type Conversation = { kind: 'channel'; id: string } | { kind: 'dm'; id: string }
@@ -192,16 +192,31 @@ export function reorderChannels(items: ChannelPosition[]): Promise<void> {
   return request<void>('/api/channels/positions', { method: 'PUT', body: { items } })
 }
 
+/** A permission overwrite for a role, a member or (everyone: true) every member. */
 export interface Overwrite {
   role_id?: string
   user_id?: string
+  everyone?: boolean
   allow: number
   deny: number
 }
 
-export async function getOverwrites(channelId: string): Promise<Overwrite[]> {
-  const res = await request<{ overwrites: Overwrite[] }>(`/api/channels/${encodeURIComponent(channelId)}/overwrites`)
-  return res.overwrites
+/** The overwrites of a parent channel, which apply before the channel's own. */
+export interface InheritedLevel {
+  channel_id: string
+  name: string
+  kind: ChannelKind
+  overwrites: Overwrite[]
+}
+
+export interface ChannelOverwrites {
+  overwrites: Overwrite[]
+  /** Parents of the channel, root first. */
+  inherited: InheritedLevel[]
+}
+
+export function getOverwrites(channelId: string): Promise<ChannelOverwrites> {
+  return request<ChannelOverwrites>(`/api/channels/${encodeURIComponent(channelId)}/overwrites`)
 }
 
 export function putOverwrites(channelId: string, overwrites: Overwrite[]): Promise<void> {

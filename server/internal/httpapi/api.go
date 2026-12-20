@@ -27,8 +27,8 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/channels"
 	"github.com/ArgonHC/Helium/server/internal/chat"
 	"github.com/ArgonHC/Helium/server/internal/config"
-	"github.com/ArgonHC/Helium/server/internal/federation"
 	"github.com/ArgonHC/Helium/server/internal/fedchat"
+	"github.com/ArgonHC/Helium/server/internal/federation"
 	"github.com/ArgonHC/Helium/server/internal/files"
 	"github.com/ArgonHC/Helium/server/internal/metrics"
 	"github.com/ArgonHC/Helium/server/internal/oidc"
@@ -301,6 +301,7 @@ func (a *API) Router() http.Handler {
 			r.With(a.require(rbac.ManageRoles)).Post("/roles", a.adminCreateRole)
 			r.With(a.require(rbac.ManageRoles)).Patch("/roles/{id}", a.adminUpdateRole)
 			r.With(a.require(rbac.ManageRoles)).Delete("/roles/{id}", a.adminDeleteRole)
+			r.With(a.require(rbac.ManageRoles)).Get("/channel-access", a.adminChannelAccess)
 
 			r.With(a.require(rbac.ManageInvites)).Get("/invites", a.adminListInvites)
 			r.With(a.require(rbac.ManageInvites)).Post("/invites", a.adminCreateInvite)

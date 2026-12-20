@@ -270,7 +270,9 @@ func extractURLs(content string) []string {
 }
 
 // ParseMentions extracts user mentions (outside code) and @everyone.
-func ParseMentions(content string) (ids []string, everyoneMention bool) { return parseMentions(content) }
+func ParseMentions(content string) (ids []string, everyoneMention bool) {
+	return parseMentions(content)
+}
 
 // validMentions keeps mentions of active users; in channels only users that
 // can view the channel are kept. In shared channels, users of the other
@@ -989,4 +991,6 @@ func (s *Service) PublishReaction(ctx context.Context, m *store.Message, userID,
 }
 
 // ValidReaction reports whether an emoji can be used as a reaction here.
-func (s *Service) ValidReaction(ctx context.Context, emoji string) bool { return s.validReaction(ctx, emoji) }
+func (s *Service) ValidReaction(ctx context.Context, emoji string) bool {
+	return s.validReaction(ctx, emoji)
+}

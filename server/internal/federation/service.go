@@ -207,7 +207,6 @@ func (s *Service) peerGone(ctx context.Context, p *store.FederationPeer) {
 	s.changed()
 }
 
-
 // SetPresence installs the source of online counts (the real-time hub):
 // visible online users and online users per home server id.
 func (s *Service) SetPresence(fn func() (int, map[string]int)) {

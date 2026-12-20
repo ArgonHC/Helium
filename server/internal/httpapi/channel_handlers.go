@@ -51,7 +51,7 @@ func (a *API) getChannel(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.Channels.View(c, int64(perms)))
+	writeJSON(w, http.StatusOK, a.Channels.ViewOf(c, int64(perms)))
 }
 
 // channelRequest is the body of create and update requests. Pointer fields
@@ -111,8 +111,12 @@ func (a *API) applyChannel(ctx context.Context, in *store.ChannelInput, req chan
 		if !isUUID(pid) {
 			return apperr.Invalid("parent_id", "Invalid parent channel.")
 		}
-		if _, ok := a.Channels.Get(pid); !ok {
+		parent, ok := a.Channels.Get(pid)
+		if !ok {
 			return apperr.Invalid("parent_id", "The parent channel does not exist.")
+		}
+		if parent.Kind == store.ChannelText {
+			return apperr.Invalid("parent_id", "Text channels cannot contain channels.")
 		}
 		in.ParentID = &pid
 	}
@@ -263,9 +267,15 @@ func (a *API) createChannel(w http.ResponseWriter, r *http.Request) {
 	} else {
 		allowed := sub.Base().Has(rbac.ManageChannels)
 		if req.ParentID != nil {
-			allowed = a.Channels.Can(sub, strings.ToLower(*req.ParentID), rbac.ManageChannels)
+			parent := strings.ToLower(*req.ParentID)
+			allowed = a.Channels.CanView(sub, parent) && a.Channels.Can(sub, parent, rbac.ManageChannels)
 		}
 		if !allowed {
+			a.fail(w, r, apperr.ErrForbidden)
+			return
+		}
+		// The AFK channel is a server-wide setting.
+		if req.IsAFK != nil && *req.IsAFK && !sub.Base().Has(rbac.ManageChannels) {
 			a.fail(w, r, apperr.ErrForbidden)
 			return
 		}
@@ -282,7 +292,7 @@ func (a *API) createChannel(w http.ResponseWriter, r *http.Request) {
 	a.Audit.Log(ctx, audit.Event{Action: "channel.created", Outcome: audit.Success, TargetType: "channel", TargetID: c.ID,
 		Metadata: map[string]any{"name": c.Name, "kind": c.Kind, "temporary": c.IsTemporary}})
 	a.Hub.ChannelsChanged(ctx)
-	writeJSON(w, http.StatusCreated, channels.ViewOf(*c, int64(a.Channels.Permissions(sub, c.ID))))
+	writeJSON(w, http.StatusCreated, a.Channels.ViewOf(*c, int64(a.Channels.Permissions(sub, c.ID))))
 }
 
 // canEditChannel allows managers and the owner of a temporary channel.
@@ -326,19 +336,25 @@ func (a *API) updateChannel(w http.ResponseWriter, r *http.Request) {
 		req.ParentID, req.ClearParent, req.Position, req.IsAFK = nil, false, nil, nil
 		req.SlowmodeSeconds, req.RetentionDays, req.ClearRetention = nil, nil, false
 	}
+	sub := a.subject(r)
 	if (req.ParentID != nil || req.ClearParent) && manager {
 		target := ""
 		if req.ParentID != nil {
 			target = strings.ToLower(*req.ParentID)
 		}
-		if target != "" && !a.Channels.Can(a.subject(r), target, rbac.ManageChannels) {
+		if target != "" && (!a.Channels.CanView(sub, target) || !a.Channels.Can(sub, target, rbac.ManageChannels)) {
 			a.fail(w, r, apperr.ErrForbidden)
 			return
 		}
-		if target == "" && !a.subject(r).Base().Has(rbac.ManageChannels) {
+		if target == "" && !sub.Base().Has(rbac.ManageChannels) {
 			a.fail(w, r, apperr.ErrForbidden)
 			return
 		}
+	}
+	// The AFK channel is a server-wide setting.
+	if req.IsAFK != nil && *req.IsAFK != c.IsAFK && !sub.Base().Has(rbac.ManageChannels) {
+		a.fail(w, r, apperr.ErrForbidden)
+		return
 	}
 	in := inputFrom(c)
 	if err := a.applyChannel(ctx, &in, req); err != nil {
@@ -353,7 +369,7 @@ func (a *API) updateChannel(w http.ResponseWriter, r *http.Request) {
 	a.Audit.Log(ctx, audit.Event{Action: "channel.updated", Outcome: audit.Success, TargetType: "channel", TargetID: c.ID,
 		Metadata: map[string]any{"name": updated.Name}})
 	a.Hub.ChannelsChanged(ctx)
-	writeJSON(w, http.StatusOK, a.Channels.View(*updated, int64(a.Channels.Permissions(a.subject(r), c.ID))))
+	writeJSON(w, http.StatusOK, a.Channels.ViewOf(*updated, int64(a.Channels.Permissions(sub, c.ID))))
 }
 
 func (a *API) deleteChannel(w http.ResponseWriter, r *http.Request) {
@@ -366,6 +382,17 @@ func (a *API) deleteChannel(w http.ResponseWriter, r *http.Request) {
 	if !manager && !owner {
 		a.fail(w, r, apperr.ErrForbidden)
 		return
+	}
+	if manager {
+		// Deleting a category or channel deletes everything below it, so
+		// the member must be allowed to manage all of it.
+		sub := a.subject(r)
+		for _, id := range a.Channels.Descendants(c.ID) {
+			if !a.Channels.Can(sub, id, rbac.ManageChannels) {
+				a.fail(w, r, apperr.Forbidden("channel_subtree", "You cannot manage every channel below this one."))
+				return
+			}
+		}
 	}
 	ctx := r.Context()
 	if err := a.Store.DeleteChannel(ctx, c.ID); err != nil {
@@ -394,12 +421,26 @@ func (a *API) reorderChannels(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, apperr.Invalid("items", "Between 1 and 500 items are required."))
 		return
 	}
+	sub := a.subject(r)
+	manages := func(id string) bool {
+		return a.Channels.CanView(sub, id) && a.Channels.Can(sub, id, rbac.ManageChannels)
+	}
 	items := make([]store.ChannelPosition, 0, len(req.Items))
+	seen := make(map[string]bool, len(req.Items))
 	for _, it := range req.Items {
 		id := strings.ToLower(it.ID)
 		c, ok := a.Channels.Get(id)
-		if !ok {
+		if !ok || seen[id] {
 			a.fail(w, r, apperr.Invalid("items", "Unknown channel."))
+			return
+		}
+		seen[id] = true
+		// Every moved channel must be manageable, and a channel that
+		// changes its parent needs MANAGE_CHANNELS in the new parent (or
+		// server-wide for the top level), because it inherits the new
+		// parent's permissions from then on.
+		if !manages(id) {
+			a.fail(w, r, apperr.ErrForbidden)
 			return
 		}
 		var parent *string
@@ -415,6 +456,22 @@ func (a *API) reorderChannels(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, r, apperr.Invalid("items", "Categories cannot be nested."))
 			return
 		}
+		if parent != nil {
+			if p, ok := a.Channels.Get(*parent); ok && p.Kind == store.ChannelText {
+				a.fail(w, r, apperr.Invalid("items", "Text channels cannot contain channels."))
+				return
+			}
+		}
+		if !samePtr(parent, c.ParentID) {
+			if parent != nil && !manages(*parent) {
+				a.fail(w, r, apperr.ErrForbidden)
+				return
+			}
+			if parent == nil && !sub.Base().Has(rbac.ManageChannels) {
+				a.fail(w, r, apperr.ErrForbidden)
+				return
+			}
+		}
 		items = append(items, store.ChannelPosition{ID: id, ParentID: parent, Position: it.Position})
 	}
 	ctx := r.Context()
@@ -428,11 +485,39 @@ func (a *API) reorderChannels(w http.ResponseWriter, r *http.Request) {
 	noContent(w)
 }
 
+func samePtr(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+// overwriteView is one overwrite in the API: for a role, a user or, with
+// everyone set, every member.
 type overwriteView struct {
-	RoleID *string `json:"role_id,omitempty"`
-	UserID *string `json:"user_id,omitempty"`
-	Allow  int64   `json:"allow"`
-	Deny   int64   `json:"deny"`
+	RoleID   *string `json:"role_id,omitempty"`
+	UserID   *string `json:"user_id,omitempty"`
+	Everyone bool    `json:"everyone,omitempty"`
+	Allow    int64   `json:"allow"`
+	Deny     int64   `json:"deny"`
+}
+
+func overwriteViews(list []store.ChannelOverwrite) []overwriteView {
+	out := make([]overwriteView, len(list))
+	for i, o := range list {
+		out[i] = overwriteView{RoleID: o.RoleID, UserID: o.UserID, Everyone: o.RoleID == nil && o.UserID == nil,
+			Allow: o.Allow, Deny: o.Deny}
+	}
+	return out
+}
+
+// inheritedLevel holds the overwrites of a parent channel, which apply to
+// the channel before its own.
+type inheritedLevel struct {
+	ChannelID  string          `json:"channel_id"`
+	Name       string          `json:"name"`
+	Kind       string          `json:"kind"`
+	Overwrites []overwriteView `json:"overwrites"`
 }
 
 func (a *API) getOverwrites(w http.ResponseWriter, r *http.Request) {
@@ -445,12 +530,22 @@ func (a *API) getOverwrites(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, apperr.ErrForbidden)
 		return
 	}
-	list := a.Channels.Overwrites(c.ID)
-	out := make([]overwriteView, len(list))
-	for i, o := range list {
-		out[i] = overwriteView{RoleID: o.RoleID, UserID: o.UserID, Allow: o.Allow, Deny: o.Deny}
+	inherited := []inheritedLevel{}
+	for _, p := range a.Channels.Ancestors(c.ID) {
+		inherited = append(inherited, inheritedLevel{ChannelID: p.ID, Name: p.Name, Kind: p.Kind,
+			Overwrites: overwriteViews(a.Channels.Overwrites(p.ID))})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"overwrites": out})
+	writeJSON(w, http.StatusOK, map[string]any{"overwrites": overwriteViews(a.Channels.Overwrites(c.ID)), "inherited": inherited})
+}
+
+func overwriteKey(roleID, userID *string) string {
+	switch {
+	case roleID != nil:
+		return "r:" + *roleID
+	case userID != nil:
+		return "u:" + *userID
+	}
+	return "everyone"
 }
 
 func (a *API) putOverwrites(w http.ResponseWriter, r *http.Request) {
@@ -476,37 +571,45 @@ func (a *API) putOverwrites(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	actorBase := sub.Base()
+	admin := sub.Base().Has(rbac.Administrator)
+	old := map[string]store.ChannelOverwrite{}
+	for _, o := range a.Channels.Overwrites(c.ID) {
+		old[overwriteKey(o.RoleID, o.UserID)] = o
+	}
+	// changed collects every bit whose setting changes for any target:
+	// members can only change settings of permissions they hold here.
+	var changed rbac.Permissions
 	list := make([]store.ChannelOverwrite, 0, len(req.Overwrites))
+	seen := map[string]bool{}
 	for _, o := range req.Overwrites {
-		if (o.RoleID == nil) == (o.UserID == nil) {
-			a.fail(w, r, apperr.Invalid("overwrites", "Each overwrite needs either role_id or user_id."))
+		targets := 0
+		for _, set := range []bool{o.RoleID != nil, o.UserID != nil, o.Everyone} {
+			if set {
+				targets++
+			}
+		}
+		if targets != 1 {
+			a.fail(w, r, apperr.Invalid("overwrites", "Each overwrite needs exactly one of role_id, user_id or everyone."))
 			return
 		}
 		if !rbac.Valid(o.Allow) || !rbac.Valid(o.Deny) || o.Allow&o.Deny != 0 {
 			a.fail(w, r, apperr.Invalid("overwrites", "Invalid permission bits."))
 			return
 		}
-		// Channel overwrites only carry channel-level permissions, and
-		// nobody can grant permissions they do not have.
-		if rbac.Permissions(o.Allow|o.Deny)&rbac.ManagementMask&^(rbac.ManageChannels|rbac.ManageMessages|rbac.KickMembers|
-			rbac.MuteMembers|rbac.DeafenMembers|rbac.MoveMembers|rbac.PrioritySpeaker|rbac.BypassChannelLimits) != 0 {
+		if rbac.Permissions(o.Allow|o.Deny)&^rbac.ChannelScoped != 0 {
 			a.fail(w, r, apperr.Invalid("overwrites", "Server permissions cannot be set per channel."))
 			return
 		}
-		if !actorBase.Has(rbac.Administrator) && rbac.Permissions(o.Allow)&^actorBase != 0 {
-			a.fail(w, r, apperr.Forbidden("permission_escalation", "You cannot grant permissions you do not have."))
-			return
-		}
 		ow := store.ChannelOverwrite{Allow: o.Allow, Deny: o.Deny}
-		if o.RoleID != nil {
+		switch {
+		case o.RoleID != nil:
 			id := strings.ToLower(*o.RoleID)
 			if _, err := a.Store.GetRole(ctx, id); err != nil {
 				a.fail(w, r, apperr.Invalid("overwrites", "Unknown role."))
 				return
 			}
 			ow.RoleID = &id
-		} else {
+		case o.UserID != nil:
 			id := strings.ToLower(*o.UserID)
 			if _, err := a.Store.GetUser(ctx, id); err != nil {
 				a.fail(w, r, apperr.Invalid("overwrites", "Unknown user."))
@@ -514,17 +617,54 @@ func (a *API) putOverwrites(w http.ResponseWriter, r *http.Request) {
 			}
 			ow.UserID = &id
 		}
+		key := overwriteKey(ow.RoleID, ow.UserID)
+		if seen[key] {
+			a.fail(w, r, apperr.Invalid("overwrites", "Each role and member may appear only once."))
+			return
+		}
+		seen[key] = true
+		prev := old[key]
+		changed |= rbac.Permissions((prev.Allow ^ ow.Allow) | (prev.Deny ^ ow.Deny))
+		if ow.Allow == 0 && ow.Deny == 0 {
+			continue // an empty overwrite changes nothing; do not store it
+		}
 		list = append(list, ow)
+	}
+	for key, prev := range old {
+		if !seen[key] {
+			changed |= rbac.Permissions(prev.Allow | prev.Deny)
+		}
+	}
+	if !admin {
+		if changed&^perms != 0 {
+			a.fail(w, r, apperr.Forbidden("permission_escalation", "You can only change permissions you have in this channel."))
+			return
+		}
+		// Nobody can lock themselves out of a channel they manage.
+		if after := a.Channels.PermissionsWith(sub, c.ID, list); !after.Has(rbac.ViewChannel | rbac.ManageChannels) {
+			a.fail(w, r, apperr.BadRequest("self_lockout", "This change would take away your own access to the channel."))
+			return
+		}
 	}
 	if err := a.Store.ReplaceOverwrites(ctx, c.ID, list); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	meta, _ := json.Marshal(req.Overwrites)
+	meta, _ := json.Marshal(overwriteViews(list))
 	a.Audit.Log(ctx, audit.Event{Action: "channel.permissions_updated", Outcome: audit.Success, TargetType: "channel", TargetID: c.ID,
 		Metadata: map[string]any{"overwrites": json.RawMessage(meta)}})
 	a.Hub.ChannelsChanged(ctx)
 	noContent(w)
+}
+
+// adminChannelAccess returns the overwrites of every channel the member can
+// see, for the access overview (who can see and do what where).
+func (a *API) adminChannelAccess(w http.ResponseWriter, r *http.Request) {
+	out := map[string][]overwriteView{}
+	for _, v := range a.Channels.Visible(a.subject(r)) {
+		out[v.Channel.ID] = overwriteViews(a.Channels.Overwrites(v.Channel.ID))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"overwrites": out})
 }
 
 func (a *API) channelVoiceStates(w http.ResponseWriter, r *http.Request) {

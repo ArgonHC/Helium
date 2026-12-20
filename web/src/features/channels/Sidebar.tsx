@@ -1,5 +1,6 @@
 // Channel sidebar: server menu, channel tree with collapsible categories,
-// unread and mention badges, drag-and-drop reordering (MANAGE_CHANNELS),
+// unread and mention badges, private channel marks, drag-and-drop reordering
+// (MANAGE_CHANNELS, server-wide or delegated in a category),
 // voice channel members (drag a member onto a channel to move them),
 // direct messages, the voice connection panel and the account panel.
 
@@ -12,7 +13,7 @@ import { moveUser } from '../../api/moderation'
 import { Permission, hasPermission } from '../../api/permissions'
 import type { ChannelView } from '../../api/types'
 import { Dialog } from '../../components/Dialog'
-import { Icon } from '../../components/icons'
+import { Icon, type IconName } from '../../components/icons'
 import { KeyCombo } from '../../components/Kbd'
 import { Menu, MenuItem, MenuSeparator } from '../../components/Menu'
 import { Badge, Button, IconButton, TextField, Alert, Logo } from '../../components/ui'
@@ -35,7 +36,7 @@ import { RecordingTag } from '../apps/podcaster/Podcaster'
 import { useChannelRecording } from '../apps/podcaster/store'
 import { SoundboardTag } from '../apps/soundboard/Soundboard'
 import { WoWMainTag } from '../apps/wow/WoW'
-import { computeMove, computeStep, dropParent, type DropWhere } from './tree'
+import { canApplyMove, computeMove, computeStep, dropParent, managesAnyChannel, type DropWhere } from './tree'
 
 const CHANNEL_MIME = 'application/x-helium-channel'
 const USER_MIME = 'application/x-helium-user'
@@ -182,16 +183,23 @@ function dropPosition(e: DragEvent<HTMLElement>, allowInside: boolean): DropWher
   return y < 0.5 ? 'before' : 'after'
 }
 
-/** Drag-and-drop handlers for a channel row; undefined without MANAGE_CHANNELS. */
+/**
+ * Drag-and-drop handlers for a channel row; none without MANAGE_CHANNELS
+ * anywhere. Only channels the member manages can be dragged, and only to
+ * places the server accepts (see canApplyMove).
+ */
 function useChannelDnd(channel: ChannelView) {
   const perms = useRealtime((s) => s.permissions)
+  const anyManaged = useRealtime((s) => managesAnyChannel(s.channels, s.permissions))
   const hint = useDnd((s) => (s.hint?.id === channel.id ? s.hint.where : null))
-  if (!hasPermission(perms, Permission.ManageChannels)) return { hint: null, props: {} }
+  if (!anyManaged) return { hint: null, props: {} }
   const allowInside = channel.kind === 'category' || channel.kind === 'voice'
+  const allowed = (channels: Record<string, ChannelView>, dragId: string, where: DropWhere) =>
+    dropParent(channels, dragId, channel.id, where) !== undefined && canApplyMove(channels, computeMove(channels, dragId, channel.id, where), perms)
   return {
     hint,
     props: {
-      draggable: true,
+      draggable: hasPermission(channel.permissions, Permission.ManageChannels),
       onDragStart: (e: DragEvent<HTMLElement>) => {
         e.stopPropagation()
         e.dataTransfer.effectAllowed = 'move'
@@ -203,8 +211,8 @@ function useChannelDnd(channel: ChannelView) {
         if (drag?.type !== 'channel') return
         const channels = useRealtime.getState().channels
         let where = dropPosition(e, allowInside)
-        if (where === 'inside' && dropParent(channels, drag.id, channel.id, 'inside') === undefined) where = dropPosition(e, false)
-        if (dropParent(channels, drag.id, channel.id, where) === undefined) return
+        if (where === 'inside' && !allowed(channels, drag.id, 'inside')) where = dropPosition(e, false)
+        if (!allowed(channels, drag.id, where)) return
         e.preventDefault()
         e.stopPropagation()
         e.dataTransfer.dropEffect = 'move'
@@ -224,6 +232,32 @@ function useChannelDnd(channel: ChannelView) {
       },
     },
   }
+}
+
+/** Hidden from everyone but allowed roles and members. */
+function PrivateMark() {
+  const { t } = useTranslation()
+  return (
+    <span title={t('channels.private.badge')} className="flex shrink-0 items-center">
+      <Icon name="lock" size={10} />
+      <span className="sr-only">{t('channels.private.badge')}</span>
+    </span>
+  )
+}
+
+/** Channel kind icon; private channels get a small lock on it. */
+function ChannelIcon({ name, channel }: { name: IconName; channel: ChannelView }) {
+  const { t } = useTranslation()
+  if (!channel.private) return <Icon name={name} size={16} className="shrink-0 text-faint" />
+  return (
+    <span className="relative shrink-0 text-faint" title={t('channels.private.badge')}>
+      <Icon name={name} size={16} />
+      <span className="absolute -right-1 -bottom-1 rounded-sm bg-surface p-px">
+        <Icon name="lock" size={9} />
+      </span>
+      <span className="sr-only">{t('channels.private.badge')}</span>
+    </span>
+  )
 }
 
 function hintClass(hint: DropWhere | null): string {
@@ -284,6 +318,7 @@ function CategoryRow({ channel, collapsed }: { channel: ChannelView; collapsed: 
       >
         <Icon name={collapsed ? 'chevronRight' : 'chevronDown'} size={12} />
         <span className="truncate">{channel.name}</span>
+        {channel.private && <PrivateMark />}
       </button>
       {manage && (
         <IconButton
@@ -320,7 +355,7 @@ function TextChannelRow({ channel, indent }: { channel: ChannelView; indent: { p
           `flex items-center gap-2 rounded-md py-1.5 pr-2 text-sm ${isActive ? 'bg-surface-3 text-text' : unread ? 'text-text hover:bg-surface-2' : muted ? 'text-faint hover:bg-surface-2 hover:text-muted' : 'text-muted hover:bg-surface-2 hover:text-text'}`
         }
       >
-        <Icon name="hash" size={16} className="text-faint" />
+        <ChannelIcon name="hash" channel={channel} />
         <span className={`flex-1 truncate ${unread ? 'font-semibold' : ''}`}>{channel.name}</span>
         {muted && (
           <>
@@ -372,9 +407,11 @@ function ChannelMenu({
   const rs = useRealtime((s) => s.readStates[`c:${channel.id}`])
   const manage = hasPermission(channel.permissions, Permission.ManageChannels)
   const owner = channel.is_temporary && channel.owner_id === selfId
-  const reorder = hasPermission(perms, Permission.ManageChannels)
   const openModal = useUi.getState().openModal
   const channels = useRealtime.getState().channels
+  const up = computeStep(channels, channel.id, -1)
+  const down = computeStep(channels, channel.id, 1)
+  const reorder = manage && (canApplyMove(channels, up, perms) || canApplyMove(channels, down, perms))
   return (
     <Menu anchor={anchor} onClose={onClose} label={t('channels.menu', { name: channel.name })}>
       {channel.kind === 'text' && rs && rs.unread_count > 0 && <MenuItem icon="check" label={t('channels.markRead')} onSelect={() => markChannelRead(channel.id)} />}
@@ -385,8 +422,8 @@ function ChannelMenu({
       )}
       {reorder && (
         <>
-          <MenuItem icon="arrowUp" label={t('channels.moveUp')} disabled={!computeStep(channels, channel.id, -1)} onSelect={() => void applyMove(computeStep(channels, channel.id, -1))} />
-          <MenuItem icon="arrowDown" label={t('channels.moveDown')} disabled={!computeStep(channels, channel.id, 1)} onSelect={() => void applyMove(computeStep(channels, channel.id, 1))} />
+          <MenuItem icon="arrowUp" label={t('channels.moveUp')} disabled={!canApplyMove(channels, up, perms)} onSelect={() => void applyMove(up)} />
+          <MenuItem icon="arrowDown" label={t('channels.moveDown')} disabled={!canApplyMove(channels, down, perms)} onSelect={() => void applyMove(down)} />
         </>
       )}
       {channel.kind !== 'category' && (
@@ -481,7 +518,7 @@ function VoiceChannelItem({ channel, indent }: { channel: ChannelView; indent: {
         className={`flex w-full items-center gap-2 rounded-md py-1.5 pr-8 text-left text-sm disabled:opacity-50 ${current === channel.id ? 'bg-surface-3 text-text' : 'text-muted hover:bg-surface-2 hover:text-text'}`}
         aria-label={recording ? t('apps.podcaster.joinRecorded', { name: channel.name }) : t('voice.joinChannel', { name: channel.name })}
       >
-        <Icon name="volume" size={16} className="text-faint" />
+        <ChannelIcon name="volume" channel={channel} />
         <span className="flex-1 truncate">{channel.name}</span>
         <RecordingTag channelId={channel.id} />
         {channel.has_password && <Icon name="lock" size={12} className="text-faint" />}

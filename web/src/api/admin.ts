@@ -2,6 +2,7 @@
 
 import { request } from './http'
 import type { ISODate, Locale, PresencePreference, UUID } from './types'
+import type { Overwrite } from './chat'
 
 export type AccountStatus = 'active' | 'disabled' | 'pending_approval'
 
@@ -260,6 +261,12 @@ export function deleteAdminUser(id: string): Promise<void> {
 
 export function listRoles(): Promise<{ roles: AdminRole[]; permissions: PermissionInfo[] }> {
   return request('/api/admin/roles')
+}
+
+/** Overwrites of every channel the member can see, by channel id (MANAGE_ROLES). */
+export async function getChannelAccess(): Promise<Record<string, Overwrite[]>> {
+  const res = await request<{ overwrites: Record<string, Overwrite[]> }>('/api/admin/channel-access')
+  return res.overwrites
 }
 
 export interface RoleInput {

@@ -897,14 +897,32 @@ Effective permissions in a channel:
 ```
 base       = OR(permissions of all roles of the user)
 if base has ADMINISTRATOR: return ALL
-for the channel and each ancestor (root first):
+perms      = base
+for each ancestor and the channel itself (root first):
+    perms = (perms & ~everyone_overwrite.deny) | everyone_overwrite.allow
     deny  = OR(deny_bits  of role overwrites for the user's roles)
     allow = OR(allow_bits of role overwrites for the user's roles)
     perms = (perms & ~deny) | allow
     perms = (perms & ~user_overwrite.deny) | user_overwrite.allow
+perms = (perms & CHANNEL_SCOPED) | (base & ~CHANNEL_SCOPED)
+if guest: perms &= ~GUEST_FORBIDDEN ; if server-muted: perms &= ~(SPEAK|VIDEO|SCREEN_SHARE)
+if timed out: perms &= ~TIMEOUT_DENIED
 if not VIEW_CHANNEL: perms = 0
-if user.server_muted: perms &= ~SPEAK ; if guest: perms &= ~GUEST_FORBIDDEN
 ```
+
+`CHANNEL_SCOPED` are the bits overwrites can change: bits 17-30 plus
+`MANAGE_CHANNELS` and the moderation bits except `BAN_MEMBERS`. All other
+management bits are server-wide and come from the roles only. Allowing
+`MANAGE_CHANNELS` on a category delegates its channels (create, edit, sort,
+delete inside it); the top level and the AFK channel need it server-wide.
+
+An overwrite without role and user is the "everyone" overwrite (migration
+000015). A private channel or category is `everyone: deny VIEW_CHANNEL`
+plus `allow VIEW_CHANNEL` for the roles or members that may see it; roles
+created later stay locked out. Channel views carry `private` when the
+everyone overwrites hide the channel or one of its parents. Members can only
+change overwrite bits they hold in the channel and cannot remove their own
+VIEW_CHANNEL or MANAGE_CHANNELS there (administrators are exempt).
 
 Role hierarchy: a member can only kick/ban/mute/move users whose highest role
 position is lower than their own, and can only assign roles below their own.
