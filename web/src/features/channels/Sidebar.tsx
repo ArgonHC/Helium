@@ -25,6 +25,7 @@ import { useUi } from '../../stores/ui'
 import { useVoice } from '../../stores/voice'
 import { adminAccess } from '../admin/access'
 import { useAppAccess } from '../admin/useAppAccess'
+import { SharedChannelIcon } from '../federation/SharedChannel'
 import { NotificationMenu } from '../notifications/NotificationMenu'
 import { UserAvatar } from '../users/UserAvatar'
 import { UserMenu } from '../users/UserMenu'
@@ -357,6 +358,7 @@ function TextChannelRow({ channel, indent }: { channel: ChannelView; indent: { p
       >
         <ChannelIcon name="hash" channel={channel} />
         <span className={`flex-1 truncate ${unread ? 'font-semibold' : ''}`}>{channel.name}</span>
+        <SharedChannelIcon channel={channel} />
         {muted && (
           <>
             <Icon name="bellOff" size={14} className="text-faint" />

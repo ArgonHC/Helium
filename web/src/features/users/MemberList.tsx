@@ -12,7 +12,7 @@ import { BotTag, IconButton } from '../../components/ui'
 import { HomeServerTag } from '../federation/HomeServerTag'
 import { useMenu } from '../../components/useMenu'
 import { formatDateTime, roleColor } from '../../lib/format'
-import { displayName, timeoutEnd, useRealtime } from '../../stores/realtime'
+import { displayName, memberList, timeoutEnd, useRealtime } from '../../stores/realtime'
 import { useUi } from '../../stores/ui'
 import { colorRole, filterMembers, groupMembers, topRole } from './members'
 import { UserAvatar } from './UserAvatar'
@@ -55,7 +55,7 @@ export function MemberList() {
   const compact = useUi((s) => s.membersCompact)
   const layout = LAYOUTS[compact ? 'compact' : 'auto']
   const [query, setQuery] = useState('')
-  const list = useMemo(() => Object.values(users), [users])
+  const list = useMemo(() => memberList(users), [users])
   const filtered = useMemo(() => filterMembers(list, roles, query), [list, roles, query])
   const groups = useMemo(() => groupMembers(filtered, roles, t('members.online'), t('members.offline')), [filtered, roles, t])
   const online = list.filter((u) => u.presence !== 'offline').length

@@ -13,6 +13,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/apps/wowforever"
 	"github.com/ArgonHC/Helium/server/internal/channels"
 	"github.com/ArgonHC/Helium/server/internal/chat"
+	"github.com/ArgonHC/Helium/server/internal/fedchat"
 	"github.com/ArgonHC/Helium/server/internal/files"
 	"github.com/ArgonHC/Helium/server/internal/linkpreview"
 	"github.com/ArgonHC/Helium/server/internal/push"
@@ -62,7 +63,13 @@ func (a *App) InitRealtime(ctx context.Context) error {
 		Settings: a.Settings, Limiter: a.Limiter, Audit: a.Audit, Notifier: a.Push, Origins: []string{origin},
 		ServerVer: version.Version, Log: a.Log, ClientIP: a.clientIP, Apps: appHooks{a},
 	})
-	a.Chat.Publisher = a.Hub
+	a.SharedChannels = &fedchat.Service{
+		Store: a.Store, Fed: a.Federation, Chat: a.Chat, Channels: a.Channels, Files: a.Files, Settings: a.Settings,
+		Redis: a.Redis, Audit: a.Audit, Limiter: a.Limiter, Hub: a.Hub, Log: a.Log,
+	}
+	a.SharedChannels.Init()
+	a.Chat.Publisher = fedchat.Publisher{Publisher: a.Hub, S: a.SharedChannels}
+	a.Chat.Remote = a.SharedChannels
 	a.Raid.Voice = a.Hub
 	a.WoW.Publisher = a.Hub
 	a.Sounds.Voice = a.Hub
@@ -84,6 +91,9 @@ func (a *App) InitRealtime(ctx context.Context) error {
 		a.Log.Warn("recover recordings", "error", err)
 	}
 	a.Federation.SetPresence(a.Hub.OnlineCounts)
+	a.Federation.SetChannelSyncer(a.SharedChannels)
+	a.Federation.SetOnPeerGone(a.SharedChannels.PeerGone)
+	a.Federation.SetOnChange(func() { a.Hub.ChannelsChanged(context.Background()) })
 	a.Federation.SetOnRevoked(func(ids []string, reason string) {
 		for _, id := range ids {
 			a.Hub.DisconnectUser(id, reason)
@@ -133,6 +143,9 @@ func (h appHooks) Views() any { return h.a.Apps.Views() }
 func (a *App) closeRealtime() {
 	if a.Hub != nil {
 		a.Hub.Shutdown()
+	}
+	if a.SharedChannels != nil {
+		a.SharedChannels.Close()
 	}
 	if a.Podcaster != nil {
 		a.Podcaster.Shutdown()

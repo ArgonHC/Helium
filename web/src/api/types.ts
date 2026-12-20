@@ -57,6 +57,8 @@ export interface UserView {
   is_bot: boolean
   /** Server id of the user's home server for users of a trusted Helium server. */
   home_server_id?: UUID | null
+  /** An author from a shared channel of another server: no member of this server. */
+  is_remote?: boolean
   role_ids: UUID[]
   presence: Presence
   /** Set while the user is timed out. */
@@ -186,6 +188,18 @@ export interface ChannelView {
   /** Hidden from everyone except allowed roles and members (itself or through a parent). */
   private?: boolean
   permissions: number
+  /** Set for channels shared with other servers and for copies of their channels. */
+  federation?: ChannelFederation | null
+}
+
+/** How a text channel takes part in federation. */
+export interface ChannelFederation {
+  /** The server that owns the channel (copies only). */
+  host: { server_id: UUID; name: string } | null
+  /** False once the owning server stopped sharing it: the copy is read-only. */
+  available: boolean
+  /** Servers that receive this server's channel. */
+  servers: { server_id: UUID; name: string }[]
 }
 
 export interface AttachmentView {

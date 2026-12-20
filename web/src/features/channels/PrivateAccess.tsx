@@ -12,7 +12,7 @@ import type { ChannelKind } from '../../api/types'
 import { Checkbox, SelectField, Switch } from '../../components/form'
 import { IconButton } from '../../components/ui'
 import { roleColor } from '../../lib/format'
-import { displayName, useRealtime } from '../../stores/realtime'
+import { displayName, memberList, useRealtime } from '../../stores/realtime'
 import { allowsView, isPrivateList, setPrivate, setView, targetKey } from './access'
 
 export interface PrivateAccessProps {
@@ -32,7 +32,7 @@ export function PrivateAccess({ kind, value, onChange, adminRoles }: PrivateAcce
   const isAdminRole = (id: string) => hasPermission(adminRoles?.find((r) => r.id === id)?.permissions ?? 0, Permission.Administrator)
   const sorted = Object.values(roles).sort((a, b) => b.position - a.position)
   const members = value.filter((o) => o.user_id && allowsView(value, targetKey(o)))
-  const memberOptions = Object.values(users)
+  const memberOptions = memberList(users)
     .filter((u) => !u.is_bot && !allowsView(value, `u:${u.id}`))
     .sort((a, b) => displayName(a).localeCompare(displayName(b)))
     .slice(0, 300)

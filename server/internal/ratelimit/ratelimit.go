@@ -26,16 +26,19 @@ var (
 	UpdateCheck    = Limit{Rate: 1, Period: time.Minute, Burst: 1}
 	APIUser        = Limit{Rate: 300, Period: time.Minute, Burst: 100}
 	APIAnonymousIP = Limit{Rate: 120, Period: time.Minute, Burst: 60}
-	Refresh        = Limit{Rate: 30, Period: time.Minute, Burst: 30}
-	PasskeyBegin   = Limit{Rate: 20, Period: time.Minute, Burst: 20}
-	MessageSend    = Limit{Rate: 20, Period: 10 * time.Second, Burst: 10}
-	Reaction       = Limit{Rate: 30, Period: 10 * time.Second, Burst: 20}
-	Upload         = Limit{Rate: 30, Period: time.Minute, Burst: 10}
-	WSConnect      = Limit{Rate: 30, Period: time.Minute, Burst: 10}
-	WSMessage      = Limit{Rate: 600, Period: time.Minute, Burst: 120}
-	CallInvite     = Limit{Rate: 10, Period: time.Minute, Burst: 5}
-	LinkPreview    = Limit{Rate: 60, Period: time.Minute, Burst: 20}
-	Webhook        = Limit{Rate: 30, Period: time.Minute, Burst: 10}
+	// FederationIP limits requests of other servers for shared channels
+	// (signed; a busy channel causes several requests per message).
+	FederationIP = Limit{Rate: 1200, Period: time.Minute, Burst: 300}
+	Refresh      = Limit{Rate: 30, Period: time.Minute, Burst: 30}
+	PasskeyBegin = Limit{Rate: 20, Period: time.Minute, Burst: 20}
+	MessageSend  = Limit{Rate: 20, Period: 10 * time.Second, Burst: 10}
+	Reaction     = Limit{Rate: 30, Period: 10 * time.Second, Burst: 20}
+	Upload       = Limit{Rate: 30, Period: time.Minute, Burst: 10}
+	WSConnect    = Limit{Rate: 30, Period: time.Minute, Burst: 10}
+	WSMessage    = Limit{Rate: 600, Period: time.Minute, Burst: 120}
+	CallInvite   = Limit{Rate: 10, Period: time.Minute, Burst: 5}
+	LinkPreview  = Limit{Rate: 60, Period: time.Minute, Burst: 20}
+	Webhook      = Limit{Rate: 30, Period: time.Minute, Burst: 10}
 	// RecordingStart limits how often a member starts recordings (each
 	// start plays a tone to the whole channel).
 	RecordingStart = Limit{Rate: 6, Period: time.Minute, Burst: 3}

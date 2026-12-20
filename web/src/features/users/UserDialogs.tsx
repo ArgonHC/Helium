@@ -13,7 +13,7 @@ import { Alert, Button, Tag, TextField } from '../../components/ui'
 import { apiErrorText } from '../../i18n'
 import { formatDateTime, roleColor } from '../../lib/format'
 import { useCalls } from '../../stores/calls'
-import { displayName, useRealtime } from '../../stores/realtime'
+import { displayName, memberList, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import { HomeServerTag } from '../federation/HomeServerTag'
 import { openDirectMessage } from './actions'
@@ -42,8 +42,8 @@ export function ProfileDialog({ userId, onClose }: { userId: string; onClose: ()
     .filter((r) => r !== undefined)
     .sort((a, b) => b.position - a.position)
   const name = displayName(user)
-  const canMessage = !self && hasPermission(permissions, Permission.DirectMessages)
-  const canCall = !self && hasPermission(permissions, Permission.P2PCalls) && user.presence !== 'offline' && !inCall
+  const canMessage = !self && !user.is_remote && hasPermission(permissions, Permission.DirectMessages)
+  const canCall = !self && !user.is_remote && hasPermission(permissions, Permission.P2PCalls) && user.presence !== 'offline' && !inCall
 
   const message = () => {
     openDirectMessage(userId)
@@ -63,7 +63,7 @@ export function ProfileDialog({ userId, onClose }: { userId: string; onClose: ()
           <p className="text-sm text-muted">@{user.username}</p>
         </div>
         {user.status_text && <p className="text-sm">{user.status_text}</p>}
-        <p className="text-xs text-muted">{t(`presence.state.${user.presence}`)}</p>
+        <p className="text-xs text-muted">{user.is_remote ? t('federation.remoteUser') : t(`presence.state.${user.presence}`)}</p>
         {user.home_server_id && <HomeServerTag serverId={user.home_server_id} />}
         {(userRoles.length > 0 || user.is_guest) && (
           <div className="flex flex-wrap justify-center gap-1" aria-label={t('users.roles')}>
@@ -255,7 +255,7 @@ export function NewMessageDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const q = query.trim().toLowerCase()
-  const list = Object.values(users)
+  const list = memberList(users)
     .filter((u) => u.id !== selfId && (!q || u.username.toLowerCase().includes(q) || (u.display_name ?? '').toLowerCase().includes(q)))
     .sort((a, b) => Number(a.presence === 'offline') - Number(b.presence === 'offline') || displayName(a).localeCompare(displayName(b)))
     .slice(0, 50)

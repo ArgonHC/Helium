@@ -212,7 +212,12 @@ func requestMessage(method, path, sender, audience string, ts int64, nonce strin
 
 // responseMessage binds a response to the request it answers (by nonce).
 func responseMessage(status int, requestNonce string, ts int64, body []byte) []byte {
-	sum := sha256.Sum256(body)
+	return responseMessageDigest(status, requestNonce, ts, sha256.Sum256(body))
+}
+
+// responseMessageDigest is responseMessage for a body known by its SHA-256
+// hash (file downloads, which are signed before they are streamed).
+func responseMessageDigest(status int, requestNonce string, ts int64, sum [32]byte) []byte {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "helium-federation-v1 response\n%d\n%s\n%d\n%x", status, requestNonce, ts, sum)
 	return b.Bytes()
@@ -278,8 +283,24 @@ func SignResponse(key ed25519.PrivateKey, status int, requestNonce string, body 
 	return h
 }
 
+// SignResponseDigest returns the headers of a signed response whose body
+// has the given SHA-256 hash.
+func SignResponseDigest(key ed25519.PrivateKey, status int, requestNonce string, sum [32]byte, now time.Time) http.Header {
+	ts := now.Unix()
+	h := http.Header{}
+	h.Set(HeaderTimestamp, strconv.FormatInt(ts, 10))
+	h.Set(HeaderSignature, base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, responseMessageDigest(status, requestNonce, ts, sum))))
+	return h
+}
+
 // VerifyResponse checks the signature of a response from a peer.
 func VerifyResponse(key ed25519.PublicKey, status int, requestNonce string, h http.Header, body []byte, now time.Time) error {
+	return VerifyResponseDigest(key, status, requestNonce, h, sha256.Sum256(body), now)
+}
+
+// VerifyResponseDigest checks the signature of a response from a peer
+// whose body has the given SHA-256 hash.
+func VerifyResponseDigest(key ed25519.PublicKey, status int, requestNonce string, h http.Header, sum [32]byte, now time.Time) error {
 	ts, err := strconv.ParseInt(h.Get(HeaderTimestamp), 10, 64)
 	if err != nil {
 		return ErrBadSignature
@@ -288,7 +309,7 @@ func VerifyResponse(key ed25519.PublicKey, status int, requestNonce string, h ht
 		return ErrBadSignature
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(h.Get(HeaderSignature))
-	if err != nil || len(sig) != ed25519.SignatureSize || !ed25519.Verify(key, responseMessage(status, requestNonce, ts, body), sig) {
+	if err != nil || len(sig) != ed25519.SignatureSize || !ed25519.Verify(key, responseMessageDigest(status, requestNonce, ts, sum), sig) {
 		return ErrBadSignature
 	}
 	return nil

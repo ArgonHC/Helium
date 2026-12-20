@@ -12,7 +12,7 @@ import { SidebarToggle } from '../../components/SidebarToggle'
 import { Badge, Button, Logo, Tag } from '../../components/ui'
 import { useMenu } from '../../components/useMenu'
 import { formatRelative } from '../../lib/format'
-import { channelTree, channelVoiceStates, displayName, useRealtime, type ChannelNode } from '../../stores/realtime'
+import { channelTree, channelVoiceStates, displayName, memberList, useRealtime, type ChannelNode } from '../../stores/realtime'
 import { upcomingEvents, useEvents } from '../../stores/events'
 import { useUi } from '../../stores/ui'
 import { EventCard } from '../events/EventsView'
@@ -277,7 +277,7 @@ function OnlineCard() {
   const roles = useRealtime((s) => s.roles)
   const online = useMemo(
     () =>
-      groupMembers(Object.values(users), roles, '', '')
+      groupMembers(memberList(users), roles, '', '')
         .filter((g) => g.id !== 'offline')
         .flatMap((g) => g.members),
     [users, roles],

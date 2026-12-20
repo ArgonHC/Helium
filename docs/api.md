@@ -698,6 +698,85 @@ the status code, the request nonce, the timestamp and the body hash, so a
 sender only acts on answers of the peer it called. Redirects are never
 followed, and the peer's address must match the `url` it reports.
 
+## Shared channels
+
+Text channels can be shared between connected servers (federation peers
+with status `active`). Sharing does not depend on sign-in trust. The
+server that owns a channel (the host) keeps the authoritative copy; a server
+that accepts it (a subscriber) gets a local text channel of its own with the
+same message ids.
+
+- Members of the host write as usual. Every change of a message in a shared
+  channel gets a change number (`messages.share_seq`, set by a database
+  trigger under a per-channel advisory lock, so numbers follow commit
+  order). The host sends the current state of changed messages, in batches
+  of 50, to each subscriber that accepted the channel; a worker retries
+  failed deliveries every 30 seconds.
+- Members of a subscriber write in their copy. The subscriber checks its own
+  permissions and slow mode, forwards the message (with a UUIDv7 id chosen
+  by the subscriber) to the host, where the host's slow mode, word filter
+  and timeouts apply too, and stores it once the host accepted it. Edits, deletions and reactions are forwarded the same way. Errors of
+  the host (`timed_out`, `slowmode`, `rate_limited`, word filter, …) reach
+  the member unchanged; `502 shared_channel_host_unreachable` when the host
+  cannot be reached.
+- Authors of other servers become accounts with `account_status: remote`
+  (`is_remote: true` in the directory) that cannot sign in and are left out
+  of member lists, user counts and DM pickers. They are identified by their
+  home server and their id there, so every server maps a person to the same
+  account; signing in with federation later turns that account into a
+  normal one. Avatars and display names are copied.
+- Exchanged: messages, replies, edits, deletions, Unicode reactions,
+  attachments (copied as files of the receiving server) and mentions
+  (mapped to the local accounts). Custom emojis of one server appear as
+  `:name:` on the other; custom emoji reactions stay local and are refused
+  in copies. Pins, read state and notification settings stay on each server.
+- Moderation: moderators of the host delete any message and can time out
+  authors of other servers (their requests are then refused with
+  `timed_out`). Moderators of a subscriber delete messages of their own
+  members everywhere; other messages they delete only in their copy, and
+  those stay deleted there.
+- When the host stops sharing (or the connection is removed), the copy stays
+  readable but refuses new messages with `403 shared_channel_unavailable`.
+
+Channel views carry `federation`: null, or `{host: {server_id, name} | null,
+available, servers: [{server_id, name}]}`. `host` is set for copies;
+`servers` lists the subscribers of a channel of this server.
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| POST | `/api/admin/federation/peers/{id}/shares` | MANAGE_SERVER | `{channel_id}` → `201` share: offers a text channel of this server to the peer (`409 shared_channel_exists`, `409 federation_not_active`) |
+| DELETE | `/api/admin/federation/shares/{id}` | MANAGE_SERVER | Stops sharing; the peer keeps its copy read-only |
+| POST | `/api/admin/federation/links/{id}/accept` | MANAGE_SERVER | `{name, parent_id}` → link: creates the local copy with the host's latest 50 messages (`409 shared_channel_withdrawn`) |
+| POST | `/api/admin/federation/links/{id}/leave` | MANAGE_SERVER | Deletes the local copy and its messages; the offer stays and can be accepted again |
+
+`GET /api/admin/federation` also returns `shares: [{id, channel_id,
+channel_name, peer_id, subscribed, last_delivered_at, last_error,
+created_at}]` (`last_error`: a peer error state or an API error code) and
+`links: [{id, server_id, server_name, remote_channel_id, remote_name,
+remote_topic, offered, channel_id, accepted_at, created_at}]` (`offered:
+false` once the host stopped sharing; links that were never accepted then
+disappear).
+
+**Protocol.** The minute `sync` carries `channels: {offered: [{id, name,
+topic}], subscribed: [channel ids]}` in both directions: the channels a
+server offers to the peer and the peer channels it has accepted, so offers
+and subscriptions heal after lost requests. Users in messages are keys into
+a `users` map of `{server_id, user_id, username, display_name, is_bot,
+avatar}` (the home identity); a host only accepts authors whose `server_id`
+is the sending server. Files are `{id, name, mime_type, size, width,
+height, sha256}`.
+
+| Method | Path | Body → answer |
+|---|---|---|
+| POST | `/api/federation/v1/channels/subscribe` | `{channel_id}` → `{name, topic, history}` (the latest 50 messages); delivery starts after them |
+| POST | `/api/federation/v1/channels/unsubscribe` | `{channel_id}` |
+| POST | `/api/federation/v1/channels/events` | Host → subscriber: `{channel_id, users, messages: [{id, seq, author, author_name, content, reply_to_id, mentions_everyone, created_at, edited_at, deleted_at, attachments, reactions: [{emoji, users}]}]}` → `{applied}` |
+| POST | `/api/federation/v1/channels/send` | `{channel_id, id, author, users, content, reply_to_id, mentions_everyone, attachments}` → `{users, message}`; repeating an id returns the stored message |
+| POST | `/api/federation/v1/channels/edit` | `{channel_id, id, author, users, content, mentions_everyone}` |
+| POST | `/api/federation/v1/channels/delete` | `{channel_id, id, actor, users}`: only messages of the sender's own members |
+| POST | `/api/federation/v1/channels/react` | `{channel_id, id, user, users, emoji, add}` |
+| POST | `/api/federation/v1/files` | `{id}` → file content. Only attachments of channels shared with the caller, avatars of their authors and attachments the caller forwarded (10 minutes). The answer is signed over the file's SHA-256 instead of the body hash |
+
 ## Files
 
 | Method | Path | Body / Response |

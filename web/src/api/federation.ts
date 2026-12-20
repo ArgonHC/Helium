@@ -59,9 +59,41 @@ export interface ServerIdentity {
   fingerprint: string
 }
 
+/** A channel of this server shared with another server. */
+export interface ChannelShare {
+  id: UUID
+  channel_id: UUID
+  channel_name: string
+  peer_id: UUID
+  /** The other server accepted the channel and receives its messages. */
+  subscribed: boolean
+  last_delivered_at: ISODate | null
+  /** Why the last delivery failed (a peer error or an API error code). */
+  last_error: string | null
+  created_at: ISODate
+}
+
+/** A channel another server offers, and its local copy once accepted. */
+export interface ChannelLink {
+  id: UUID
+  server_id: UUID
+  server_name: string
+  remote_channel_id: UUID
+  remote_name: string
+  remote_topic: string | null
+  /** False once the other server stopped sharing it (the copy stays readable). */
+  offered: boolean
+  /** The local copy (null until accepted). */
+  channel_id: UUID | null
+  accepted_at: ISODate | null
+  created_at: ISODate
+}
+
 export interface FederationOverview {
   server: ServerIdentity
   peers: FederationPeer[]
+  shares: ChannelShare[]
+  links: ChannelLink[]
 }
 
 export interface PeerPreview {
@@ -120,6 +152,27 @@ export function refreshPeer(id: UUID, fingerprint = ''): Promise<RefreshResult> 
 
 export function removePeer(id: UUID): Promise<void> {
   return request(`/api/admin/federation/peers/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export function shareChannel(peerId: UUID, channelId: UUID): Promise<ChannelShare> {
+  return request<ChannelShare>(`/api/admin/federation/peers/${encodeURIComponent(peerId)}/shares`, {
+    method: 'POST',
+    body: { channel_id: channelId },
+  })
+}
+
+export function unshareChannel(shareId: UUID): Promise<void> {
+  return request(`/api/admin/federation/shares/${encodeURIComponent(shareId)}`, { method: 'DELETE' })
+}
+
+/** Creates the local copy of an offered channel. */
+export function acceptChannel(linkId: UUID, input: { name: string; parent_id: UUID | null }): Promise<ChannelLink> {
+  return request<ChannelLink>(`/api/admin/federation/links/${encodeURIComponent(linkId)}/accept`, { method: 'POST', body: { ...input } })
+}
+
+/** Deletes the local copy; the offer stays and can be accepted again. */
+export function leaveChannel(linkId: UUID): Promise<void> {
+  return request(`/api/admin/federation/links/${encodeURIComponent(linkId)}/leave`, { method: 'POST' })
 }
 
 export function getAuthorizeInfo(server: string, state: string): Promise<AuthorizeInfo> {

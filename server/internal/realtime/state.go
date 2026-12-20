@@ -35,6 +35,9 @@ type UserView struct {
 	Presence     string   `json:"presence"`
 	// TimeoutUntil is set while the user is timed out.
 	TimeoutUntil *time.Time `json:"timeout_until"`
+	// IsRemote marks users of another server who are known here only as
+	// authors in shared channels (they cannot sign in here).
+	IsRemote bool `json:"is_remote"`
 }
 
 // activeTimeout hides timeouts that have passed but are not cleared yet.
@@ -151,7 +154,7 @@ func (h *Hub) directoryUser(u *store.User, presence string) UserView {
 		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, AvatarURL: h.avatarURL(u.AvatarFileID),
 		StatusText: u.StatusText, SocialLinks: nonNilLinks(u.SocialLinks), IsGuest: u.IsGuest, IsBot: u.IsBot, HomeServerID: u.HomeServerID,
 		RoleIDs: ids, Presence: presence,
-		TimeoutUntil: activeTimeout(u.TimeoutUntil),
+		TimeoutUntil: activeTimeout(u.TimeoutUntil), IsRemote: u.AccountStatus == store.StatusRemote,
 	}
 }
 
@@ -172,6 +175,7 @@ func (h *Hub) Directory(ctx context.Context) ([]UserView, error) {
 			ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, AvatarURL: h.avatarURL(u.AvatarFileID),
 			StatusText: u.StatusText, SocialLinks: nonNilLinks(u.SocialLinks), IsGuest: u.IsGuest, IsBot: u.IsBot, HomeServerID: u.HomeServerID,
 			RoleIDs: u.RoleIDs, Presence: presenceFor(h.users[u.ID]), TimeoutUntil: activeTimeout(u.TimeoutUntil),
+			IsRemote: u.IsRemote,
 		}
 		if out[i].RoleIDs == nil {
 			out[i].RoleIDs = []string{}

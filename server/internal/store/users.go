@@ -168,7 +168,7 @@ func (s *Store) ListUsers(ctx context.Context, f UserFilter) ([]UserWithRoles, i
 		f.Limit = 50
 	}
 	where := `WHERE ($1 = '' OR u.username ILIKE '%' || $1 || '%' OR u.display_name ILIKE '%' || $1 || '%' OR u.email ILIKE '%' || $1 || '%')
-		AND ($2 = '' OR u.account_status = $2)
+		AND (u.account_status = $2 OR ($2 = '' AND u.account_status <> 'remote'))
 		AND ($3 = '' OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id::text = $3))`
 	query := escapeLike(f.Query)
 	var total int
@@ -325,10 +325,11 @@ func (s *Store) ExpireGuests(ctx context.Context) ([]string, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// CountUsers returns the number of user accounts.
+// CountUsers returns the number of user accounts (without users of other
+// servers known only from shared channels).
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
 	var n int
-	err := s.q.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&n)
+	err := s.q.QueryRow(ctx, `SELECT count(*) FROM users WHERE account_status <> 'remote'`).Scan(&n)
 	return n, mapErr(err)
 }
 

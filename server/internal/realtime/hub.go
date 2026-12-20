@@ -401,6 +401,11 @@ func (h *Hub) UserChanged(ctx context.Context, userID string) {
 		h.DisconnectUser(userID, "account_unavailable")
 		return
 	}
+	if u.AccountStatus == store.StatusRemote {
+		// Authors from shared channels have no connections here.
+		h.PublishAll("user.updated", h.directoryUser(u, PresenceOffline))
+		return
+	}
 	if u.AccountStatus != store.StatusActive {
 		h.DisconnectUser(userID, "account_disabled")
 		return

@@ -14,7 +14,7 @@ import { Icon, type IconName } from '../../components/icons'
 import { DataTable, type Column } from '../../components/Table'
 import { Alert, Button, IconButton } from '../../components/ui'
 import { apiErrorText } from '../../i18n'
-import { channelTree, displayName, useRealtime, type ChannelNode } from '../../stores/realtime'
+import { channelTree, displayName, memberList, useRealtime, type ChannelNode } from '../../stores/realtime'
 import { useUi } from '../../stores/ui'
 import { useAdminRoles } from '../../features/admin/useAdminRoles'
 import { canView, channelPermissions, subjectOf, targetKey, type AccessSubject } from '../../features/channels/access'
@@ -166,7 +166,7 @@ function Channels() {
     },
   ]
 
-  const members = Object.values(users)
+  const members = memberList(users)
     .filter((u) => !u.is_bot)
     .sort((a, b) => displayName(a).localeCompare(displayName(b)))
     .map((u) => ({ value: u.id, label: displayName(u) }))

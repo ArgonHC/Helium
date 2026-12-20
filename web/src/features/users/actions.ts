@@ -35,12 +35,16 @@ export function moderationRights(userId: string): ModerationRights {
   const vs = rt.voice[userId]
   const channelPerms = vs ? (rt.channels[vs.channel_id]?.permissions ?? 0) : 0
   const self = userId === rt.selfId
+  // Authors from other servers' shared channels have no account here to
+  // kick, ban or manage; a timeout keeps them from writing in this
+  // server's shared channels.
+  const remote = !!rt.users[userId]?.is_remote
   const can = (perms: number, bit: number) => !self && hasPermission(perms, bit)
   return {
-    kick: can(base, Permission.KickMembers),
-    ban: can(base, Permission.BanMembers),
+    kick: !remote && can(base, Permission.KickMembers),
+    ban: !remote && can(base, Permission.BanMembers),
     timeout: can(base, Permission.MuteMembers),
-    manageUsers: can(base, Permission.ManageUsers),
+    manageUsers: !remote && can(base, Permission.ManageUsers),
     mute: !!vs && can(channelPerms, Permission.MuteMembers),
     deafen: !!vs && can(channelPerms, Permission.DeafenMembers),
     move: !!vs && can(channelPerms, Permission.MoveMembers),

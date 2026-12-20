@@ -72,7 +72,7 @@ export function switcherItems(s: Source): SwitcherItem[] {
   }
 
   const people = Object.values(s.users)
-    .filter((u) => u.id !== s.selfId && !withDm.has(u.id))
+    .filter((u) => u.id !== s.selfId && !u.is_remote && !withDm.has(u.id))
     .sort((a, b) => displayName(a).localeCompare(displayName(b)))
   for (const u of people) {
     items.push({
