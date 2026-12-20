@@ -287,6 +287,7 @@ func (a *API) Router() http.Handler {
 			r.With(a.require(rbac.ManageRoles)).Post("/roles", a.adminCreateRole)
 			r.With(a.require(rbac.ManageRoles)).Patch("/roles/{id}", a.adminUpdateRole)
 			r.With(a.require(rbac.ManageRoles)).Delete("/roles/{id}", a.adminDeleteRole)
+			r.With(a.require(rbac.ManageRoles)).Get("/channel-access", a.adminChannelAccess)
 
 			r.With(a.require(rbac.ManageInvites)).Get("/invites", a.adminListInvites)
 			r.With(a.require(rbac.ManageInvites)).Post("/invites", a.adminCreateInvite)

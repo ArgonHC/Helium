@@ -30,7 +30,7 @@ export function GlobalModals() {
     case 'createChannel':
       return <ChannelDialog key={key} parentId={modal.parentId} kind={modal.channelKind} temporary={modal.temporary} onClose={close} />
     case 'editChannel':
-      return <ChannelDialog key={key} channelId={modal.channelId} onClose={close} />
+      return <ChannelDialog key={key} channelId={modal.channelId} tab={modal.tab} onClose={close} />
     case 'deleteChannel':
       return <DeleteChannelDialog key={key} channelId={modal.channelId} onClose={close} />
     case 'switcher':

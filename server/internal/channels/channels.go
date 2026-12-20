@@ -68,20 +68,34 @@ func (s *Service) Reload(ctx context.Context) error {
 	ow := map[string][]rbac.Overwrite{}
 	raw := map[string][]store.ChannelOverwrite{}
 	for _, o := range ows {
-		x := rbac.Overwrite{Allow: rbac.Permissions(o.Allow), Deny: rbac.Permissions(o.Deny)}
-		if o.RoleID != nil {
-			x.RoleID = *o.RoleID
-		}
-		if o.UserID != nil {
-			x.UserID = *o.UserID
-		}
-		ow[o.ChannelID] = append(ow[o.ChannelID], x)
+		ow[o.ChannelID] = append(ow[o.ChannelID], overwriteOf(o))
 		raw[o.ChannelID] = append(raw[o.ChannelID], o)
 	}
 	s.mu.Lock()
 	s.channels, s.overwrites, s.raw = chans, ow, raw
 	s.mu.Unlock()
 	return nil
+}
+
+// overwriteOf converts a stored overwrite; without role and user it applies
+// to everyone.
+func overwriteOf(o store.ChannelOverwrite) rbac.Overwrite {
+	x := rbac.Overwrite{Allow: rbac.Permissions(o.Allow), Deny: rbac.Permissions(o.Deny)}
+	if o.RoleID != nil {
+		x.RoleID = *o.RoleID
+	}
+	if o.UserID != nil {
+		x.UserID = *o.UserID
+	}
+	return x
+}
+
+func toRBAC(list []store.ChannelOverwrite) []rbac.Overwrite {
+	out := make([]rbac.Overwrite, len(list))
+	for i, o := range list {
+		out[i] = overwriteOf(o)
+	}
+	return out
 }
 
 // Get returns a copy of a channel.
@@ -151,6 +165,44 @@ func (s *Service) Permissions(sub Subject, channelID string) rbac.Permissions {
 		return 0
 	}
 	return rbac.InChannel(sub.rbac(), sub.UserID, levels)
+}
+
+// PermissionsWith returns the permissions a subject would have in a channel
+// if its own overwrites were replaced by list (the ancestors keep theirs).
+// It answers "would this change lock me out?" before saving.
+func (s *Service) PermissionsWith(sub Subject, channelID string, list []store.ChannelOverwrite) rbac.Permissions {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	levels, ok := s.levels(channelID)
+	if !ok {
+		return 0
+	}
+	levels[len(levels)-1] = rbac.ChannelLevel{Overwrites: toRBAC(list)}
+	return rbac.InChannel(sub.rbac(), sub.UserID, levels)
+}
+
+// Private reports whether the everyone overwrites hide a channel, itself or
+// through one of its parents.
+func (s *Service) Private(channelID string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	levels, ok := s.levels(channelID)
+	return ok && rbac.HiddenFromEveryone(levels)
+}
+
+// Ancestors returns the parents of a channel, root first.
+func (s *Service) Ancestors(channelID string) []store.Channel {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []store.Channel
+	c, ok := s.channels[channelID]
+	for depth := 0; ok && c.ParentID != nil && depth < 16; depth++ {
+		c, ok = s.channels[*c.ParentID]
+		if ok {
+			out = append([]store.Channel{*c}, out...)
+		}
+	}
+	return out
 }
 
 // Can reports whether a subject has all given permissions in a channel.

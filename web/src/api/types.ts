@@ -183,6 +183,8 @@ export interface ChannelView {
   force_push_to_talk: boolean
   slowmode_seconds: number
   retention_days: number | null
+  /** Hidden from everyone except allowed roles and members (itself or through a parent). */
+  private?: boolean
   permissions: number
 }
 

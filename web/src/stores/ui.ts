@@ -13,7 +13,7 @@ export type Modal =
   | { kind: 'timeout'; userId: string }
   | { kind: 'move'; userId: string }
   | { kind: 'createChannel'; parentId: string | null; channelKind?: ChannelKind; temporary?: boolean }
-  | { kind: 'editChannel'; channelId: string }
+  | { kind: 'editChannel'; channelId: string; tab?: 'general' | 'voice' | 'permissions' }
   | { kind: 'deleteChannel'; channelId: string }
   | { kind: 'switcher' }
   | { kind: 'shortcuts' }

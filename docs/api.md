@@ -262,6 +262,7 @@ log.
 | POST | `/roles` | MANAGE_ROLES | `{name, description?, permissions, position, color?, hoist?, mentionable?}` |
 | PATCH | `/roles/{id}` | MANAGE_ROLES | Same fields, all optional; `clear_color: true` removes the color |
 | DELETE | `/roles/{id}` | MANAGE_ROLES | Built-in roles cannot be deleted |
+| GET | `/channel-access` | MANAGE_ROLES | `{overwrites: {channel_id: [Overwrite]}}` for every channel the caller can see (access overview) |
 | GET | `/invites[?all=1]` | MANAGE_INVITES | Active (or all) invites |
 | POST | `/invites` | MANAGE_INVITES | `{label?, role_id?, creates_guest?, guest_ttl_hours?, max_uses?, expires_in_hours?}` → `201 {invite: {…, code, url}}` (code shown once; only its hash is stored) |
 | DELETE | `/invites/{id}` | MANAGE_INVITES | Revoke |
@@ -387,22 +388,32 @@ values remove a platform. Values are validated and stored in canonical form
 ## Channels (`/api/channels`)
 
 Channels are `category`, `text` or `voice`. Categories are top level; other
-channels can be nested below a category or another channel (sub-channels,
-depth ≤ 8). A channel is visible if the user has VIEW_CHANNEL in it and in
-all its parents. Every channel view carries the viewer's effective
-`permissions` in that channel.
+channels can be nested below a category or another voice channel
+(sub-channels, depth ≤ 8). A channel is visible if the user has VIEW_CHANNEL
+in it and in all its parents. Every channel view carries the viewer's
+effective `permissions` in that channel and `private: true` when the
+"everyone" overwrites hide it (itself or through a parent), see
+[architecture 8.4](architecture.md#84-authorization-rbac).
+
+MANAGE_CHANNELS can be allowed per category or channel: such members create,
+edit, sort and delete channels there, but not at the top level and not the
+AFK flag (both need it server-wide).
 
 | Method | Path | Permission | Body / Response |
 |---|---|---|---|
 | GET | `/api/channels` | – | `{channels: [ChannelView]}` (visible tree) |
-| POST | `/api/channels` | MANAGE_CHANNELS (in the parent, or server-wide for top level); temporary: CREATE_TEMP_CHANNELS | ChannelRequest → `201 ChannelView` |
+| POST | `/api/channels` | MANAGE_CHANNELS (in the parent, or server-wide for top level and `is_afk`); temporary: CREATE_TEMP_CHANNELS | ChannelRequest → `201 ChannelView` |
 | GET | `/api/channels/{id}` | visible | ChannelView |
-| PATCH | `/api/channels/{id}` | MANAGE_CHANNELS, or owner of a temporary channel | ChannelRequest (all optional) → ChannelView |
-| DELETE | `/api/channels/{id}` | MANAGE_CHANNELS, or owner of a temporary channel | 204; sub-channels are deleted too |
-| PUT | `/api/channels/positions` | MANAGE_CHANNELS | `{items: [{id, parent_id, position}]}` (drag and drop) → 204 |
-| GET | `/api/channels/{id}/overwrites` | MANAGE_CHANNELS in the channel | `{overwrites: [{role_id \| user_id, allow, deny}]}` |
-| PUT | `/api/channels/{id}/overwrites` | MANAGE_CHANNELS in the channel and MANAGE_ROLES | Same shape, replaces all overwrites (max 100). Server-management bits are rejected; nobody can allow bits they do not have |
+| PATCH | `/api/channels/{id}` | MANAGE_CHANNELS, or owner of a temporary channel; a new parent needs MANAGE_CHANNELS there (server-wide for the top level); `is_afk` needs it server-wide | ChannelRequest (all optional) → ChannelView |
+| DELETE | `/api/channels/{id}` | MANAGE_CHANNELS in the channel and every channel below it (`403 channel_subtree` otherwise), or owner of a temporary channel | 204; sub-channels are deleted too |
+| PUT | `/api/channels/positions` | MANAGE_CHANNELS in every listed channel; a channel that changes its parent also needs it in the new parent (server-wide for the top level) | `{items: [{id, parent_id, position}]}` (drag and drop) → 204. Text channels cannot contain channels, categories cannot be nested (422) |
+| GET | `/api/channels/{id}/overwrites` | MANAGE_CHANNELS in the channel | `{overwrites: [Overwrite], inherited: [{channel_id, name, kind, overwrites: [Overwrite]}]}`; `inherited` lists the parents, root first |
+| PUT | `/api/channels/{id}/overwrites` | MANAGE_CHANNELS in the channel and MANAGE_ROLES | `{overwrites: [Overwrite]}` replaces all overwrites (max 100, one per target, empty ones are dropped) → 204. Only channel-scoped bits (17-30, MANAGE_CHANNELS and the moderation bits except BAN_MEMBERS) are accepted (422 otherwise). Non-administrators can only change bits they hold in the channel (`403 permission_escalation`) and cannot take VIEW_CHANNEL or MANAGE_CHANNELS away from themselves (`400 self_lockout`) |
 | GET | `/api/channels/{id}/voice` | visible | `{voice_states: [VoiceState]}` |
+
+Overwrite: `{role_id, allow, deny}`, `{user_id, allow, deny}` or
+`{everyone: true, allow, deny}` (applies to every member before the role and
+member overwrites of the same channel).
 
 ChannelRequest: `{kind, name, parent_id?, topic?, position?, temporary?,
 is_afk?, max_participants? (1-1000), password? ("" removes it), audio_bitrate?

@@ -65,6 +65,84 @@ func TestInChannel(t *testing.T) {
 	}
 }
 
+func TestInChannelEveryone(t *testing.T) {
+	raider := Role{ID: "raider", Permissions: 0, Position: 200}
+	private := []ChannelLevel{{Overwrites: []Overwrite{
+		{Deny: ViewChannel},
+		{RoleID: "raider", Allow: ViewChannel},
+	}}}
+	if InChannel(Subject{Roles: []Role{user}}, "u1", private) != 0 {
+		t.Fatal("everyone deny must hide the channel from plain members")
+	}
+	if !InChannel(Subject{Roles: []Role{user, raider}}, "u1", private).Has(ViewChannel | SendMessages) {
+		t.Fatal("a role allow must beat the everyone deny")
+	}
+	if InChannel(Subject{Roles: []Role{mod}}, "u2", private) != 0 {
+		t.Fatal("moderators without an allowing role must not see the channel")
+	}
+	withUser := []ChannelLevel{{Overwrites: append(private[0].Overwrites, Overwrite{UserID: "u3", Allow: ViewChannel})}}
+	if !InChannel(Subject{Roles: []Role{user}}, "u3", withUser).Has(ViewChannel) {
+		t.Fatal("a user allow must beat the everyone deny")
+	}
+	// A role deny beats the everyone allow, because roles apply after it.
+	open := []ChannelLevel{{Overwrites: []Overwrite{{Allow: SendMessages}, {RoleID: "guest", Deny: SendMessages}}}}
+	if InChannel(Subject{Roles: []Role{guest}}, "u4", open).Has(SendMessages) {
+		t.Fatal("a role deny must beat the everyone allow")
+	}
+	if InChannel(Subject{Roles: []Role{admin}}, "u5", private) != All {
+		t.Fatal("administrators always see everything")
+	}
+}
+
+func TestInChannelScopedManagement(t *testing.T) {
+	lead := Role{ID: "lead", Permissions: 0, Position: 300}
+	s := Subject{Roles: []Role{user, lead}}
+	delegated := []ChannelLevel{{Overwrites: []Overwrite{{RoleID: "lead", Allow: ManageChannels | MoveMembers | ManageMessages}}}}
+	p := InChannel(s, "u1", delegated)
+	if !p.Has(ManageChannels) || !p.Has(MoveMembers) || !p.Has(ManageMessages) {
+		t.Fatal("channel overwrites must grant channel-bound management")
+	}
+	if p.Has(ManageRoles) || p.Has(BanMembers) {
+		t.Fatal("server-wide permissions must not be granted per channel")
+	}
+	// Moderators lose channel-bound rights where they are denied, but keep
+	// the server-wide ones.
+	denied := []ChannelLevel{{Overwrites: []Overwrite{{RoleID: "mod", Deny: MoveMembers | ManageMessages | BanMembers}}}}
+	p = InChannel(Subject{Roles: []Role{mod}}, "u2", denied)
+	if p.Has(MoveMembers) || p.Has(ManageMessages) {
+		t.Fatal("channel overwrites must be able to deny channel-bound moderation")
+	}
+	if !p.Has(BanMembers) {
+		t.Fatal("server-wide permissions must not be denied per channel")
+	}
+	// The channel inherits the category grant; a deeper deny removes it.
+	nested := append(delegated, ChannelLevel{Overwrites: []Overwrite{{RoleID: "lead", Deny: ManageChannels}}})
+	if InChannel(s, "u1", nested).Has(ManageChannels) {
+		t.Fatal("a sub-channel deny must override the category grant")
+	}
+}
+
+func TestHiddenFromEveryone(t *testing.T) {
+	privateCat := ChannelLevel{Overwrites: []Overwrite{{Deny: ViewChannel}, {RoleID: "x", Allow: ViewChannel}}}
+	openChild := ChannelLevel{Overwrites: []Overwrite{{Allow: ViewChannel}}}
+	plain := ChannelLevel{}
+	if HiddenFromEveryone([]ChannelLevel{plain, plain}) {
+		t.Fatal("channels without everyone overwrites are public")
+	}
+	if !HiddenFromEveryone([]ChannelLevel{privateCat}) {
+		t.Fatal("everyone deny makes the channel private")
+	}
+	if !HiddenFromEveryone([]ChannelLevel{privateCat, plain}) {
+		t.Fatal("channels in a private category are private")
+	}
+	if !HiddenFromEveryone([]ChannelLevel{privateCat, openChild}) {
+		t.Fatal("an allow below a hidden category cannot reveal the channel")
+	}
+	if HiddenFromEveryone([]ChannelLevel{openChild}) {
+		t.Fatal("an everyone allow alone is public")
+	}
+}
+
 func TestHierarchy(t *testing.T) {
 	if !CanManage([]Role{mod}, []Role{user}) || CanManage([]Role{mod}, []Role{mod}) || CanManage([]Role{user}, []Role{mod}) {
 		t.Fatal("hierarchy check failed")
