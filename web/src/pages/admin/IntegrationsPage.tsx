@@ -1,6 +1,7 @@
 // Integrations: incoming webhooks (other services post into a channel by
-// URL) and bot accounts (scripts use the REST API with a token). URLs and
-// tokens are shown once, when created or reset.
+// URL), bot accounts (scripts use the REST API with a token) and push
+// credentials for the mobile apps. URLs and tokens are shown once, when
+// created or reset.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
@@ -29,6 +30,7 @@ import { formatDateTime } from '../../lib/format'
 import { displayName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import { AdminPage, SectionGuard } from './AdminLayout'
+import { MobilePushSection } from './MobilePushSection'
 
 const WEBHOOKS_KEY = ['admin', 'webhooks']
 const BOTS_KEY = ['admin', 'bots']
@@ -477,6 +479,7 @@ export function IntegrationsPage() {
       <AdminPage title={t('admin.sections.integrations')} description={t('admin.integrations.description')}>
         <WebhooksSection />
         <BotsSection />
+        <MobilePushSection />
       </AdminPage>
     </SectionGuard>
   )

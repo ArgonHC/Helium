@@ -105,6 +105,17 @@ export function stopRealtime(): void {
 
 onSessionTeardown(stopRealtime)
 
+/**
+ * Closes the connection while a mobile app is in the background and reopens
+ * it on return. The server pushes notifications only to users without a
+ * live connection, so the phone's push service takes over meanwhile.
+ */
+export function pauseRealtime(paused: boolean): void {
+  if (!started) return
+  if (paused) socket.stop()
+  else socket.start()
+}
+
 /** Reports idle presence after 10 minutes without input. */
 const IDLE_AFTER_MS = 10 * 60_000
 let idle = false

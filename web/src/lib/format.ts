@@ -76,8 +76,19 @@ export function parseColor(value: string): number | null {
 /** Short summary of a user agent string for session lists. */
 export function describeUserAgent(ua: string | null | undefined): string {
   if (!ua) return '–'
-  const browser =
-    /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : null
+  const browser = /HeliumApp\//.test(ua)
+    ? 'Helium app'
+    : /Edg\//.test(ua)
+      ? 'Edge'
+      : /OPR\//.test(ua)
+        ? 'Opera'
+        : /Firefox\//.test(ua)
+          ? 'Firefox'
+          : /Chrome\//.test(ua)
+            ? 'Chrome'
+            : /Safari\//.test(ua)
+              ? 'Safari'
+              : null
   const os = /Windows/.test(ua)
     ? 'Windows'
     : /Android/.test(ua)

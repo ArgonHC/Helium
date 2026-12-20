@@ -156,12 +156,12 @@ export function LoginPage() {
             </Button>
           )}
           {config.data?.oidc && (
-            <Button variant="secondary" block disabled={!!busy} onClick={startOidc}>
+            <Button variant="secondary" block disabled={!!busy} onClick={() => void startOidc()}>
               {t('auth.login.oidc', { name: config.data.oidc.name })}
             </Button>
           )}
           {federated.map((s) => (
-            <Button key={s.id} variant="secondary" block disabled={!!busy} onClick={() => startFederatedLogin(s.id)} title={s.url}>
+            <Button key={s.id} variant="secondary" block disabled={!!busy} onClick={() => void startFederatedLogin(s.id)} title={s.url}>
               <Icon name="globe" size={16} />
               {t('auth.login.federated', { name: s.name })}
             </Button>

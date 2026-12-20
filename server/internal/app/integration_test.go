@@ -295,7 +295,8 @@ func TestIntegration(t *testing.T) {
 	if r.body["android"] != false || r.body["ios"] != false {
 		t.Fatalf("native push status = %v", r.body)
 	}
-	fcmToken := "fcm-token_" + strings.Repeat("x", 140)
+	// FCM tokens are case-sensitive (unlike hex APNs tokens).
+	fcmToken := "fcm-Token_" + strings.Repeat("Xy", 70)
 	user.expect(user.do("POST", "/api/push/devices", map[string]any{"platform": "android", "token": "short"}), 422, "invalid device token")
 	user.expect(user.do("POST", "/api/push/devices", map[string]any{"platform": "windows", "token": fcmToken}), 422, "unknown platform")
 	user.expect(user.do("POST", "/api/push/devices", map[string]any{"platform": "android", "token": fcmToken}), 204, "register device")
@@ -310,8 +311,12 @@ func TestIntegration(t *testing.T) {
 	}
 	admin.expect(admin.do("PUT", "/api/admin/push", map[string]any{"fcm_service_account": `{"type":"service_account"}`}), 422, "invalid service account")
 	user.expect(user.do("DELETE", "/api/push/devices", map[string]any{"token": strings.Repeat("ab", 32)}), 204, "unregister iOS device")
-	if devs, _ := a.Store.PushDevices(ctx, alice); len(devs) != 1 || devs[0].Platform != "android" {
+	if devs, _ := a.Store.PushDevices(ctx, alice); len(devs) != 1 || devs[0].Platform != "android" || devs[0].Token != fcmToken {
 		t.Fatalf("push devices after removal = %+v", devs)
+	}
+	user.expect(user.do("DELETE", "/api/push/devices", map[string]any{"token": fcmToken}), 204, "unregister Android device")
+	if n, _ := a.Store.PushDevices(ctx, alice); len(n) != 0 {
+		t.Fatalf("push devices after removing Android = %+v", n)
 	}
 
 	// --- Incoming webhooks and bot accounts.

@@ -27,6 +27,7 @@ import { Icon } from '../../components/icons'
 import { Alert, Button, EmptyState, IconButton, Spinner, Tag, TextField } from '../../components/ui'
 import { apiErrorText } from '../../i18n'
 import { describeUserAgent, formatDateTime, sessionMethodKey } from '../../lib/format'
+import { beforeExternalNavigation } from '../../native'
 import { useSession } from '../../stores/session'
 import { toast } from '../../stores/toasts'
 import { useAuthConfig } from '../../pages/auth/useAuthConfig'
@@ -326,6 +327,7 @@ function IdentitiesSection() {
           onClose={() => setLinking(false)}
           onConfirm={async (reauth) => {
             const url = await linkIdentity(reauth)
+            await beforeExternalNavigation()
             window.location.assign(url)
           }}
         />

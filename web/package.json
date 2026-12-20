@@ -20,8 +20,13 @@
     "brand": "node scripts/export-brand.mjs"
   },
   "dependencies": {
+    "@capacitor/app": "9.0.2",
+    "@capacitor/core": "9.2.0",
+    "@capacitor/local-notifications": "9.0.1",
+    "@capacitor/push-notifications": "9.0.2",
     "@sapphi-red/web-noise-suppressor": "0.4.2",
     "@tanstack/react-query": "5.108.7",
+    "@tauri-apps/api": "2.13.0",
     "emojibase-data": "^18.0.0",
     "i18next": "27.2.13",
     "qrcode": "1.5.4",

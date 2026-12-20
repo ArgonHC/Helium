@@ -435,7 +435,11 @@ func (s *Service) RegisterDevice(ctx context.Context, userID string, sessionID *
 
 // UnregisterDevice removes a device token of a user.
 func (s *Service) UnregisterDevice(ctx context.Context, userID, token string) error {
-	return s.store.DeletePushDevice(ctx, userID, strings.ToLower(token))
+	// APNs tokens are stored in lower case; FCM tokens are case-sensitive.
+	if apnsTokenRegexp.MatchString(token) {
+		token = strings.ToLower(token)
+	}
+	return s.store.DeletePushDevice(ctx, userID, token)
 }
 
 // TestResult is the outcome of a test notification.

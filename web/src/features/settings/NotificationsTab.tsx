@@ -2,7 +2,7 @@
 // notifications and sounds while it is open, quiet hours, and the interface
 // sound pack.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { setQuietHours } from '../../api/notifications'
 import type { QuietHours } from '../../api/types'
@@ -11,22 +11,34 @@ import type { SoundPack } from '../../audio/sounds'
 import { Section, SelectField, Slider, Switch } from '../../components/form'
 import { Alert, Button, Tag, TextField } from '../../components/ui'
 import { apiErrorText } from '../../i18n'
+import {
+  appPushState,
+  disableAppPush,
+  enableAppPush,
+  inMobileShell,
+  nativeNotifications,
+  notificationPermission,
+  requestNotificationPermission,
+  shell,
+  type AppPushState,
+  type NotifyPermission,
+} from '../../native'
 import { disablePush, enablePush, pushSubscribed, pushSupport } from '../../pwa/push'
 import { usePrefs } from '../../stores/prefs'
 import { useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import { initialDraft, minutesToTime, timeToMinutes, timeZones, weekdayNames } from '../notifications/quietHours'
 
-type PermissionState = NotificationPermission | 'unsupported'
-
-function notificationPermission(): PermissionState {
+/** Browser permission, known synchronously; the apps report theirs asynchronously. */
+function browserPermission(): NotifyPermission | null {
+  if (nativeNotifications) return null
   return typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
 }
 
 export function NotificationsTab() {
   return (
     <>
-      <PushSection />
+      {inMobileShell ? <AppPushSection /> : shell === 'desktop' ? <DesktopAppSection /> : <PushSection />}
       <InAppSection />
       <QuietHoursSection />
       <SoundsSection />
@@ -94,15 +106,104 @@ function PushSection() {
   )
 }
 
+/** Native push in the Android and iOS apps. */
+function AppPushSection() {
+  const { t } = useTranslation()
+  const [state, setState] = useState<AppPushState | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const reload = useCallback(
+    () =>
+      appPushState().then(
+        (s) => setState(s),
+        () => setState(null),
+      ),
+    [],
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    appPushState().then(
+      (s) => {
+        if (!cancelled) setState(s)
+      },
+      () => undefined,
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const toggle = async (on: boolean) => {
+    setBusy(true)
+    try {
+      if (on) {
+        if (!(await enableAppPush())) toast('settings.notifications.appPermissionDenied', 'warning')
+      } else {
+        await disableAppPush()
+      }
+    } catch (err) {
+      toast('ui.errorWithReason', 'error', { reason: apiErrorText(err) })
+    } finally {
+      await reload()
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Section
+      title={t('settings.notifications.push')}
+      description={t('settings.notifications.pushHint')}
+      actions={state?.enabled ? <Tag tone="success">{t('settings.security.enabled')}</Tag> : undefined}
+    >
+      {state && !state.build && <Alert tone="info">{t('settings.notifications.appPushNoBuild')}</Alert>}
+      {state?.build && !state.server && <Alert tone="info">{t('settings.notifications.appPushNoServer')}</Alert>}
+      {state?.build && state.server && state.permission === 'denied' && <Alert tone="warning">{t('settings.notifications.appBlocked')}</Alert>}
+      {state?.build && state.server && state.permission !== 'denied' && (
+        <Switch
+          label={t('settings.notifications.pushEnable')}
+          description={t('settings.notifications.appPushDevice')}
+          checked={state.enabled}
+          disabled={busy}
+          onChange={(v) => void toggle(v)}
+        />
+      )}
+    </Section>
+  )
+}
+
+/** The desktop app stays connected in the tray instead of using push. */
+function DesktopAppSection() {
+  const { t } = useTranslation()
+  return (
+    <Section title={t('settings.notifications.push')} description={t('settings.notifications.pushHint')}>
+      <Alert tone="info">{t('settings.notifications.desktopAppPush')}</Alert>
+    </Section>
+  )
+}
+
 function InAppSection() {
   const { t } = useTranslation()
   const synced = usePrefs((s) => s.synced)
   const update = usePrefs((s) => s.update)
-  const [permission, setPermission] = useState<PermissionState>(notificationPermission)
+  const [permission, setPermission] = useState<NotifyPermission | null>(browserPermission)
+
+  useEffect(() => {
+    if (!nativeNotifications) return
+    let cancelled = false
+    notificationPermission().then(
+      (p) => {
+        if (!cancelled) setPermission(p)
+      },
+      () => undefined,
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const request = async () => {
-    if (typeof Notification === 'undefined') return
-    setPermission(await Notification.requestPermission())
+    setPermission(await requestNotificationPermission())
   }
 
   return (
@@ -119,13 +220,15 @@ function InAppSection() {
       />
       {synced.desktopNotifications && permission === 'default' && (
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
-          {t('settings.notifications.permissionNeeded')}
+          {t(nativeNotifications ? 'settings.notifications.appPermissionNeeded' : 'settings.notifications.permissionNeeded')}
           <Button variant="secondary" onClick={() => void request()}>
             {t('settings.notifications.allow')}
           </Button>
         </div>
       )}
-      {synced.desktopNotifications && permission === 'denied' && <Alert tone="warning">{t('settings.notifications.blocked')}</Alert>}
+      {synced.desktopNotifications && permission === 'denied' && (
+        <Alert tone="warning">{t(nativeNotifications ? 'settings.notifications.appBlocked' : 'settings.notifications.blocked')}</Alert>
+      )}
       <Switch
         label={t('settings.notifications.messageSounds')}
         description={t('settings.notifications.messageSoundsHint')}

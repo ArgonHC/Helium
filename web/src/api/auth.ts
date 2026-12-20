@@ -1,5 +1,6 @@
 // /api/auth endpoints (sign-in, MFA, passkeys, registration).
 
+import { beforeExternalNavigation } from '../native'
 import { applySession, request } from './http'
 import type { AuthConfig, InviteInfo, LoginResponse, PendingApprovalResponse, SessionResponse, Locale } from './types'
 import { getAssertion, type JsonRequestOptions } from './webauthn'
@@ -88,6 +89,7 @@ export function getInvite(code: string): Promise<InviteInfo> {
 }
 
 /** Starts the OIDC sign-in by navigating to the identity provider. */
-export function startOidc(): void {
+export async function startOidc(): Promise<void> {
+  await beforeExternalNavigation()
   window.location.assign('/api/auth/oidc/start')
 }

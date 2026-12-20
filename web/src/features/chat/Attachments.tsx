@@ -107,7 +107,7 @@ export function Lightbox({ images, index, onIndex, onClose, onJump }: LightboxPr
       role="dialog"
       aria-modal="true"
       aria-label={img.name}
-      className="fixed inset-0 z-40 flex flex-col bg-black/90"
+      className="fixed inset-0 z-40 flex flex-col bg-black/90 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}

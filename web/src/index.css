@@ -70,6 +70,11 @@
   ::selection {
     background: color-mix(in srgb, var(--color-accent) 35%, transparent);
   }
+  /* Keeps the app clear of notches, status bars and home indicators on
+     phones (viewport-fit=cover: installed web app and the mobile apps). */
+  #root {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -96,11 +96,18 @@ export function AppShell() {
   }
   return (
     <div className="flex h-full">
-      <div className={`fixed inset-y-0 left-0 z-30 md:static md:z-auto md:flex ${sidebarOpen ? 'flex' : 'hidden'}`}>
+      <div
+        className={`fixed inset-y-0 left-0 z-30 bg-surface pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:static md:bg-transparent md:p-0 md:z-auto md:flex ${sidebarOpen ? 'flex' : 'hidden'}`}
+      >
         <Sidebar />
       </div>
       {sidebarOpen && (
-        <button type="button" aria-label={t('app.closeNavigation')} className="fixed inset-0 z-20 bg-black/50 md:hidden" onClick={() => useUi.getState().setSidebarOpen(false)} />
+        <button
+          type="button"
+          aria-label={t('app.closeNavigation')}
+          className="fixed inset-0 z-20 bg-black/50 md:hidden"
+          onClick={() => useUi.getState().setSidebarOpen(false)}
+        />
       )}
       <main className="flex min-w-0 flex-1 flex-col">
         <ConnectionBanner />
@@ -128,14 +135,7 @@ export function ChannelRoute() {
   }
   if (channel.kind === 'category') return <Navigate to="/" replace />
   if (channel.kind === 'voice') return <VoiceStage key={channel.id} channel={channel} />
-  return (
-    <ConversationView
-      key={channel.id}
-      conversation={{ kind: 'channel', id: channel.id }}
-      title={`# ${channel.name}`}
-      topic={channel.topic}
-    />
-  )
+  return <ConversationView key={channel.id} conversation={{ kind: 'channel', id: channel.id }} title={`# ${channel.name}`} topic={channel.topic} />
 }
 
 export function DmRoute() {

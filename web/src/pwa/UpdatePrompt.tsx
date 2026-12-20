@@ -37,7 +37,7 @@ export function UpdatePrompt() {
 
   if (!needRefresh) return null
   return (
-    <div role="status" className="fixed bottom-4 left-4 z-50 flex max-w-sm items-center gap-3 rounded-lg border border-border bg-surface-2 px-4 py-3 text-sm shadow-lg">
+    <div role="status" className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-[calc(1rem+env(safe-area-inset-left))] z-50 flex max-w-sm items-center gap-3 rounded-lg border border-border bg-surface-2 px-4 py-3 text-sm shadow-lg">
       <p className="flex-1">{t('pwa.updateReady')}</p>
       <Button className="px-3 py-1 text-xs" onClick={() => void updateServiceWorker(true)}>
         {t('pwa.reload')}
