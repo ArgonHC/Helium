@@ -13,6 +13,7 @@ import { VoiceStage } from '../../features/voice/VoiceStage'
 import { useCalls } from '../../stores/calls'
 import { displayName, useRealtime } from '../../stores/realtime'
 import { useUi } from '../../stores/ui'
+import { useFavicon } from '../../app/favicon'
 import { useShortcuts } from '../../app/useShortcuts'
 import { CallLayer } from './CallLayer'
 
@@ -79,6 +80,8 @@ export function AppShell() {
   const location = useLocation()
   useUnreadTitle()
   useShortcuts()
+  const serverIcon = useRealtime((s) => s.server?.icon_url)
+  useFavicon(serverIcon)
 
   // Navigation closes the overlays on small screens.
   useEffect(() => {

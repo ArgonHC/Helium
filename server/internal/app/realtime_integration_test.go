@@ -156,7 +156,7 @@ func (c *client) upload(path, name string, content []byte) resp {
 	_, _ = fw.Write(content)
 	_ = mw.Close()
 	req, _ := http.NewRequest("POST", c.base+path, &body)
-	if strings.HasSuffix(path, "/avatar") {
+	if strings.HasSuffix(path, "/avatar") || strings.HasSuffix(path, "/branding/icon") || strings.HasSuffix(path, "/image") {
 		req.Method = "PUT"
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())

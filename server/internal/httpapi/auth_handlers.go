@@ -15,6 +15,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/auth"
 	"github.com/ArgonHC/Helium/server/internal/oidc"
 	"github.com/ArgonHC/Helium/server/internal/ratelimit"
+	"github.com/ArgonHC/Helium/server/internal/realtime"
 	"github.com/ArgonHC/Helium/server/internal/settings"
 	"github.com/ArgonHC/Helium/server/internal/store"
 	"github.com/ArgonHC/Helium/server/internal/version"
@@ -103,6 +104,7 @@ func (a *API) authConfig(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]any{
 		"server_name":         a.Settings.String(ctx, settings.ServerName, "Helium"),
 		"server_description":  a.Settings.String(ctx, settings.ServerDescription, ""),
+		"server_icon_url":     realtime.ServerIconURL(a.Settings.String(ctx, settings.ServerIconFileID, "")),
 		"default_locale":      a.Settings.String(ctx, settings.ServerDefaultLocale, "en"),
 		"registration_mode":   a.Settings.String(ctx, settings.RegistrationMode, "invite"),
 		"requires_approval":   a.Settings.Bool(ctx, settings.RegistrationRequireApprove, true),

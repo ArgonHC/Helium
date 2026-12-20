@@ -7,6 +7,7 @@ import '../features/apps/wow/store'
 import '../features/apps/podcaster/store'
 import '../features/apps/soundboard/store'
 import { socket } from '../api/socket'
+import { useBanners } from '../stores/banners'
 import { useEvents } from '../stores/events'
 import { useMessages } from '../stores/messages'
 import { usePrefs } from '../stores/prefs'
@@ -23,6 +24,7 @@ const STATE_EVENTS = [
   'channels.update',
   'roles.update',
   'emojis.update',
+  'server.update',
   'voice.state',
   'voice.left',
   'typing.start',
@@ -62,6 +64,7 @@ socket.events.on('event.reminder', (e) => {
   useEvents.getState().upsert(e)
   announceEvent(e)
 })
+socket.events.on('banners.update', (v) => useBanners.getState().apply(v))
 socket.events.on('status', (s) => useRealtime.getState().setStatus(s))
 socket.events.on('session.revoked', () => toast('session.revoked', 'warning'))
 
@@ -100,6 +103,7 @@ export function stopRealtime(): void {
   useRealtime.getState().reset()
   useMessages.getState().reset()
   useEvents.getState().reset()
+  useBanners.getState().reset()
   usePrefs.getState().reset()
 }
 

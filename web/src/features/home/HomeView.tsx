@@ -1,6 +1,7 @@
-// Home page: an overview of the server with unread conversations, active
-// voice channels, who is online, the most recent direct messages and the next
-// events, plus entry points to the quick switcher and the keyboard shortcuts.
+// Home page: the server's banners, then an overview of the server with unread
+// conversations, active voice channels, who is online, the most recent direct
+// messages and the next events, plus entry points to the quick switcher and
+// the keyboard shortcuts.
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,7 +10,8 @@ import type { UserView } from '../../api/types'
 import { Icon, type IconName } from '../../components/icons'
 import { MembersToggle } from '../../components/MembersToggle'
 import { SidebarToggle } from '../../components/SidebarToggle'
-import { Badge, Button, Logo, Tag } from '../../components/ui'
+import { ServerIcon } from '../../components/ServerIcon'
+import { Badge, Button, Tag } from '../../components/ui'
 import { useMenu } from '../../components/useMenu'
 import { formatRelative } from '../../lib/format'
 import { channelTree, channelVoiceStates, displayName, memberList, useRealtime, type ChannelNode } from '../../stores/realtime'
@@ -22,6 +24,7 @@ import { switcherItems } from '../switcher/search'
 import { groupMembers } from '../users/members'
 import { UserAvatar } from '../users/UserAvatar'
 import { UserMenu } from '../users/UserMenu'
+import { BannerSlider } from './BannerSlider'
 
 const MAX_ONLINE = 12
 const MAX_DMS = 5
@@ -37,8 +40,9 @@ export function HomeView() {
       </header>
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-5xl flex-col gap-6 p-4 sm:p-8">
+          <BannerSlider />
           <section className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left">
-            <Logo size={72} className="drop-shadow-lg drop-shadow-accent/30" />
+            <ServerIcon size={72} className="drop-shadow-lg drop-shadow-accent/30" />
             <div className="min-w-0 flex-1">
               <h1 className="text-2xl font-semibold">{t('app.welcome', { server: server?.name ?? 'Helium' })}</h1>
               <p className="mt-1 text-sm text-muted">{server?.description || t('app.pickChannel')}</p>
