@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -82,11 +83,40 @@ type Service struct {
 	key       ed25519.PrivateKey
 	pub       ed25519.PublicKey
 	client    *http.Client
-	now       func() time.Time
+	// long is used for requests that move files or many messages.
+	long *http.Client
+	now  func() time.Time
 
-	mu        sync.RWMutex
-	presence  func() (online int, byHome map[string]int)
-	onRevoked func(userIDs []string, reason string)
+	mu         sync.RWMutex
+	presence   func() (online int, byHome map[string]int)
+	onRevoked  func(userIDs []string, reason string)
+	channels   ChannelSyncer
+	onPeerGone func(ctx context.Context, p *store.FederationPeer)
+	onChange   func()
+}
+
+// ChannelSyncer exchanges the state of shared channels as part of the
+// regular sync (implemented by the shared channel service).
+type ChannelSyncer interface {
+	// Outgoing returns what this server tells a peer.
+	Outgoing(ctx context.Context, p *store.FederationPeer) (*ChannelSync, error)
+	// Incoming applies what a peer told this server.
+	Incoming(ctx context.Context, p *store.FederationPeer, cs *ChannelSync) error
+}
+
+// ChannelSync is the shared channel part of a sync message.
+type ChannelSync struct {
+	// Offered are the channels the sender shares with the receiver.
+	Offered []OfferedChannel `json:"offered"`
+	// Subscribed are the receiver's channels the sender has accepted.
+	Subscribed []string `json:"subscribed"`
+}
+
+// OfferedChannel is a channel one server shares with another.
+type OfferedChannel struct {
+	ID    string  `json:"id"`
+	Name  string  `json:"name"`
+	Topic *string `json:"topic"`
 }
 
 // New creates the service. The signing key is derived from the root key.
@@ -107,12 +137,75 @@ func New(o Options) *Service {
 	return &Service{
 		store: o.Store, settings: o.Settings, rdb: o.Redis, audit: o.Audit, auth: o.Auth, log: o.Log,
 		publicURL: o.PublicURL, version: o.Version, key: priv, pub: priv.Public().(ed25519.PublicKey),
-		client: client, now: time.Now,
+		client: client, long: longClient(client), now: time.Now,
 	}
 }
 
+// longClient derives a client for slow requests: no response header
+// timeout (the other side may first copy files) and a longer total limit.
+func longClient(c *http.Client) *http.Client {
+	tr := c.Transport
+	if t, ok := tr.(*http.Transport); ok {
+		t = t.Clone()
+		t.ResponseHeaderTimeout = 0
+		tr = t
+	}
+	return &http.Client{Transport: tr, Timeout: 5 * time.Minute, CheckRedirect: c.CheckRedirect}
+}
+
 // SetHTTPClient replaces the client for requests to other servers (tests).
-func (s *Service) SetHTTPClient(c *http.Client) { s.client = c }
+func (s *Service) SetHTTPClient(c *http.Client) {
+	s.client = c
+	s.long = longClient(c)
+}
+
+// SetChannelSyncer installs the shared channel part of the sync.
+func (s *Service) SetChannelSyncer(c ChannelSyncer) {
+	s.mu.Lock()
+	s.channels = c
+	s.mu.Unlock()
+}
+
+// SetOnPeerGone installs a callback for peers that were removed here or
+// that removed this server.
+func (s *Service) SetOnPeerGone(fn func(ctx context.Context, p *store.FederationPeer)) {
+	s.mu.Lock()
+	s.onPeerGone = fn
+	s.mu.Unlock()
+}
+
+// SetOnChange installs a callback for changes of a connection's state
+// (activated, removed), which change the availability of shared channels.
+func (s *Service) SetOnChange(fn func()) {
+	s.mu.Lock()
+	s.onChange = fn
+	s.mu.Unlock()
+}
+
+func (s *Service) channelSyncer() ChannelSyncer {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.channels
+}
+
+func (s *Service) changed() {
+	s.mu.RLock()
+	fn := s.onChange
+	s.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+func (s *Service) peerGone(ctx context.Context, p *store.FederationPeer) {
+	s.mu.RLock()
+	fn := s.onPeerGone
+	s.mu.RUnlock()
+	if fn != nil {
+		fn(ctx, p)
+	}
+	s.changed()
+}
 
 // SetPresence installs the source of online counts (the real-time hub):
 // visible online users and online users per home server id.
@@ -243,27 +336,51 @@ func remoteError(code string) error {
 
 // call sends a signed POST request to a peer and verifies the signed answer.
 func (s *Service) call(ctx context.Context, p *store.FederationPeer, path string, in, out any) error {
+	return s.callWith(ctx, s.client, maxResponseBytes, false, p, path, in, out)
+}
+
+// Call sends a signed POST request to a peer for shared channels. It allows
+// slow answers (the other side may copy files first) and larger bodies.
+func (s *Service) Call(ctx context.Context, p *store.FederationPeer, path string, in, out any) error {
+	return s.callWith(ctx, s.long, maxChannelResponseBytes, true, p, path, in, out)
+}
+
+// maxChannelResponseBytes caps answers with message batches.
+const maxChannelResponseBytes = 8 << 20
+
+func (s *Service) newSignedRequest(ctx context.Context, p *store.FederationPeer, path string, in any) (*http.Request, string, error) {
 	self, err := s.ServerID(ctx)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	body, err := json.Marshal(in)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	nonce := keys.RandomToken(18)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.URL+path, bytes.NewReader(body))
 	if err != nil {
-		return ErrInvalidURL
+		return nil, "", ErrInvalidURL
 	}
 	req.Header = SignRequest(s.key, http.MethodPost, path, self, p.ServerID, body, nonce, s.now())
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := s.client.Do(req)
+	return req, nonce, nil
+}
+
+// callWith sends a signed request. With passThrough, error answers that are
+// not federation errors are returned as they are (for messages to users,
+// such as slow mode or a timeout on the other server).
+func (s *Service) callWith(ctx context.Context, client *http.Client, limit int64, passThrough bool, p *store.FederationPeer, path string, in, out any) error {
+	req, nonce, err := s.newSignedRequest(ctx, p, path, in)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return ErrUnreachable
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return ErrUnreachable
 	}
@@ -279,10 +396,21 @@ func (s *Service) call(ctx context.Context, p *store.FederationPeer, path string
 	}
 	if resp.StatusCode >= 400 {
 		var prob struct {
-			Code string `json:"code"`
+			Code       string `json:"code"`
+			Detail     string `json:"detail"`
+			RetryAfter int    `json:"retry_after"`
 		}
 		_ = json.Unmarshal(raw, &prob)
-		return remoteError(prob.Code)
+		err := remoteError(prob.Code)
+		if passThrough && err == ErrInvalidResponse && prob.Code != "" && len(prob.Code) <= 64 && resp.StatusCode < 500 &&
+			resp.StatusCode != http.StatusUnauthorized {
+			e := &apperr.Error{Status: resp.StatusCode, Code: prob.Code, Message: truncate(prob.Detail, 300)}
+			if prob.RetryAfter > 0 && prob.RetryAfter < 86400 {
+				e.RetryAfter = time.Duration(prob.RetryAfter) * time.Second
+			}
+			return e
+		}
+		return err
 	}
 	if out != nil {
 		if err := json.Unmarshal(raw, out); err != nil {
@@ -290,6 +418,67 @@ func (s *Service) call(ctx context.Context, p *store.FederationPeer, path string
 		}
 	}
 	return nil
+}
+
+// ErrFileTooLarge is returned when a downloaded file exceeds the limit.
+var ErrFileTooLarge = apperr.New(http.StatusRequestEntityTooLarge, "file_too_large", "The file is too large.")
+
+// Download sends a signed request whose answer is a file and copies the
+// file to dst (at most limit bytes). The signature of the answer covers the
+// file's SHA-256 hash, which is checked once the file is complete; dst must
+// be discarded when an error is returned.
+func (s *Service) Download(ctx context.Context, p *store.FederationPeer, path string, in any, limit int64, dst io.Writer) error {
+	req, nonce, err := s.newSignedRequest(ctx, p, path, in)
+	if err != nil {
+		return err
+	}
+	resp, err := s.long.Do(req)
+	if err != nil {
+		return ErrUnreachable
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		if err != nil {
+			return ErrUnreachable
+		}
+		if resp.Header.Get(HeaderSignature) == "" {
+			return ErrInvalidResponse
+		}
+		if err := VerifyResponse(p.PublicKey, resp.StatusCode, nonce, resp.Header, raw, s.now()); err != nil {
+			return err
+		}
+		var prob struct {
+			Code string `json:"code"`
+		}
+		_ = json.Unmarshal(raw, &prob)
+		if prob.Code == "file_too_large" {
+			return ErrFileTooLarge
+		}
+		if prob.Code == "not_found" {
+			return apperr.ErrNotFound
+		}
+		return remoteError(prob.Code)
+	}
+	if resp.ContentLength > limit {
+		return ErrFileTooLarge
+	}
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(dst, h), io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return ErrUnreachable
+	}
+	if n > limit {
+		return ErrFileTooLarge
+	}
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	return VerifyResponseDigest(p.PublicKey, http.StatusOK, nonce, resp.Header, sum, s.now())
+}
+
+// SignFileResponse returns the signature headers for a file answer.
+func (s *Service) SignFileResponse(requestNonce string, sum [32]byte) http.Header {
+	return SignResponseDigest(s.key, http.StatusOK, requestNonce, sum, s.now())
 }
 
 // ---------------------------------------------------------------------------
@@ -351,6 +540,9 @@ type SyncRequest struct {
 	// sending server; the receiver answers which of them may no longer
 	// sign in.
 	UserIDs []string `json:"user_ids"`
+	// Channels is the state of shared channels (missing from versions
+	// before shared channels, which then stay as they are).
+	Channels *ChannelSync `json:"channels,omitempty"`
 }
 
 // SyncResponse is the answer to a SyncRequest.
@@ -360,6 +552,8 @@ type SyncResponse struct {
 	OnlineUsers     int      `json:"online_users"`
 	Version         string   `json:"version"`
 	InactiveUserIDs []string `json:"inactive_user_ids"`
+	// Channels: see SyncRequest.
+	Channels *ChannelSync `json:"channels,omitempty"`
 }
 
 const syncPath = "/api/federation/v1/sync"
@@ -379,6 +573,13 @@ func (s *Service) HandleSync(ctx context.Context, p *store.FederationPeer, req S
 	}
 	if wasPending {
 		s.peerConnected(ctx, p)
+	}
+	p.Status = store.PeerActive
+	cs := s.channelSyncer()
+	if cs != nil && req.Channels != nil {
+		if err := cs.Incoming(ctx, p, req.Channels); err != nil {
+			s.log.Warn("federation: applying shared channels failed", "peer", p.URL, "error", err)
+		}
 	}
 	var ids []string
 	for _, id := range req.UserIDs {
@@ -404,17 +605,28 @@ func (s *Service) HandleSync(ctx context.Context, p *store.FederationPeer, req S
 		}
 	}
 	online, _ := s.online()
-	return &SyncResponse{
+	resp := &SyncResponse{
 		Name: CleanName(s.settings.String(ctx, settings.ServerName, "Helium")), TrustsYou: p.TrustInbound,
 		OnlineUsers: online, Version: s.version, InactiveUserIDs: inactive,
-	}, nil
+	}
+	if cs != nil {
+		if resp.Channels, err = cs.Outgoing(ctx, p); err != nil {
+			return nil, err
+		}
+	}
+	return resp, nil
 }
 
 func (s *Service) peerConnected(ctx context.Context, p *store.FederationPeer) {
 	s.audit.Log(ctx, audit.Event{Action: "federation.peer.connected", Actor: &audit.Actor{Username: "system"},
 		TargetType: "federation_peer", TargetID: p.ID, Metadata: map[string]any{"url": p.URL, "server_id": p.ServerID}})
 	s.log.Info("federation: connection active", "peer", p.URL)
+	s.changed()
 }
+
+// SyncSoon exchanges status with a peer in the background (after a change
+// of shared channels).
+func (s *Service) SyncSoon(peerID string) { s.syncSoon(peerID) }
 
 // SyncPeer exchanges status with one peer and applies the result.
 func (s *Service) SyncPeer(ctx context.Context, p *store.FederationPeer) error {
@@ -430,6 +642,12 @@ func (s *Service) SyncPeer(ctx context.Context, p *store.FederationPeer) error {
 	for i, a := range accounts {
 		req.UserIDs[i] = a.HomeUserID
 	}
+	cs := s.channelSyncer()
+	if cs != nil && p.Status == store.PeerActive {
+		if req.Channels, err = cs.Outgoing(ctx, p); err != nil {
+			return err
+		}
+	}
 	var resp SyncResponse
 	err = s.call(ctx, p, syncPath, req, &resp)
 	switch {
@@ -443,6 +661,7 @@ func (s *Service) SyncPeer(ctx context.Context, p *store.FederationPeer) error {
 		}
 		s.audit.Log(ctx, audit.Event{Action: "federation.peer.disconnected", Actor: &audit.Actor{Username: "system"},
 			TargetType: "federation_peer", TargetID: p.ID, Metadata: map[string]any{"url": p.URL, "reason": StateRemoteRemoved}})
+		s.peerGone(ctx, p)
 		return s.revokePeerUsers(ctx, p.ServerID, "federation_untrusted")
 	case errors.Is(err, ErrUnreachable):
 		return s.store.RecordFederationError(ctx, p.ID, StateUnreachable)
@@ -464,6 +683,13 @@ func (s *Service) SyncPeer(ctx context.Context, p *store.FederationPeer) error {
 	}
 	if wasPending {
 		s.peerConnected(ctx, p)
+	}
+	if cs != nil && resp.Channels != nil {
+		active := *p
+		active.Status = store.PeerActive
+		if err := cs.Incoming(ctx, &active, resp.Channels); err != nil {
+			s.log.Warn("federation: applying shared channels failed", "peer", p.URL, "error", err)
+		}
 	}
 	if len(resp.InactiveUserIDs) > 0 {
 		inactive := make(map[string]bool, len(resp.InactiveUserIDs))
@@ -759,6 +985,7 @@ func (s *Service) RemovePeer(ctx context.Context, id string) error {
 	}
 	s.audit.Log(ctx, audit.Event{Action: "federation.peer.removed", TargetType: "federation_peer", TargetID: id,
 		Metadata: map[string]any{"url": p.URL, "server_id": p.ServerID}})
+	s.peerGone(ctx, p)
 	return s.revokePeerUsers(ctx, p.ServerID, "federation_untrusted")
 }
 
@@ -987,11 +1214,11 @@ var usernameClean = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
 // the peer requires it).
 func (s *Service) Account(ctx context.Context, p *store.FederationPeer, a *Assertion, client auth.Client) (*store.User, bool, error) {
 	u, err := s.store.GetUserByHome(ctx, p.ServerID, a.User.ID)
-	if err == nil {
-		return u, false, nil
-	}
-	if !errors.Is(err, store.ErrNotFound) {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, false, err
+	}
+	if err == nil && u.AccountStatus != store.StatusRemote {
+		return u, false, nil
 	}
 	roleID, err := s.defaultRole(ctx, p)
 	if err != nil {
@@ -1000,6 +1227,20 @@ func (s *Service) Account(ctx context.Context, p *store.FederationPeer, a *Asser
 	status := store.StatusActive
 	if p.RequireApproval {
 		status = store.StatusPendingApproval
+	}
+	if u != nil {
+		// Known from shared channels: the first sign-in makes it a regular
+		// account of a federated user.
+		activated, err := s.store.ActivateRemoteUser(ctx, u.ID, status, roleID)
+		if err != nil {
+			return nil, false, err
+		}
+		s.audit.Log(ctx, audit.Event{Action: "federation.user_created",
+			Actor:      &audit.Actor{UserID: u.ID, Username: u.Username, IP: client.IP, UserAgent: client.UserAgent},
+			TargetType: "user", TargetID: u.ID,
+			Metadata: map[string]any{"peer_id": p.ID, "home_server": p.URL, "home_user_id": a.User.ID, "home_username": a.User.Username,
+				"status": status, "known_from_shared_channels": true}})
+		return activated, true, nil
 	}
 	display, _ := auth.ValidateDisplayName(derefString(a.User.DisplayName))
 	locale := a.User.Locale
@@ -1200,3 +1441,36 @@ func (s *Service) Redeem(ctx context.Context, p *store.FederationPeer, code stri
 		User: AssertedUser{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Locale: u.Locale},
 	}, nil
 }
+
+// FreeUsername returns base or base with a number that no account uses.
+func (s *Service) FreeUsername(ctx context.Context, base string) (string, error) {
+	return s.freeUsername(ctx, base)
+}
+
+// UsernameBase turns a user name of another server into a valid local
+// one (at most max characters).
+func UsernameBase(name string, max int) string {
+	base := usernameClean.ReplaceAllString(name, "")
+	if len(base) > max {
+		base = base[:max]
+	}
+	if len(base) < 3 {
+		base = "user"
+	}
+	return base
+}
+
+// Peer returns the connection with a server id, if any.
+func (s *Service) Peer(ctx context.Context, serverID string) (*store.FederationPeer, error) {
+	if !isUUID(serverID) {
+		return nil, ErrUnknownServer
+	}
+	p, err := s.store.GetFederationPeerByServerID(ctx, strings.ToLower(serverID))
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, ErrUnknownServer
+	}
+	return p, err
+}
+
+// IsUUID reports whether s is a UUID in text form.
+func IsUUID(s string) bool { return isUUID(s) }

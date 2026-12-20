@@ -358,6 +358,14 @@ export function timeoutEnd(user: Pick<UserView, 'timeout_until'> | null | undefi
   return end.getTime() > now ? end : null
 }
 
+/**
+ * Members of this server. Authors from shared channels of other servers are
+ * known here too, but they are no members (no member list, no DMs).
+ */
+export function memberList(users: Record<string, UserView>): UserView[] {
+  return Object.values(users).filter((u) => !u.is_remote)
+}
+
 export function displayName(user: Pick<UserView, 'username' | 'display_name'> | null | undefined): string {
   if (!user) return '?'
   return user.display_name?.trim() || user.username

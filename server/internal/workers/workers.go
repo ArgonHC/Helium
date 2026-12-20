@@ -35,6 +35,8 @@ type Workers struct {
 	BackupSchedule *backups.Scheduler
 	// FederationSync exchanges status with connected Helium servers.
 	FederationSync func(context.Context) error
+	// SharedDelivery retries sending changes of shared channels.
+	SharedDelivery func(context.Context) error
 	// WoWRefresh refreshes linked WoW characters (WoW Forever app).
 	WoWRefresh func(context.Context) error
 	// RecordingRetention deletes recordings past their retention period
@@ -53,6 +55,9 @@ func (w *Workers) Start(ctx context.Context, wg *sync.WaitGroup) {
 	}
 	if w.FederationSync != nil {
 		w.every(ctx, wg, "federation-sync", time.Minute, w.FederationSync)
+	}
+	if w.SharedDelivery != nil {
+		w.every(ctx, wg, "shared-channel-delivery", 30*time.Second, w.SharedDelivery)
 	}
 	if w.WoWRefresh != nil {
 		w.every(ctx, wg, "wow-refresh", 10*time.Minute, w.WoWRefresh)

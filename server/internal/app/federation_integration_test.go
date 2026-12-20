@@ -174,7 +174,11 @@ func startFedServer(t *testing.T, ownerURL, redisURL, name string) *fedServer {
 		UploadMaxMB: 25, RegistrationMode: "open", UpdateCheckInterval: 24 * time.Hour,
 		UpdateRepository: "ArgonHC/Helium", DataDir: t.TempDir(), BackupDir: t.TempDir(), TURNPort: 3478, TURNTTL: time.Hour,
 	}
-	a, err := app.New(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	var logOut io.Writer = io.Discard
+	if os.Getenv("HELIUM_TEST_LOG") != "" {
+		logOut = os.Stderr
+	}
+	a, err := app.New(ctx, cfg, slog.New(slog.NewTextHandler(logOut, nil)).With("server", name))
 	if err != nil {
 		t.Fatalf("app: %v", err)
 	}

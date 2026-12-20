@@ -87,6 +87,22 @@ type Roles interface {
 	Roles(ctx context.Context, userID string) ([]rbac.Role, error)
 }
 
+// Remote carries out changes in local copies of channels that another
+// server owns (shared channels): the owning server applies them first.
+// Each method stores the result locally once the owner accepted it.
+type Remote interface {
+	// Send forwards a new message and stores the accepted message.
+	Send(ctx context.Context, a Actor, n store.NewMessage) (*store.Message, error)
+	// Edit forwards an edit of the actor's message and stores it.
+	Edit(ctx context.Context, a Actor, m *store.Message, content string, everyone bool, mentions []string) (*store.Message, error)
+	// Delete forwards a deletion when the owner must apply it (the author
+	// is a member of this server) and reports whether it did; other
+	// messages are only removed here.
+	Delete(ctx context.Context, a Actor, m *store.Message) (bool, error)
+	// React forwards a reaction change.
+	React(ctx context.Context, a Actor, m *store.Message, emoji string, add bool) error
+}
+
 // Service implements messaging.
 type Service struct {
 	Store     *store.Store
@@ -99,6 +115,7 @@ type Service struct {
 	Notifier  Notifier  // optional
 	Previewer Previewer // optional
 	Roles     Roles
+	Remote    Remote // optional: shared channels of other servers
 	Log       *slog.Logger
 
 	filter wordFilter
@@ -126,7 +143,28 @@ var (
 	ErrBadEmoji       = apperr.Invalid("emoji", "This is not a supported emoji.")
 	ErrReactionLimit  = apperr.BadRequest("reaction_limit", "This message already has the maximum number of different reactions.")
 	ErrTimedOut       = apperr.Forbidden("timed_out", "You are timed out and cannot do this right now.")
+	// ErrChannelUnavailable: the server that owns a shared channel stopped
+	// sharing it (or is no longer connected); its history stays readable.
+	ErrChannelUnavailable = apperr.Forbidden("shared_channel_unavailable", "This channel is no longer shared with this server. You can still read it.")
+	// ErrRemoteCustomEmoji: custom emojis exist only on their own server.
+	ErrRemoteCustomEmoji = apperr.Invalid("emoji", "Custom emojis of this server cannot be used in channels of other servers.")
 )
+
+// linked returns whether a channel is a copy of another server's channel
+// and fails when that server no longer shares it.
+func (s *Service) linked(channelID string) (bool, error) {
+	if s.Remote == nil {
+		return false, nil
+	}
+	_, available, ok := s.Channels.Linked(channelID)
+	if !ok {
+		return false, nil
+	}
+	if !available {
+		return true, ErrChannelUnavailable
+	}
+	return true, nil
+}
 
 var (
 	mentionRe = regexp.MustCompile(`<@([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})>`)
@@ -231,8 +269,14 @@ func extractURLs(content string) []string {
 	return out
 }
 
+// ParseMentions extracts user mentions (outside code) and @everyone.
+func ParseMentions(content string) (ids []string, everyoneMention bool) {
+	return parseMentions(content)
+}
+
 // validMentions keeps mentions of active users; in channels only users that
-// can view the channel are kept.
+// can view the channel are kept. In shared channels, users of the other
+// servers can be mentioned too.
 func (s *Service) validMentions(ctx context.Context, ids []string, channelID string) ([]string, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -250,7 +294,19 @@ func (s *Service) validMentions(ctx context.Context, ids []string, channelID str
 			out = append(out, id)
 		}
 	}
+	if s.Channels.Federated(channelID) {
+		remote, err := s.Store.RemoteUserIDs(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, remote...)
+	}
 	return out, nil
+}
+
+// ValidMentions is validMentions for the shared channel service.
+func (s *Service) ValidMentions(ctx context.Context, ids []string, channelID string) ([]string, error) {
+	return s.validMentions(ctx, ids, channelID)
 }
 
 func (s *Service) userCanView(ctx context.Context, userID, channelID string) bool {
@@ -360,11 +416,19 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 	}
 
 	authorID := a.UserID
-	m, err := s.Store.CreateMessage(ctx, store.NewMessage{
+	nm := store.NewMessage{
 		Target: in.Target, AuthorID: &authorID, Kind: "default", Content: content,
 		ReplyToID: in.ReplyToID, MentionsEveryone: everyoneMention, Mentions: mentions,
 		AttachmentIDs: in.AttachmentIDs,
-	})
+	}
+	var m *store.Message
+	if remote, rerr := s.linked(in.Target.ChannelID); rerr != nil {
+		return nil, rerr
+	} else if remote {
+		m, err = s.Remote.Send(ctx, a, nm)
+	} else {
+		m, err = s.Store.CreateMessage(ctx, nm)
+	}
 	if errors.Is(err, store.ErrAttachmentUnavailable) {
 		return nil, ErrBadAttachment
 	}
@@ -597,7 +661,14 @@ func (s *Service) Edit(ctx context.Context, a Actor, id, content string) (*View,
 	if err := s.checkWords(ctx, content, bypass); err != nil {
 		return nil, err
 	}
-	updated, err := s.Store.EditMessage(ctx, id, content, everyoneMention, mentions)
+	var updated *store.Message
+	if remote, rerr := s.linked(t.ChannelID); rerr != nil {
+		return nil, rerr
+	} else if remote {
+		updated, err = s.Remote.Edit(ctx, a, m, content, everyoneMention, mentions)
+	} else {
+		updated, err = s.Store.EditMessage(ctx, id, content, everyoneMention, mentions)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -622,8 +693,22 @@ func (s *Service) Delete(ctx context.Context, a Actor, id string) error {
 	if !own && (m.ChannelID == nil || !perms.Has(rbac.ManageMessages)) {
 		return apperr.ErrForbidden
 	}
+	linked := false
+	if m.ChannelID != nil && s.Remote != nil {
+		if _, _, linked = s.Channels.Linked(*m.ChannelID); linked {
+			// Messages of this server's members are deleted on the owning
+			// server too; other messages only disappear here.
+			if _, err := s.Remote.Delete(ctx, a, m); err != nil {
+				return err
+			}
+		}
+	}
 	by := a.UserID
 	if _, err := s.Store.DeleteMessage(ctx, id, &by); err != nil {
+		if linked && errors.Is(err, store.ErrNotFound) {
+			// The owning server's update arrived first.
+			return nil
+		}
 		return err
 	}
 	t := targetOf(m)
@@ -670,6 +755,18 @@ func (s *Service) React(ctx context.Context, a Actor, id, emoji string, add bool
 	}
 	if ok, retry, err := s.Limiter.Allow(ctx, "react:"+a.UserID, ratelimit.Reaction); err == nil && !ok {
 		return apperr.RateLimited(retry)
+	}
+	if remote, err := s.linked(t.ChannelID); err != nil {
+		if add {
+			return err
+		}
+	} else if remote {
+		if _, custom := CustomEmojiID(emoji); custom && add {
+			return ErrRemoteCustomEmoji
+		}
+		if err := s.Remote.React(ctx, a, m, emoji, add); err != nil {
+			return err
+		}
 	}
 	var changed bool
 	typ := EventReactionAdded
@@ -808,4 +905,92 @@ func (s *Service) SystemMessage(ctx context.Context, t store.Target, kind, conte
 	v := s.View(m)
 	s.publishCreated(ctx, v, t)
 	return &v, nil
+}
+
+// ---------------------------------------------------------------------------
+// Shared channels
+// ---------------------------------------------------------------------------
+
+// CheckWords applies the word filter (for messages from other servers).
+func (s *Service) CheckWords(ctx context.Context, content string) error {
+	return s.checkWords(ctx, content, false)
+}
+
+// Normalize cleans message content like Send does.
+func Normalize(content string) (string, error) { return normalize(content) }
+
+// Published tells clients about a message that the shared channel service
+// stored: a copy of another server's message, or a message that a member
+// of another server wrote in a channel of this server. live is false for
+// history (no notifications or link previews).
+func (s *Service) Published(ctx context.Context, m *store.Message, outcome int, live bool) {
+	t := targetOf(m)
+	switch outcome {
+	case store.MirrorCreated:
+		s.sent.Add(1)
+		v := s.View(m)
+		s.publishCreated(ctx, v, t)
+		if m.ReplyToID != nil {
+			s.publishRoot(ctx, *m.ReplyToID, t)
+		}
+		if live {
+			name := "Helium"
+			if m.AuthorName != nil {
+				name = *m.AuthorName
+			}
+			a := Actor{Name: name}
+			if m.AuthorID != nil {
+				a.UserID = *m.AuthorID
+				if u, err := s.Store.GetUser(ctx, *m.AuthorID); err == nil {
+					a.Name = u.Name()
+				}
+			}
+			s.notify(a, v, t, m.Mentions)
+			if s.Previewer != nil {
+				if urls := extractURLs(m.Content); len(urls) > 0 {
+					go s.attachPreviews(m.ID, t, urls)
+				}
+			}
+		}
+	case store.MirrorUpdated, store.MirrorReactions:
+		s.publishUpdate(ctx, EventMessageUpdated, s.View(m), t)
+		if outcome == store.MirrorUpdated && live && s.Previewer != nil {
+			if urls := extractURLs(m.Content); len(urls) > 0 {
+				go s.attachPreviews(m.ID, t, urls)
+			}
+		}
+	case store.MirrorDeleted:
+		ev := map[string]any{"id": m.ID}
+		if t.ChannelID != "" {
+			ev["channel_id"] = t.ChannelID
+		} else {
+			ev["dm_id"] = t.DMID
+		}
+		s.publishUpdate(ctx, EventMessageDeleted, ev, t)
+		if m.ReplyToID != nil {
+			s.publishRoot(ctx, *m.ReplyToID, t)
+		}
+	}
+}
+
+// PublishReaction tells clients about a reaction that a member of another
+// server added or removed.
+func (s *Service) PublishReaction(ctx context.Context, m *store.Message, userID, emoji string, add bool) {
+	typ := EventReactionRemoved
+	if add {
+		typ = EventReactionAdded
+	}
+	t := targetOf(m)
+	ev := map[string]any{"message_id": m.ID, "user_id": userID, "emoji": emoji}
+	if t.ChannelID != "" {
+		ev["channel_id"] = t.ChannelID
+	} else {
+		ev["dm_id"] = t.DMID
+	}
+	s.publishUpdate(ctx, typ, ev, t)
+}
+
+// ValidReaction reports whether an emoji can be used as a reaction here.
+func (s *Service) ValidReaction(ctx context.Context, emoji string) bool {
+	return s.validReaction(ctx, emoji)
 }

@@ -9,7 +9,7 @@ import { Icon } from '../../components/icons'
 import { Alert, Button, IconButton, Spinner, Tag, TextField } from '../../components/ui'
 import { apiErrorText } from '../../i18n'
 import { describeUserAgent, formatDateTime, fromDateTimeLocal } from '../../lib/format'
-import { displayName, useRealtime } from '../../stores/realtime'
+import { displayName, memberList, useRealtime } from '../../stores/realtime'
 import { AdminPage, SectionGuard } from './AdminLayout'
 
 const PAGE = 100
@@ -111,7 +111,7 @@ export function AuditPage() {
   })
   const verify = useMutation({ mutationFn: verifyAudit })
   const rows = entries.data?.pages.flatMap((p) => p.entries) ?? []
-  const userOptions = Object.values(users)
+  const userOptions = memberList(users)
     .sort((a, b) => displayName(a).localeCompare(displayName(b)))
     .map((u) => ({ value: u.id, label: `${displayName(u)} (@${u.username})` }))
 

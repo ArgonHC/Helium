@@ -11,7 +11,7 @@ import { SelectField } from '../../components/form'
 import { Icon } from '../../components/icons'
 import { Button, IconButton } from '../../components/ui'
 import { roleColor } from '../../lib/format'
-import { displayName, useRealtime } from '../../stores/realtime'
+import { displayName, memberList, useRealtime } from '../../stores/realtime'
 import { canView, channelPermissions, subjectOf, choiceOf, inheritedChoice, permissionGroups, targetKey, withChoice, withOverwrite, overwriteFor, type Choice } from './access'
 
 export interface OverwritesEditorProps {
@@ -44,7 +44,7 @@ export function OverwritesEditor({ kind, value, onChange, parents, ownPerms, rol
     .sort((a, b) => b.position - a.position)
     .filter((r) => !used.has(`r:${r.id}`))
     .map((r) => ({ value: `r:${r.id}`, label: t('channels.roleOption', { name: r.name }) }))
-  const userOptions = Object.values(users)
+  const userOptions = memberList(users)
     .sort((a, b) => displayName(a).localeCompare(displayName(b)))
     .filter((u) => !used.has(`u:${u.id}`))
     .slice(0, 200)
@@ -213,7 +213,7 @@ function AccessCheck({ kind, levels, rolePerms }: { kind: ChannelKind; levels: O
   const users = useRealtime((s) => s.users)
   const [userId, setUserId] = useState('')
   const user = userId ? users[userId] : undefined
-  const options = Object.values(users)
+  const options = memberList(users)
     .filter((u) => !u.is_bot)
     .sort((a, b) => displayName(a).localeCompare(displayName(b)))
     .slice(0, 300)

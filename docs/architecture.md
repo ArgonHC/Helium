@@ -470,6 +470,7 @@ abused to scan internal networks.
 | `passkeys` | Passkeys via `go-webauthn/webauthn` |
 | `oidc` | OpenID Connect login via `coreos/go-oidc` + `x/oauth2` (PKCE) |
 | `federation` | Trust between Helium servers: Ed25519-signed server-to-server protocol, peer sync, sign-in with an account of a trusted server |
+| `fedchat` | Shared channels: offers and subscriptions, forwarding of subscribers' changes to the host, delivery of the host's changes, users and files of other servers |
 | `rbac` | Permission bits, effective permission calculation, role hierarchy |
 | `audit` | Audit log writer and query API |
 | `channels` | In-memory channel tree, effective permissions per channel (overwrites), client views |
@@ -489,7 +490,7 @@ abused to scan internal networks.
 | `apps/wowforever` | WoW Forever app: Blizzard API client, linked characters, background refresh, re-hosted avatars and class icons |
 | `apps/soundboard` | Soundboard app: sound library, audio format and duration check, play events to voice channels, cooldown |
 | `apps/podcaster` | Podcaster app: voice channel recording from the SFU (one Ogg Opus track per speaker), ZIP and MP3 mix, recovery after restarts, retention |
-| `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders, backup schedule, federation sync, WoW character refresh, recording retention |
+| `workers` | Message retention, file expiry and blob purge, link preview purge, guest expiry, session cleanup, timeout expiry, event reminders, backup schedule, federation sync, shared channel delivery, WoW character refresh, recording retention |
 
 ### 6.3 WebSocket protocol
 
@@ -848,6 +849,21 @@ administrators with MANAGE_SERVER; they must use HTTPS and may point to
 private addresses, so servers in one LAN or VPN can be connected. See
 [the API documentation](api.md#federation) for the protocol.
 
+**Shared channels:** connected servers can share text channels, independent
+of sign-in trust. The owning server (host) is authoritative: subscribers keep
+a local copy with the host's message ids, forward their members' messages,
+edits, deletions and reactions to the host and store them once it accepted
+them; the host numbers every change of a shared channel's messages
+(`messages.share_seq`, trigger with a per-channel advisory lock) and pushes
+the full state of changed messages to each subscriber, retried by a worker.
+Authors of other servers are accounts with status `remote` (no sign-in, not
+listed as members), identified by their home server and id there. A host
+only accepts authors of the requesting server, and a subscriber never lets a
+host change its own members' messages or create messages in their name that
+it did not forward (unless the host lets its members sign in there).
+Attachments are copied over a signed file endpoint whose answer is signed
+over the file's hash. See [the API documentation](api.md#shared-channels).
+
 **Registration modes:** `closed` (admins create users), `invite` (invite
 link required) and `open`; open registration can require admin approval
 (`account_status = pending_approval`). Invite codes are 128-bit random values
@@ -1027,6 +1043,7 @@ Append-only table `audit_log`:
   `federation.peer.added|updated|removed|connected|disconnected|key_changed`,
   `federation.login.authorized`, `federation.user_created`,
   `federation.users.revoked`,
+  `federation.channel.shared|unshared|accepted|left`,
   `app.installed|configured|enabled|disabled|uninstalled`,
   `app.wow_forever.character_removed` (a character removed by someone else),
   `app.soundboard.sound_created|updated|deleted`,
@@ -1099,6 +1116,9 @@ erDiagram
     channels ||--o{ raid_role_assignments : has
     users ||--o{ raid_role_assignments : "plays as"
     federation_peers ||--o{ users : "home server of"
+    channels ||--o{ channel_shares : "shared as"
+    federation_peers ||--o{ channel_shares : receives
+    channels ||--o| channel_links : "copy of"
     users ||--o{ wow_characters : links
     files ||--o| wow_characters : "avatar of"
     files ||--o| wow_class_icons : "icon of"
@@ -1134,6 +1154,7 @@ erDiagram
 | `apps`, `app_grants` | Installed apps with enabled state and settings, app permissions granted to roles |
 | `raid_role_assignments` | Raid Voices: raid role per voice channel and member |
 | `federation_peers` | Connected Helium servers: address, public key, status, trust, default role for their users, last sync; `users.home_server_id`/`home_user_id` mark accounts of their users |
+| `channel_shares`, `channel_links`, `federation_files` | Shared channels: this server's channels offered to peers (with delivery position), peers' channels offered here and their local copies, and copied files of other servers |
 | `wow_characters`, `wow_class_icons` | WoW Forever: linked characters with their normalised Blizzard data, main flag and refresh state; cached class icons |
 | `soundboard_sounds` | Soundboard: name, emoji, volume, duration and audio file of each sound |
 | `podcaster_recordings`, `podcaster_tracks` | Podcaster: recordings with channel, title, status, stop reason, ZIP and MP3 file; one track per speaker |
