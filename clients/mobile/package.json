@@ -1,7 +1,7 @@
 {
   "name": "helium-mobile",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Helium for Android and iOS: a native shell around the web app of a Helium server",
   "license": "Apache-2.0",
   "type": "module",
