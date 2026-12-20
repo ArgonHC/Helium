@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification icon: the Helium balloon with the voice bars cut out (Android uses only the alpha channel). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <group android:translateX="-0.9" android:translateY="1">
+        <group android:rotation="12" android:pivotX="32" android:pivotY="31">
+            <path
+                android:fillColor="#FFFFFFFF"
+                android:fillType="evenOdd"
+                android:pathData="M32,5C44.4,5 54,14.6 54,26.8C54,38.6 44.3,47.4 33.2,50.3L34.6,54.4Q35,55.6 33.8,55.6H30.2Q29,55.6 29.4,54.4L30.8,50.3C19.7,47.4 10,38.6 10,26.8C10,14.6 19.6,5 32,5ZM21.949,27.002L23.197,32.871A2.5,2.5 0,0 0,28.087,31.832L26.840,25.963A2.5,2.5 0,0 0,21.949,27.002ZM28.038,19.574L31.780,37.181A2.5,2.5 0,0 0,36.671,36.141L32.929,18.535A2.5,2.5 0,0 0,28.038,19.574ZM36.206,21.927L38.285,31.709A2.5,2.5 0,0 0,43.175,30.669L41.096,20.888A2.5,2.5 0,0 0,36.206,21.927Z" />
+        </group>
+    </group>
+</vector>

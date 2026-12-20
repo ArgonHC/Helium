@@ -1,0 +1,27 @@
+{
+  "name": "helium-mobile",
+  "private": true,
+  "version": "0.3.0",
+  "description": "Helium for Android and iOS: a native shell around the web app of a Helium server",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "sync": "cap sync",
+    "open:android": "cap open android",
+    "open:ios": "cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/app": "9.0.2",
+    "@capacitor/core": "9.2.0",
+    "@capacitor/ios": "9.2.0",
+    "@capacitor/local-notifications": "9.0.1",
+    "@capacitor/push-notifications": "9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0"
+  }
+}

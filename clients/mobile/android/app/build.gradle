@@ -1,0 +1,72 @@
+apply plugin: 'com.android.application'
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def androidxCoreVersion = rootProject.ext.androidxCoreVersion
+
+// The app version follows the Helium version (VERSION in the repository root):
+// 0.3.0 -> versionName "0.3.0", versionCode 300 (major * 10000 + minor * 100 + patch).
+def heliumVersion = file('../../../../VERSION').text.trim()
+def heliumVersionCode = heliumVersion.tokenize('.').take(3).collect { it.replaceAll('[^0-9].*', '') as int }.inject(0) { acc, n -> acc * 100 + n }
+
+// Release signing from the environment (GitHub Actions secrets, see clients/README.md).
+def keystorePath = System.getenv('HELIUM_ANDROID_KEYSTORE')
+
+android {
+    namespace = "io.github.argonhc.helium"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "io.github.argonhc.helium"
+        minSdkVersion rootProject.ext.minSdkVersion
+        versionCode heliumVersionCode
+        versionName heliumVersion
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildFeatures {
+        buildConfig = true
+    }
+    signingConfigs {
+        release {
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv('HELIUM_ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('HELIUM_ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('HELIUM_ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keystorePath) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.core:core:$androidxCoreVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

@@ -1,0 +1,15 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Helium</string>
+    <string name="title_activity_main">Helium</string>
+    <string name="package_name">io.github.argonhc.helium</string>
+    <string name="custom_url_scheme">io.github.argonhc.helium</string>
+    <string name="channel_messages">Messages</string>
+    <string name="channel_messages_description">Direct messages, mentions, calls and events</string>
+    <string name="channel_voice">Voice</string>
+    <string name="channel_voice_description">Shown while you are in a voice channel or call</string>
+    <string name="voice_title">In voice</string>
+    <string name="voice_mute">Mute</string>
+    <string name="voice_unmute">Unmute</string>
+    <string name="voice_leave">Leave</string>
+</resources>

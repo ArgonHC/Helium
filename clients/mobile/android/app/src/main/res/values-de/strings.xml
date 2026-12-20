@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="channel_messages">Nachrichten</string>
+    <string name="channel_messages_description">Direktnachrichten, Erwähnungen, Anrufe und Events</string>
+    <string name="channel_voice">Sprachchat</string>
+    <string name="channel_voice_description">Wird angezeigt, solange du in einem Sprachkanal oder Anruf bist</string>
+    <string name="voice_title">Im Sprachchat</string>
+    <string name="voice_mute">Stumm</string>
+    <string name="voice_unmute">Stumm aus</string>
+    <string name="voice_leave">Verlassen</string>
+</resources>

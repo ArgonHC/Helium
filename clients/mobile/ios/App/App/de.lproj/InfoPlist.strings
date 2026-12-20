@@ -1,0 +1,4 @@
+/* Berechtigungsabfragen der iOS-App. */
+"NSMicrophoneUsageDescription" = "Helium nutzt das Mikrofon für Sprachkanäle und Anrufe.";
+"NSCameraUsageDescription" = "Helium nutzt die Kamera für Video in Sprachkanälen und Anrufen sowie für Fotos, die du sendest.";
+"NSPhotoLibraryAddUsageDescription" = "Helium speichert Bilder, die du auswählst, in deiner Fotomediathek.";
