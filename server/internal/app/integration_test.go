@@ -286,6 +286,34 @@ func TestIntegration(t *testing.T) {
 		t.Fatalf("followers after reset = %v", ids)
 	}
 
+	// --- Push to the mobile apps.
+	r = anon.expect(anon.do("GET", "/api/client", nil), 200, "client info")
+	if str(r.body, "app") != "helium" || r.header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("client info = %v %v", r.body, r.header)
+	}
+	r = user.expect(user.do("GET", "/api/push/native", nil), 200, "native push status")
+	if r.body["android"] != false || r.body["ios"] != false {
+		t.Fatalf("native push status = %v", r.body)
+	}
+	fcmToken := "fcm-token_" + strings.Repeat("x", 140)
+	user.expect(user.do("POST", "/api/push/devices", map[string]any{"platform": "android", "token": "short"}), 422, "invalid device token")
+	user.expect(user.do("POST", "/api/push/devices", map[string]any{"platform": "windows", "token": fcmToken}), 422, "unknown platform")
+	user.expect(user.do("POST", "/api/push/devices", map[string]any{"platform": "android", "token": fcmToken}), 204, "register device")
+	user.expect(user.do("POST", "/api/push/devices", map[string]any{"platform": "ios", "token": strings.Repeat("AB", 32), "sandbox": true}), 204, "register iOS device")
+	if devs, err := a.Store.PushDevices(ctx, alice); err != nil || len(devs) != 2 {
+		t.Fatalf("push devices = %+v, %v", devs, err)
+	}
+	user.expect(user.do("GET", "/api/admin/push", nil), 403, "push settings need ManageServer")
+	r = admin.expect(admin.do("GET", "/api/admin/push", nil), 200, "push settings")
+	if r.body["fcm"] != nil || r.body["devices"].(map[string]any)["android"] != float64(1) {
+		t.Fatalf("push settings = %v", r.body)
+	}
+	admin.expect(admin.do("PUT", "/api/admin/push", map[string]any{"fcm_service_account": `{"type":"service_account"}`}), 422, "invalid service account")
+	user.expect(user.do("DELETE", "/api/push/devices", map[string]any{"token": strings.Repeat("ab", 32)}), 204, "unregister iOS device")
+	if devs, _ := a.Store.PushDevices(ctx, alice); len(devs) != 1 || devs[0].Platform != "android" {
+		t.Fatalf("push devices after removal = %+v", devs)
+	}
+
 	// --- Incoming webhooks and bot accounts.
 	var textChannel string
 	r = user.expect(user.do("GET", "/api/channels", nil), 200, "channels")

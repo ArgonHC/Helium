@@ -90,6 +90,8 @@ func (a *API) Router() http.Handler {
 	})
 
 	r.Get("/api/health", a.health)
+	// Server identity for the server picker of the mobile and desktop apps.
+	r.With(a.anonymousRateLimit).Get("/api/client", a.clientInfo)
 	// Prometheus scrapes authenticate with HELIUM_METRICS_TOKEN.
 	r.Get("/metrics", a.prometheus)
 	// Signed download links work without a bearer token (for <img> tags).
@@ -255,6 +257,9 @@ func (a *API) Router() http.Handler {
 		r.Get("/api/push/key", a.pushKey)
 		r.Post("/api/push/subscriptions", a.pushSubscribe)
 		r.Delete("/api/push/subscriptions", a.pushUnsubscribe)
+		r.Get("/api/push/native", a.pushNativeStatus)
+		r.Post("/api/push/devices", a.pushRegisterDevice)
+		r.Delete("/api/push/devices", a.pushUnregisterDevice)
 
 		r.Route("/api/moderation", func(r chi.Router) {
 			r.Post("/users/{id}/voice-kick", a.modVoiceKick)
@@ -325,6 +330,10 @@ func (a *API) Router() http.Handler {
 			r.With(a.require(rbac.ManageServer)).Patch("/webhooks/{id}", a.adminUpdateWebhook)
 			r.With(a.require(rbac.ManageServer)).Post("/webhooks/{id}/token", a.adminResetWebhookToken)
 			r.With(a.require(rbac.ManageServer)).Delete("/webhooks/{id}", a.adminDeleteWebhook)
+			r.With(a.require(rbac.ManageServer)).Get("/push", a.adminGetPush)
+			r.With(a.require(rbac.ManageServer)).Put("/push", a.adminPutPush)
+			r.With(a.require(rbac.ManageServer)).Post("/push/test", a.adminTestPush)
+
 			r.With(a.require(rbac.ManageServer)).Get("/bots", a.adminListBots)
 			r.With(a.require(rbac.ManageServer)).Post("/bots", a.adminCreateBot)
 			r.With(a.require(rbac.ManageServer)).Post("/bots/{id}/token", a.adminResetBotToken)

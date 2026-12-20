@@ -1,5 +1,6 @@
-// Package push sends Web Push notifications (RFC 8030/8291/8292) to the
-// browsers of offline users.
+// Package push sends notifications to offline users: Web Push (RFC
+// 8030/8291/8292) to browsers, and FCM or APNs to the mobile apps
+// (native.go).
 package push
 
 import (
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
@@ -32,11 +34,17 @@ type Service struct {
 	publicKey  string // base64url uncompressed point
 	subscriber string
 	log        *slog.Logger
+
+	settings       SettingsStore
+	box            *keys.Box
+	providerClient *http.Client
+	native         atomic.Pointer[nativeSenders]
 }
 
 // New derives the VAPID key pair from the server encryption key, so that
-// subscriptions stay valid across restarts without storing another secret.
-func New(st *store.Store, rootKey []byte, publicURL string, log *slog.Logger) (*Service, error) {
+// subscriptions stay valid across restarts without storing another secret,
+// and loads the native push configuration from settings (may be nil).
+func New(ctx context.Context, st *store.Store, settings SettingsStore, rootKey []byte, publicURL string, log *slog.Logger) (*Service, error) {
 	seed := keys.Derive(rootKey, keys.PurposeVAPID)
 	var priv *ecdh.PrivateKey
 	var err error
@@ -50,7 +58,11 @@ func New(st *store.Store, rootKey []byte, publicURL string, log *slog.Logger) (*
 	if err != nil {
 		return nil, err
 	}
-	return &Service{
+	box, err := keys.NewBox(keys.Derive(rootKey, keys.PurposePushSecrets))
+	if err != nil {
+		return nil, err
+	}
+	svc := &Service{
 		store: st,
 		client: netguard.NewClient(netguard.Options{
 			Timeout: 10 * time.Second, MaxRedirects: 0, Ports: []int{443},
@@ -59,7 +71,15 @@ func New(st *store.Store, rootKey []byte, publicURL string, log *slog.Logger) (*
 		publicKey:  base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes()),
 		subscriber: publicURL,
 		log:        log,
-	}, nil
+
+		settings:       settings,
+		box:            box,
+		providerClient: newProviderClient(),
+	}
+	if err := svc.reloadNative(ctx); err != nil {
+		log.Error("native push disabled: invalid configuration", "error", err)
+	}
+	return svc, nil
 }
 
 // PublicKey returns the VAPID application server key for the browser.
@@ -164,6 +184,7 @@ func (s *Service) Notify(ctx context.Context, userIDs []string, n chat.Notificat
 		for _, sub := range subs {
 			s.send(ctx, sub, payload, n.Tag)
 		}
+		s.notifyDevices(ctx, uid, messageFrom(n))
 	}
 }
 
