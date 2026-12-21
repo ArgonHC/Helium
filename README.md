@@ -150,17 +150,17 @@ global hotkeys. English and German interface.
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/chat.png" alt="Channel chat with the member list" width="100%">
+  <img src="docs/screenshots/chat.png" alt="Channel chat with reactions, a reply, a role mention and the member list" width="100%">
 </p>
 
 <table>
 <tr>
 <td width="50%"><img src="docs/screenshots/voice.png" alt="Voice channel with four participants, one of them speaking"></td>
-<td width="50%"><img src="docs/screenshots/admin.png" alt="Admin dashboard overview with live metrics"></td>
+<td width="50%"><img src="docs/screenshots/admin.png" alt="Admin overview with service status and live metrics"></td>
 </tr>
 <tr>
 <td align="center">Voice channel with speaking indicators and the connection HUD</td>
-<td align="center">Admin dashboard with live metrics</td>
+<td align="center">Admin overview with service status and live metrics</td>
 </tr>
 </table>
 
