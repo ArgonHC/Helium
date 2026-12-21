@@ -175,9 +175,11 @@ func (s *Service) linked(channelID string) (bool, error) {
 
 var (
 	mentionRe = regexp.MustCompile(`<@([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})>`)
-	everyone  = regexp.MustCompile(`(^|[^\w<])@everyone\b`)
-	urlRe     = regexp.MustCompile(`(?i)(^|[\s(])(https?://[^\s<>"'` + "`" + `]+)`)
-	codeRe    = regexp.MustCompile("(?s)```.*?```|`[^`\n]*`")
+	// roleMentionRe matches role mentions (<@&role-id>).
+	roleMentionRe = regexp.MustCompile(`<@&([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})>`)
+	everyone      = regexp.MustCompile(`(^|[^\w<])@everyone\b`)
+	urlRe         = regexp.MustCompile(`(?i)(^|[\s(])(https?://[^\s<>"'` + "`" + `]+)`)
+	codeRe        = regexp.MustCompile("(?s)```.*?```|`[^`\n]*`")
 )
 
 // ---------------------------------------------------------------------------
@@ -258,6 +260,22 @@ func parseMentions(content string) (ids []string, everyoneMention bool) {
 	return ids, everyone.MatchString(text)
 }
 
+// parseRoleMentions extracts role mentions (outside code).
+func parseRoleMentions(content string) []string {
+	var ids []string
+	text := codeRe.ReplaceAllString(content, " ")
+	for _, m := range roleMentionRe.FindAllStringSubmatch(text, -1) {
+		id := strings.ToLower(m[1])
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+		if len(ids) >= MaxMentions {
+			break
+		}
+	}
+	return ids
+}
+
 // extractURLs returns up to three http(s) URLs outside code blocks. URLs in
 // angle brackets (<https://...>) are not previewed.
 func extractURLs(content string) []string {
@@ -309,6 +327,68 @@ func (s *Service) validMentions(ctx context.Context, ids []string, channelID str
 		out = append(out, remote...)
 	}
 	return out, nil
+}
+
+// mentionableRoles keeps the mentioned roles that an author may mention:
+// roles that allow mentions, and with all (MENTION_EVERYONE) every role.
+// Unknown roles are dropped.
+func (s *Service) mentionableRoles(ctx context.Context, ids []string, all bool) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	roles, err := s.Store.ListRoles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, id := range ids {
+		i := slices.IndexFunc(roles, func(r store.Role) bool { return r.ID == id })
+		if i >= 0 && (all || roles[i].Mentionable) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// roleMembers returns the members of roles who can view a channel.
+func (s *Service) roleMembers(ctx context.Context, roleIDs []string, channelID string) ([]string, error) {
+	members, err := s.Store.RoleMembers(ctx, roleIDs)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, m := range members {
+		sub := channels.Subject{UserID: m.ID, IsGuest: m.IsGuest}
+		for _, r := range m.Roles {
+			sub.Roles = append(sub.Roles, rbac.Role{ID: r.ID, Permissions: rbac.Permissions(r.Permissions), Position: r.Position})
+		}
+		if s.Channels.CanView(sub, channelID) {
+			out = append(out, m.ID)
+		}
+	}
+	return out, nil
+}
+
+// copyOf reports whether a channel is a local copy of another server's
+// channel. Roles exist per server, so role mentions do not work there.
+func (s *Service) copyOf(channelID string) bool {
+	if s.Remote == nil {
+		return false
+	}
+	_, _, ok := s.Channels.Linked(channelID)
+	return ok
+}
+
+// withMembers adds the members of mentioned roles to the mentioned users
+// (without duplicates and without the author).
+func withMembers(mentions, members []string, authorID string) []string {
+	out := slices.Clone(mentions)
+	for _, id := range members {
+		if id != authorID && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // ValidMentions is validMentions for the shared channel service.
@@ -369,6 +449,8 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 		return nil, ErrEmptyMessage
 	}
 	mentions, everyoneMention := parseMentions(content)
+	roleIDs := parseRoleMentions(content)
+	var mentionRoles, members []string
 	embed := true
 	var recipients []string // users to notify by push
 	bypassFilter := a.Base().Has(rbac.ManageMessages)
@@ -389,7 +471,7 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 		}
 		embed = perms.Has(rbac.EmbedLinks)
 		bypassFilter = perms.Has(rbac.ManageMessages)
-		if c.SlowmodeSeconds > 0 && !perms.Has(rbac.ManageMessages) {
+		if c.SlowmodeSeconds > 0 && !perms.Has(rbac.BypassChannelLimits) {
 			last, err := s.Store.LastMessageAt(ctx, c.ID, a.UserID)
 			if err != nil {
 				return nil, err
@@ -404,7 +486,15 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 		if mentions, err = s.validMentions(ctx, mentions, c.ID); err != nil {
 			return nil, err
 		}
-		recipients = mentions
+		if !s.copyOf(c.ID) {
+			if mentionRoles, err = s.mentionableRoles(ctx, roleIDs, perms.Has(rbac.MentionEveryone)); err != nil {
+				return nil, err
+			}
+			if members, err = s.roleMembers(ctx, mentionRoles, c.ID); err != nil {
+				return nil, err
+			}
+		}
+		recipients = withMembers(mentions, members, a.UserID)
 	} else {
 		d, err := s.dm(ctx, a, in.Target.DMID)
 		if err != nil {
@@ -435,6 +525,7 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 	nm := store.NewMessage{
 		Target: in.Target, AuthorID: &authorID, Kind: "default", Content: content,
 		ReplyToID: in.ReplyToID, MentionsEveryone: everyoneMention, Mentions: mentions,
+		MentionRoles: mentionRoles, RoleMembers: members,
 		AttachmentIDs: in.AttachmentIDs,
 	}
 	if in.App != nil {
@@ -479,8 +570,8 @@ func (s *Service) Send(ctx context.Context, a Actor, in SendInput) (*View, error
 
 // SendWebhook posts a message from an incoming webhook into its channel.
 // name overrides the webhook's name for this message. Webhook messages may
-// mention users but not everyone; the word filter does not apply because
-// administrators set webhooks up.
+// mention users and roles that allow mentions but not everyone; the word
+// filter does not apply because administrators set webhooks up.
 func (s *Service) SendWebhook(ctx context.Context, hook *store.Webhook, name, content string) (*View, error) {
 	content, err := normalize(content)
 	if err != nil {
@@ -499,9 +590,19 @@ func (s *Service) SendWebhook(ctx context.Context, hook *store.Webhook, name, co
 	if mentions, err = s.validMentions(ctx, mentions, hook.ChannelID); err != nil {
 		return nil, err
 	}
+	var mentionRoles, members []string
+	if !s.copyOf(hook.ChannelID) {
+		if mentionRoles, err = s.mentionableRoles(ctx, parseRoleMentions(content), false); err != nil {
+			return nil, err
+		}
+		if members, err = s.roleMembers(ctx, mentionRoles, hook.ChannelID); err != nil {
+			return nil, err
+		}
+	}
 	target := store.Target{ChannelID: hook.ChannelID}
 	m, err := s.Store.CreateMessage(ctx, store.NewMessage{
 		Target: target, Kind: "default", Content: content, Mentions: mentions,
+		MentionRoles: mentionRoles, RoleMembers: members,
 		WebhookID: &hook.ID, AuthorName: &name,
 	})
 	if err != nil {
@@ -510,7 +611,7 @@ func (s *Service) SendWebhook(ctx context.Context, hook *store.Webhook, name, co
 	s.sent.Add(1)
 	v := s.View(m)
 	s.publishCreated(ctx, v, target)
-	s.notify(Actor{Name: name}, v, target, mentions)
+	s.notify(Actor{Name: name}, v, target, withMembers(mentions, members, ""))
 	if s.Previewer != nil {
 		if urls := extractURLs(content); len(urls) > 0 {
 			go s.attachPreviews(m.ID, target, urls)
@@ -667,6 +768,7 @@ func (s *Service) Edit(ctx context.Context, a Actor, id, content string) (*View,
 		return nil, ErrEmptyMessage
 	}
 	mentions, everyoneMention := parseMentions(content)
+	var mentionRoles []string
 	t := targetOf(m)
 	embed := true
 	if t.ChannelID != "" {
@@ -676,6 +778,11 @@ func (s *Service) Edit(ctx context.Context, a Actor, id, content string) (*View,
 		embed = perms.Has(rbac.EmbedLinks)
 		if mentions, err = s.validMentions(ctx, mentions, t.ChannelID); err != nil {
 			return nil, err
+		}
+		if !s.copyOf(t.ChannelID) {
+			if mentionRoles, err = s.mentionableRoles(ctx, parseRoleMentions(content), perms.Has(rbac.MentionEveryone)); err != nil {
+				return nil, err
+			}
 		}
 	} else {
 		everyoneMention = false
@@ -692,7 +799,7 @@ func (s *Service) Edit(ctx context.Context, a Actor, id, content string) (*View,
 	} else if remote {
 		updated, err = s.Remote.Edit(ctx, a, m, content, everyoneMention, mentions)
 	} else {
-		updated, err = s.Store.EditMessage(ctx, id, content, everyoneMention, mentions)
+		updated, err = s.Store.EditMessage(ctx, id, content, everyoneMention, mentions, mentionRoles)
 	}
 	if err != nil {
 		return nil, err

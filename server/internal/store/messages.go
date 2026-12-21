@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -49,8 +50,11 @@ type Message struct {
 	AppID   *string
 	AppData json.RawMessage
 	// ReplyCount is the number of visible messages that reply to this one.
-	ReplyCount   int
-	Mentions     []string
+	ReplyCount int
+	Mentions   []string
+	// MentionRoles are the roles the message mentions (the author was
+	// allowed to); members are not listed.
+	MentionRoles []string
 	Attachments  []File
 	LinkPreviews []LinkPreview
 	Reactions    []Reaction
@@ -58,13 +62,13 @@ type Message struct {
 
 const messageColumns = `m.id::text, m.channel_id::text, m.dm_id::text, m.author_id::text, m.kind, m.content,
 	m.reply_to_id::text, m.mentions_everyone, m.created_at, m.edited_at, m.deleted_at, m.pinned_at, m.pinned_by::text,
-	m.webhook_id::text, m.author_name, m.app_id, m.app_data`
+	m.webhook_id::text, m.author_name, m.app_id, m.app_data, m.mention_roles::text[]`
 
 func scanMessage(row pgx.Row) (*Message, error) {
 	m := &Message{}
 	err := row.Scan(&m.ID, &m.ChannelID, &m.DMID, &m.AuthorID, &m.Kind, &m.Content, &m.ReplyToID,
 		&m.MentionsEveryone, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PinnedAt, &m.PinnedBy, &m.WebhookID, &m.AuthorName,
-		&m.AppID, &m.AppData)
+		&m.AppID, &m.AppData, &m.MentionRoles)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -80,9 +84,14 @@ type NewMessage struct {
 	ReplyToID        *string
 	MentionsEveryone bool
 	Mentions         []string
-	AttachmentIDs    []string
-	WebhookID        *string
-	AuthorName       *string
+	// MentionRoles are stored with the message; RoleMembers (members of
+	// these roles, not stored) get their mention counters raised like
+	// mentioned users, except the author.
+	MentionRoles  []string
+	RoleMembers   []string
+	AttachmentIDs []string
+	WebhookID     *string
+	AuthorName    *string
 	// AppID and AppData mark a message created by an app (both or neither).
 	AppID   *string
 	AppData json.RawMessage
@@ -119,9 +128,10 @@ func (s *Store) CreateMessage(ctx context.Context, n NewMessage) (*Message, erro
 			id = n.ID
 		}
 		m, err := scanMessage(tx.q.QueryRow(ctx, `
-			INSERT INTO messages AS m (id, channel_id, dm_id, author_id, kind, content, reply_to_id, mentions_everyone, webhook_id, author_name, created_at, app_id, app_data)
-			VALUES (coalesce($10::uuid, uuidv7()), $1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce($11::timestamptz, now()), $12, $13) RETURNING `+messageColumns,
-			ch, dm, n.AuthorID, n.Kind, n.Content, n.ReplyToID, n.MentionsEveryone, n.WebhookID, n.AuthorName, id, n.CreatedAt, n.AppID, appData(n.AppData)))
+			INSERT INTO messages AS m (id, channel_id, dm_id, author_id, kind, content, reply_to_id, mentions_everyone, webhook_id, author_name, created_at, app_id, app_data, mention_roles)
+			VALUES (coalesce($10::uuid, uuidv7()), $1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce($11::timestamptz, now()), $12, $13, $14::uuid[]) RETURNING `+messageColumns,
+			ch, dm, n.AuthorID, n.Kind, n.Content, n.ReplyToID, n.MentionsEveryone, n.WebhookID, n.AuthorName, id, n.CreatedAt, n.AppID, appData(n.AppData),
+			idArray(n.MentionRoles)))
 		if err != nil {
 			return err
 		}
@@ -134,6 +144,16 @@ func (s *Store) CreateMessage(ctx context.Context, n NewMessage) (*Message, erro
 			}
 		}
 		m.Mentions = n.Mentions
+		var members []string
+		for _, uid := range n.RoleMembers {
+			author := n.AuthorID != nil && *n.AuthorID == uid
+			if !author && !slices.Contains(n.Mentions, uid) && !slices.Contains(members, uid) {
+				members = append(members, uid)
+			}
+		}
+		if err := tx.bumpMentionsOf(ctx, members, n.Target); err != nil {
+			return err
+		}
 		for i, fid := range n.AttachmentIDs {
 			// Only unattached uploads of the author (expires_at is set until
 			// the file is attached) can be used.
@@ -170,6 +190,14 @@ func (s *Store) CreateMessage(ctx context.Context, n NewMessage) (*Message, erro
 	return out, nil
 }
 
+// idArray passes a list of ids to PostgreSQL (an empty array, not NULL).
+func idArray(ids []string) []string {
+	if ids == nil {
+		return []string{}
+	}
+	return ids
+}
+
 // appData passes app data to PostgreSQL (NULL when empty).
 func appData(raw json.RawMessage) any {
 	if len(raw) == 0 {
@@ -191,6 +219,19 @@ func (s *Store) bumpMentions(ctx context.Context, userID string, t Target) error
 		INSERT INTO read_states (user_id, dm_id, mention_count) VALUES ($1, $2, 1)
 		ON CONFLICT (user_id, dm_id) WHERE dm_id IS NOT NULL
 		DO UPDATE SET mention_count = read_states.mention_count + 1, updated_at = now()`, userID, dm)
+	return err
+}
+
+// bumpMentionsOf raises the mention counters of many users in a channel at
+// once (members of mentioned roles).
+func (s *Store) bumpMentionsOf(ctx context.Context, userIDs []string, t Target) error {
+	if len(userIDs) == 0 || t.ChannelID == "" {
+		return nil
+	}
+	_, err := s.exec(ctx, `
+		INSERT INTO read_states (user_id, channel_id, mention_count) SELECT u, $2, 1 FROM unnest($1::uuid[]) AS u
+		ON CONFLICT (user_id, channel_id) WHERE channel_id IS NOT NULL
+		DO UPDATE SET mention_count = read_states.mention_count + 1, updated_at = now()`, userIDs, t.ChannelID)
 	return err
 }
 
@@ -343,12 +384,13 @@ func (s *Store) loadMessageExtras(ctx context.Context, msgs []*Message) error {
 	return mapErr(rows.Err())
 }
 
-// EditMessage replaces the content and mentions of a message.
-func (s *Store) EditMessage(ctx context.Context, id, content string, mentionsEveryone bool, mentions []string) (*Message, error) {
+// EditMessage replaces the content and mentions of a message. Edits do not
+// raise mention counters.
+func (s *Store) EditMessage(ctx context.Context, id, content string, mentionsEveryone bool, mentions, mentionRoles []string) (*Message, error) {
 	err := s.InTx(ctx, func(tx *Store) error {
 		if err := tx.execOne(ctx, `
-			UPDATE messages SET content = $2, mentions_everyone = $3, edited_at = now()
-			WHERE id = $1 AND deleted_at IS NULL`, id, content, mentionsEveryone); err != nil {
+			UPDATE messages SET content = $2, mentions_everyone = $3, mention_roles = $4::uuid[], edited_at = now()
+			WHERE id = $1 AND deleted_at IS NULL`, id, content, mentionsEveryone, idArray(mentionRoles)); err != nil {
 			return err
 		}
 		if _, err := tx.exec(ctx, `DELETE FROM message_mentions WHERE message_id = $1`, id); err != nil {
@@ -375,7 +417,7 @@ func (s *Store) DeleteMessage(ctx context.Context, id string, by *string) ([]str
 	err := s.InTx(ctx, func(tx *Store) error {
 		if err := tx.execOne(ctx, `
 			UPDATE messages SET content = '', deleted_at = now(), deleted_by = $2, mentions_everyone = false,
-				pinned_at = NULL, pinned_by = NULL
+				mention_roles = '{}', pinned_at = NULL, pinned_by = NULL
 			WHERE id = $1 AND deleted_at IS NULL`, id, by); err != nil {
 			return err
 		}

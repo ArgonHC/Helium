@@ -70,6 +70,7 @@ function message(id: string, over: Partial<MessageView> = {}): MessageView {
     content: 'hi',
     reply_to_id: null,
     mentions_everyone: false,
+    mention_roles: [],
     mentions: [],
     attachments: [],
     embeds: [],
@@ -227,6 +228,14 @@ describe('readStateForMessage', () => {
     s = { ...s, readStates: readStateForMessage(s, message('m2', { mentions_everyone: true }))! }
     s = { ...s, readStates: readStateForMessage(s, message('m3'))! }
     expect(s.readStates['c:c1']).toMatchObject({ unread_count: 3, mention_count: 2, last_message_id: 'm3', last_read_message_id: 'm0' })
+  })
+
+  it('counts mentions of the own roles', () => {
+    let s = readyState()
+    s = { ...s, users: { ...s.users, u1: { ...s.users.u1, role_ids: ['r1'] } } }
+    s = { ...s, readStates: readStateForMessage(s, message('m1', { mention_roles: ['r1'] }))! }
+    s = { ...s, readStates: readStateForMessage(s, message('m2', { mention_roles: ['r2'] }))! }
+    expect(s.readStates['c:c1']).toMatchObject({ unread_count: 2, mention_count: 1 })
   })
 
   it('treats own messages as read', () => {

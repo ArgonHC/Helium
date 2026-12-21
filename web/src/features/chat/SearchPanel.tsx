@@ -11,7 +11,7 @@ import { Alert, Avatar, Button, Spinner, TextField } from '../../components/ui'
 import { apiErrorText } from '../../i18n'
 import { formatDateTime } from '../../lib/format'
 import { markdownToText } from '../../lib/markdown'
-import { authorName, displayName, useRealtime } from '../../stores/realtime'
+import { authorName, displayName, roleName, useRealtime } from '../../stores/realtime'
 import { SidePanel } from './SidePanel'
 
 const PAGE = 25
@@ -20,6 +20,7 @@ export function SearchPanel({ channelId, onClose }: { channelId?: string; onClos
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const users = useRealtime((s) => s.users)
+  const roles = useRealtime((s) => s.roles)
   const channels = useRealtime((s) => s.channels)
   const dms = useRealtime((s) => s.dms)
   const [input, setInput] = useState('')
@@ -103,7 +104,13 @@ export function SearchPanel({ channelId, onClose }: { channelId?: string; onClos
                       <span className="font-medium text-text">{name}</span>
                       <span className="truncate text-muted">{where(m)}</span>
                     </span>
-                    <span className="line-clamp-3 text-sm">{markdownToText(m.content, (id) => displayName(users[id]))}</span>
+                    <span className="line-clamp-3 text-sm">
+                      {markdownToText(
+                        m.content,
+                        (id) => displayName(users[id]),
+                        (id) => roleName(roles[id]),
+                      )}
+                    </span>
                     <span className="text-[11px] text-faint">{formatDateTime(m.created_at, i18n.language)}</span>
                   </span>
                 </button>

@@ -236,6 +236,8 @@ export interface MessageView {
   reply_to_id: UUID | null
   mentions_everyone: boolean
   mentions: UUID[]
+  /** Mentioned roles (<@&role-id>); the message mentions their members. */
+  mention_roles: UUID[]
   attachments: AttachmentView[]
   embeds: EmbedView[]
   /** Ordered by the first use of each emoji; user ids oldest first. */

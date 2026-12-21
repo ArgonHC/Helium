@@ -1,9 +1,12 @@
 // Rules for announcing new messages (pure, see notify.ts for the effects).
 
 import type { MessageView, NotificationLevel, NotificationOverride, PresencePreference, QuietHours } from '../api/types'
+import { mentionsUser } from '../lib/mentions'
 
 export interface NotifyContext {
   selfId: string | null
+  /** Roles of the user: mentions of these roles count as mentions. */
+  roleIds?: readonly string[]
   presence: PresencePreference | undefined
   /** Conversation key the user is looking at ("c:<id>" or "d:<id>"). */
   focused: string | null
@@ -35,12 +38,13 @@ export function conversationOf(msg: Pick<MessageView, 'channel_id' | 'dm_id'>): 
  * the mention cue and a desktop notification unless the user is already
  * reading that conversation; other messages only chime in the conversation
  * the user has open while the window is in the background, or anywhere for
- * channels with the level "all". The level "mentions" ignores @everyone.
+ * channels with the level "all". Role mentions count like mentions of the
+ * user; the level "mentions" ignores @everyone.
  * Do not disturb, quiet hours, a mute and the level "none" silence
  * everything.
  */
 export function decideNotification(
-  msg: Pick<MessageView, 'author_id' | 'webhook_id' | 'kind' | 'channel_id' | 'dm_id' | 'mentions' | 'mentions_everyone'>,
+  msg: Pick<MessageView, 'author_id' | 'webhook_id' | 'kind' | 'channel_id' | 'dm_id' | 'mentions' | 'mention_roles' | 'mentions_everyone'>,
   ctx: NotifyContext,
 ): NotifyDecision {
   if (msg.kind !== 'default' || (!msg.author_id && !msg.webhook_id) || msg.author_id === ctx.selfId) return NONE
@@ -51,7 +55,7 @@ export function decideNotification(
   if (!key) return NONE
   const reading = ctx.attentive && ctx.focused === key
   if (reading) return NONE
-  const mentioned = ctx.selfId !== null && msg.mentions.includes(ctx.selfId)
+  const mentioned = mentionsUser(msg, ctx.selfId, ctx.roleIds)
   const direct = !!msg.dm_id || mentioned || (msg.mentions_everyone && level !== 'mentions')
   if (direct) return { sound: 'mention', notify: !ctx.attentive }
   if (level === 'all') return { sound: 'message', notify: !ctx.attentive }

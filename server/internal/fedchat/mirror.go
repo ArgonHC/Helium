@@ -317,7 +317,7 @@ func (s *Service) Edit(ctx context.Context, a chat.Actor, m *store.Message, cont
 	if err := s.Fed.Call(ctx, p, PathEdit, req, nil); err != nil {
 		return nil, hostError(err)
 	}
-	return s.Store.EditMessage(ctx, m.ID, content, everyone, mentions)
+	return s.Store.EditMessage(ctx, m.ID, content, everyone, mentions, nil)
 }
 
 // Delete implements chat.Remote.

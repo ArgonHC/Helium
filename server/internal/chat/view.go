@@ -15,22 +15,25 @@ type View struct {
 	AuthorID  *string `json:"author_id"`
 	// WebhookID and AuthorName are set on webhook messages, which have no
 	// author account.
-	WebhookID        *string          `json:"webhook_id,omitempty"`
-	AuthorName       *string          `json:"author_name,omitempty"`
-	Kind             string           `json:"kind"`
-	Content          string           `json:"content"`
-	ReplyToID        *string          `json:"reply_to_id"`
-	MentionsEveryone bool             `json:"mentions_everyone"`
-	Mentions         []string         `json:"mentions"`
-	Attachments      []AttachmentView `json:"attachments"`
-	Embeds           []EmbedView      `json:"embeds"`
-	Reactions        []ReactionView   `json:"reactions"`
-	ReplyCount       int              `json:"reply_count"`
-	PinnedAt         *time.Time       `json:"pinned_at"`
-	PinnedBy         *string          `json:"pinned_by"`
-	CreatedAt        time.Time        `json:"created_at"`
-	EditedAt         *time.Time       `json:"edited_at"`
-	Nonce            string           `json:"nonce,omitempty"`
+	WebhookID        *string  `json:"webhook_id,omitempty"`
+	AuthorName       *string  `json:"author_name,omitempty"`
+	Kind             string   `json:"kind"`
+	Content          string   `json:"content"`
+	ReplyToID        *string  `json:"reply_to_id"`
+	MentionsEveryone bool     `json:"mentions_everyone"`
+	Mentions         []string `json:"mentions"`
+	// MentionRoles are the mentioned roles; clients highlight the message
+	// for their members.
+	MentionRoles []string         `json:"mention_roles"`
+	Attachments  []AttachmentView `json:"attachments"`
+	Embeds       []EmbedView      `json:"embeds"`
+	Reactions    []ReactionView   `json:"reactions"`
+	ReplyCount   int              `json:"reply_count"`
+	PinnedAt     *time.Time       `json:"pinned_at"`
+	PinnedBy     *string          `json:"pinned_by"`
+	CreatedAt    time.Time        `json:"created_at"`
+	EditedAt     *time.Time       `json:"edited_at"`
+	Nonce        string           `json:"nonce,omitempty"`
 	// App is set on messages an app created (dice rolls).
 	App *AppView `json:"app,omitempty"`
 }
@@ -72,7 +75,7 @@ func (s *Service) View(m *store.Message) View {
 	v := View{
 		ID: m.ID, ChannelID: m.ChannelID, DMID: m.DMID, AuthorID: m.AuthorID, WebhookID: m.WebhookID, AuthorName: m.AuthorName, Kind: m.Kind,
 		Content: m.Content, ReplyToID: m.ReplyToID, MentionsEveryone: m.MentionsEveryone,
-		Mentions: m.Mentions, CreatedAt: m.CreatedAt, EditedAt: m.EditedAt,
+		Mentions: m.Mentions, MentionRoles: m.MentionRoles, CreatedAt: m.CreatedAt, EditedAt: m.EditedAt,
 		ReplyCount: m.ReplyCount, PinnedAt: m.PinnedAt, PinnedBy: m.PinnedBy,
 		Attachments: make([]AttachmentView, 0, len(m.Attachments)),
 		Embeds:      make([]EmbedView, 0, len(m.LinkPreviews)),
@@ -86,6 +89,9 @@ func (s *Service) View(m *store.Message) View {
 	}
 	if v.Mentions == nil {
 		v.Mentions = []string{}
+	}
+	if v.MentionRoles == nil {
+		v.MentionRoles = []string{}
 	}
 	for _, f := range m.Attachments {
 		v.Attachments = append(v.Attachments, AttachmentView{

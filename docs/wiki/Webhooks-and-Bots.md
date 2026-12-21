@@ -35,7 +35,9 @@ curl -X POST "https://chat.example.com/api/webhooks/<id>/<token>" \
   with the created message.
 - Content uses the [chat formatting](Chat-and-Messages#formatting), up to
   4,000 characters. Mentions are written as `<@user-id>` (copy a user ID from
-  their user menu); `@everyone` is not allowed.
+  their user menu). Roles that allow mentions are written as `<@&role-id>`
+  (**Administration › Roles**, choose the role, **Copy mention code**);
+  `@everyone` is not allowed.
 - The word filter does not apply to webhooks.
 - Each webhook may post 30 messages per minute.
 - An unknown webhook or a wrong token answers `404`.

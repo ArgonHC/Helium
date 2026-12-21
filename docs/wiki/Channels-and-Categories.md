@@ -34,7 +34,7 @@ either server-wide or for a single category.
 | Name | Name in the sidebar |
 | Topic | Text channels: shown in the header |
 | Category | Where the channel appears |
-| Slow mode | Text channels: members can send one message per interval (members with *Manage messages* are exempt) |
+| Slow mode | Text channels: members can send one message per interval (members with *Bypass channel limits* are exempt) |
 | Keep messages for (days) | Text channels: older messages are deleted automatically; empty uses the server setting |
 | Temporary | Delete the channel when it becomes empty |
 | Private | Only the roles and members you pick can see it (see below) |

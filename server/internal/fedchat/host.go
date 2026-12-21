@@ -278,7 +278,7 @@ func (s *Service) HandleEdit(ctx context.Context, p *store.FederationPeer, req E
 	if err := s.Chat.CheckWords(ctx, content); err != nil {
 		return nil, err
 	}
-	updated, err := s.Store.EditMessage(ctx, m.ID, content, req.MentionsEveryone, mentions)
+	updated, err := s.Store.EditMessage(ctx, m.ID, content, req.MentionsEveryone, mentions, nil)
 	if err != nil {
 		return nil, err
 	}

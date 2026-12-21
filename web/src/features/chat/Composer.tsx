@@ -9,9 +9,9 @@ import { Permission, hasPermission } from '../../api/permissions'
 import { socket } from '../../api/socket'
 import { Icon } from '../../components/icons'
 import { Avatar, Button, IconButton } from '../../components/ui'
-import { formatBytes } from '../../lib/format'
+import { formatBytes, roleColor } from '../../lib/format'
 import { markdownToText } from '../../lib/markdown'
-import { encodeMentions, mentionQuery } from '../../lib/mentions'
+import { encodeMentions, mentionQuery, mentionableRoles } from '../../lib/mentions'
 import { useMessages, type LocalMessage } from '../../stores/messages'
 import type { CustomEmoji } from '../../api/types'
 import { rollInto } from '../apps/pnp/actions'
@@ -23,7 +23,7 @@ import { emojiQuery, searchEmojis, withTone } from '../emoji/data'
 import { CustomEmojiImage } from '../emoji/EmojiGlyph'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import { useEmojiData, useEmojiPrefs } from '../emoji/store'
-import { authorName, displayName, useRealtime } from '../../stores/realtime'
+import { authorName, displayName, roleName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import type { Uploads } from './useUploads'
 
@@ -42,7 +42,10 @@ interface Suggestion {
   custom?: CustomEmoji
   /** Command suggestions (/roll) show the dice; start is where insert begins. */
   command?: { start: number }
+  /** Role suggestions show a tag in the role's color (null: no color). */
+  role?: { color: string | null }
 }
+
 
 export interface ComposerProps {
   conversation: Conversation
@@ -84,6 +87,8 @@ export function Composer({
   const channelPerms = useRealtime((s) => (conversation.kind === 'channel' ? (s.channels[conversation.id]?.permissions ?? 0) : 0))
   // Shared channels also mention authors of other servers.
   const federated = useRealtime((s) => conversation.kind === 'channel' && !!s.channels[conversation.id]?.federation)
+  const roles = useRealtime((s) => s.roles)
+  const channel = useRealtime((s) => (conversation.kind === 'channel' ? s.channels[conversation.id] : undefined))
   const [text, setText] = useState(() => drafts.get(key) ?? '')
   const [caret, setCaret] = useState(0)
   const [active, setActive] = useState(0)
@@ -127,6 +132,12 @@ export function Composer({
       .sort((a, b) => Number(a.presence === 'offline') - Number(b.presence === 'offline') || a.username.localeCompare(b.username))
       .slice(0, 8)
     for (const u of matches) suggestions.push({ id: u.id, label: displayName(u), detail: `@${u.username}`, insert: `@${u.username} `, avatar: u.avatar_url })
+    const roleMatches = mentionableRoles(roles, channel)
+      .filter((r) => r.name.toLowerCase().startsWith(q) || (q.length >= 2 && r.name.toLowerCase().includes(q)))
+      .slice(0, 4)
+    for (const r of roleMatches) {
+      suggestions.push({ id: `role:${r.id}`, label: `@${r.name}`, detail: t('chat.mentionRole'), insert: `@${r.name} `, role: { color: roleColor(r.color) } })
+    }
   }
   const open = suggestions.length > 0
   const selected = Math.min(active, suggestions.length - 1)
@@ -226,9 +237,14 @@ export function Composer({
         .filter((u) => federated || !u.is_remote)
         .map((u) => [u.username.toLowerCase(), u.id]),
     )
+    const rt = useRealtime.getState()
     const content = encodeCustomEmojis(
-      encodeMentions(text.trim(), (name) => byName.get(name)),
-      emojiByName(useRealtime.getState().emojis),
+      encodeMentions(
+        text.trim(),
+        (name) => byName.get(name),
+        conversation.kind === 'channel' ? mentionableRoles(rt.roles, rt.channels[conversation.id]) : [],
+      ),
+      emojiByName(rt.emojis),
     )
     const hasFiles = uploads.items.some((u) => u.status === 'done')
     if (!content && !hasFiles) return
@@ -301,7 +317,7 @@ export function Composer({
           <Icon name="reply" size={14} />
           <span className="truncate">
             {t('chat.replyingTo', { name: authorName(replyTo, users) })}{' '}
-            <span className="text-text">{markdownToText(replyTo.content, (id) => displayName(users[id])).slice(0, 120)}</span>
+            <span className="text-text">{markdownToText(replyTo.content, (id) => displayName(users[id]), (id) => roleName(roles[id])).slice(0, 120)}</span>
           </span>
           <IconButton icon="close" size="sm" label={t('chat.cancelReply')} className="ml-auto" onClick={onCancelReply} />
         </div>
@@ -360,6 +376,10 @@ export function Composer({
                 <span className="w-5 text-center font-emoji text-lg leading-none">{s.emoji}</span>
               ) : s.id === 'everyone' ? (
                 <Icon name="users" size={20} className="text-faint" />
+              ) : s.role ? (
+                <span className="w-5 text-center" style={s.role.color ? { color: s.role.color } : undefined}>
+                  <Icon name="at" size={18} className={s.role.color ? '' : 'text-accent'} />
+                </span>
               ) : (
                 <Avatar name={s.label} url={s.avatar} size={20} />
               )}

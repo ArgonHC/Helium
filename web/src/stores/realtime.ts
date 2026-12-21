@@ -21,6 +21,7 @@ import type {
   VoiceState,
 } from '../api/types'
 import type { SocketStatus } from '../api/ws'
+import { mentionsUser } from '../lib/mentions'
 
 export const TYPING_TTL_MS = 8000
 
@@ -141,7 +142,8 @@ export function readStateForMessage(state: RealtimeData, msg: MessageView): Reco
   if (!key) return null
   const prev = state.readStates[key]
   const own = msg.author_id !== null && msg.author_id === state.selfId
-  const mentioned = !own && state.selfId !== null && (msg.mentions_everyone || msg.mentions.includes(state.selfId))
+  const roleIds = state.selfId ? state.users[state.selfId]?.role_ids : undefined
+  const mentioned = !own && (msg.mentions_everyone || mentionsUser(msg, state.selfId, roleIds))
   const next: ReadState = {
     channel_id: msg.channel_id,
     dm_id: msg.dm_id,
@@ -371,6 +373,11 @@ export function memberList(users: Record<string, UserView>): UserView[] {
 export function displayName(user: Pick<UserView, 'username' | 'display_name'> | null | undefined): string {
   if (!user) return '?'
   return user.display_name?.trim() || user.username
+}
+
+/** The name of a mentioned role ("?" for deleted roles and roles of other servers). */
+export function roleName(role: Pick<RoleView, 'name'> | null | undefined): string {
+  return role?.name ?? '?'
 }
 
 /** The name shown for a message: the webhook's name or the author's. */

@@ -60,6 +60,15 @@ Type `@` and pick a person from the suggestions. They get a notification and
 a mention badge. `@everyone` notifies everybody who can see the channel; it
 needs the *Mention everyone* permission.
 
+**Roles** can be mentioned too: type `@` and the role name (for example
+`@Raid Leads`), or pick the role from the suggestions. Every member of the
+role who can see the channel gets a notification and a mention badge, just
+like a personal mention. Roles with *Allow mentioning this role* can be
+mentioned by everyone who may write in the channel; other roles only by
+members with *Mention everyone*. Role mentions show in the role's colour.
+Direct messages and channels shared by another server have no role
+mentions, because roles belong to one server.
+
 ### Emojis
 
 - The **emoji button** in the message box opens the picker with search (in
