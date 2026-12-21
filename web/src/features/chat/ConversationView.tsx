@@ -19,6 +19,9 @@ import { useMessages, type LocalMessage } from '../../stores/messages'
 import { displayName, timeoutEnd, useRealtime } from '../../stores/realtime'
 import { useSession } from '../../stores/session'
 import { toast } from '../../stores/toasts'
+import { PNP_APP } from '../apps/pnp/rules'
+import { SecretRollTray } from '../apps/pnp/SecretRolls'
+import { TablePanel } from '../apps/pnp/TablePanel'
 import { sharedWritable } from '../federation/shared'
 import { SharedChannelTag } from '../federation/SharedChannel'
 import { Composer } from './Composer'
@@ -88,6 +91,9 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
   const canAttach = canSend && hasPermission(perms, Permission.AttachFiles) && !!limits?.uploads_enabled
   const canManage = conversation.kind === 'channel' && hasPermission(perms, Permission.ManageMessages)
   const canPin = conversation.kind === 'dm' || canManage
+  // Pen & Paper tables live in this server's own text channels.
+  const pnpOn = useRealtime((s) => !!s.apps[PNP_APP])
+  const tableAvailable = pnpOn && conversation.kind === 'channel' && !channel?.federation?.host && hasPermission(perms, Permission.SendMessages)
 
   useEffect(() => {
     void useMessages.getState().load(conversation)
@@ -196,12 +202,12 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
     if (id === null) document.getElementById('composer')?.focus()
   }, [])
   const editLast = () => {
-    const last = [...items].reverse().find((m) => m.author_id === selfId && !m.sendState && m.kind === 'default')
+    const last = [...items].reverse().find((m) => m.author_id === selfId && !m.sendState && m.kind === 'default' && !m.app)
     if (last) setEditing(last.id)
   }
 
   const onOpenThread = useCallback((id: string) => setPanel({ kind: 'thread', id }), [])
-  const togglePanel = (kind: 'search' | 'pins' | 'media') => setPanel((p) => (p?.kind === kind ? null : { kind }))
+  const togglePanel = (kind: 'search' | 'pins' | 'media' | 'table') => setPanel((p) => (p?.kind === kind ? null : { kind }))
   const closePanel = useCallback(() => setPanel(null), [])
 
   const rows = useMemo(() => buildRows(items, lastRead, selfId), [items, lastRead, selfId])
@@ -232,6 +238,7 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
         {topic && <p className="hidden min-w-0 truncate border-l border-border pl-3 text-sm text-muted lg:block">{topic}</p>}
         <div className="ml-auto flex items-center gap-1">
           {actions}
+          {tableAvailable && <IconButton icon="dice" label={t('apps.pnp.table')} pressed={panel?.kind === 'table'} onClick={() => togglePanel('table')} />}
           <NotificationButton conversation={conversation} name={title} />
           <IconButton icon="pin" label={t('pins.title')} pressed={panel?.kind === 'pins'} onClick={() => togglePanel('pins')} />
           <IconButton icon="image" label={t('gallery.title')} pressed={panel?.kind === 'media'} onClick={() => togglePanel('media')} />
@@ -313,6 +320,7 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
           <p className="h-5 truncate px-4 text-xs text-muted" aria-live="polite">
             {typers.length > 0 && t('chat.typing', { count: typers.length, names: typers.map((id) => displayName(users[id])).join(', ') })}
           </p>
+          {tableAvailable && <SecretRollTray channelId={conversation.id} />}
           {canSend ? (
             <Composer
               key={key}
@@ -348,6 +356,7 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
         {panel?.kind === 'search' && <SearchPanel channelId={conversation.kind === 'channel' ? conversation.id : undefined} onClose={closePanel} />}
         {panel?.kind === 'pins' && <PinsPanel conversation={conversation} canPin={canPin} onJump={onJump} onClose={closePanel} />}
         {panel?.kind === 'media' && <MediaPanel conversation={conversation} onJump={onJump} onClose={closePanel} />}
+        {panel?.kind === 'table' && tableAvailable && <TablePanel key={conversation.id} conversation={conversation} onClose={closePanel} />}
         {panel?.kind === 'thread' && (
           <ThreadPanel
             key={panel.id}

@@ -310,6 +310,14 @@ const PATHS = {
     </>
   ),
   bolt: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
+  dice: (
+    <>
+      <path d="M12 2.5 20.5 7.5v9L12 21.5 3.5 16.5v-9z" />
+      <path d="M12 7.5 16.5 15h-9zM12 2.5v5M3.5 7.5l4 7.5M20.5 7.5l-4 7.5M3.5 16.5l4-1.5M20.5 16.5l-4-1.5M12 21.5 7.5 15M12 21.5l4.5-6.5" />
+    </>
+  ),
+  map: <path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20zM9 4v13.5M15 6.5V20" />,
+  heart: <path d="M12 20s-7.5-4.6-9.2-9.3A5 5 0 0 1 12 7a5 5 0 0 1 9.2 3.7C19.5 15.4 12 20 12 20z" />,
 } satisfies Record<string, ReactNode>
 
 export type IconName = keyof typeof PATHS

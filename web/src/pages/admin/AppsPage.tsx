@@ -13,6 +13,7 @@ import { Icon } from '../../components/icons'
 import { Alert, Button, EmptyState, Spinner, Tag } from '../../components/ui'
 import { appIcon } from '../../features/apps/apps'
 import { RaidSettingsForm, type AppSettingsFormProps } from '../../features/apps/raid/RaidSettingsForm'
+import { PnpSettingsForm } from '../../features/apps/pnp/PnpSettingsForm'
 import { PodcasterSettingsForm } from '../../features/apps/podcaster/PodcasterSettingsForm'
 import { SoundboardSettingsForm } from '../../features/apps/soundboard/SoundboardSettingsForm'
 import { WoWSettingsForm } from '../../features/apps/wow/WoWSettingsForm'
@@ -30,6 +31,7 @@ const SETTINGS_FORMS: Record<string, ComponentType<AppSettingsFormProps>> = {
   'wow-forever': WoWSettingsForm,
   soundboard: SoundboardSettingsForm,
   podcaster: PodcasterSettingsForm,
+  'pen-and-paper': PnpSettingsForm,
 }
 
 function useAdminApps() {
