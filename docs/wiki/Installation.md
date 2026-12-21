@@ -128,19 +128,21 @@ git clone https://github.com/ArgonHC/Helium.git && cd Helium
 sudo ./scripts/install.sh --domain localhost
 ```
 
-With `localhost` or a private IP address, Caddy issues a certificate from its
-own internal certificate authority. Accept the browser warning, or import the
-root certificate from the `caddy-data` volume
-(`/data/caddy/pki/authorities/local/root.crt`) into your browser or system.
+With `localhost` or a private IP address, Helium creates a self-signed
+certificate. Accept the browser warning, or download the certificate under
+**Administration › Domain & certificate** and trust it on your devices (see
+[Domain and HTTPS](Domain-and-HTTPS#trusting-a-self-signed-certificate)).
 
 `--tls-mode` chooses the certificate source explicitly: `auto` (Let's Encrypt
-for public domains, internal CA for `localhost` and IP addresses), `acme`
-(always Let's Encrypt) or `internal` (always the internal CA).
+for public domains, self-signed for `localhost`, IP addresses and private
+names), `acme` (always Let's Encrypt) or `internal` (always self-signed).
+You can switch to another certificate or domain later in the admin panel.
 
 > [!NOTE]
-> The [mobile and desktop apps](Mobile-and-Desktop-Apps) only connect to
-> servers with a valid public certificate. Use the browser for test
-> installations with the internal CA.
+> The [mobile and desktop apps](Mobile-and-Desktop-Apps) need a certificate
+> from a public CA such as Let's Encrypt. Use the browser for test
+> installations with a self-signed certificate (the Windows, macOS and iOS
+> apps also work once the certificate is trusted on the device).
 
 ## What is installed where
 

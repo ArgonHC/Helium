@@ -38,6 +38,7 @@
 - [Shared channels](Shared-Channels)
 
 **Operations**
+- [Domain and HTTPS](Domain-and-HTTPS)
 - [Updates](Updates)
 - [Backups and restore](Backups-and-Restore)
 - [Monitoring](Monitoring)

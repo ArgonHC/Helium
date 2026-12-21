@@ -173,7 +173,7 @@ All endpoints are rate limited per IP.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/config` | – | Server name, description, `server_icon_url` (null = Helium logo), default locale, registration mode, approval flag, passkeys enabled, password minimum length, `oidc: {name, auto_create} \| null`, `federation: [{id, name, url}]` (servers whose users may sign in here) |
+| GET | `/config` | – | Server name, description, `server_icon_url` (null = Helium logo), default locale, registration mode, approval flag, passkeys enabled, password minimum length, `oidc: {name, auto_create} \| null`, `federation: [{id, name, url}]` (servers whose users may sign in here), `moved_to` (only when requested under the domain used before the last domain change: the new public URL, the web app redirects there) |
 | POST | `/login` | `{login, password}` (user name or e-mail) | Session or MFA challenge |
 | POST | `/mfa/verify` | `{challenge, method: "totp"\|"recovery_code", code}` | Session |
 | POST | `/mfa/passkey/begin` | `{challenge}` | WebAuthn `PublicKeyCredentialRequestOptions` (`{publicKey: …}`) |
@@ -357,6 +357,51 @@ last_upload_error?}, running, next_run_at, time_zone, available}`.
 Values from `.env` (registration mode, upload limit, encryption, ClamAV,
 link previews, update checks) are copied into the database on the first
 start only; afterwards the admin UI is authoritative.
+
+## Domain and HTTPS certificate
+
+The server obtains and renews the HTTPS certificates; Caddy fetches them
+during the TLS handshake from the internal listener (`HELIUM_INTERNAL_ADDR`,
+port 8081, `GET /internal/tls/certificate?server_name=` → PEM chain + key or
+`204`; not reachable through Caddy). See the architecture document,
+section 8.2, for the design.
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| GET | `/.well-known/acme-challenge/{token}` | none | HTTP-01 answers for Let's Encrypt (Caddy proxies only this path on port 80) |
+| GET | `/api/admin/domain` | Administrator | `{status, env_domain, impact, oidc}` (below) |
+| POST | `/api/admin/domain/certificates` | Administrator | `{domain, source: "letsencrypt"\|"self_signed"\|"custom", certificate?, private_key?}` (PEM, `custom` only; body up to 256 KiB) → Job. Let's Encrypt runs in the background: `202` with `state: "running"`, follow it via `GET /api/admin/domain` (`status.job`). Self-signed and custom finish at once (`200`) |
+| DELETE | `/api/admin/domain/certificates/{domain}` | Administrator | `204`; deletes a prepared or previous domain's certificate (`409 tls_domain_in_use` for the current domain) |
+| POST | `/api/admin/domain/switch` | Administrator | `{domain}` → `202 {domain, public_url, restarting: true}`. Needs a stored, unexpired certificate for the domain (`422 tls_certificate_missing`, `409 tls_domain_unchanged`). The server restarts about half a second later |
+
+`status`: `{domain, public_url, previous_domain?, public_ip, mode (source
+used for renewals), acme_directory, acme_test_ca, certificates: [Certificate],
+renewal?: {last_attempt?, last_success?, last_error?: Problem, failures,
+next_attempt?}, job?: Job}`. Certificate: `{domain, role: "current" |
+"previous" | "prepared", source, issuer, names, not_before, not_after,
+trusted (verifies against the system roots), fingerprint_sha256,
+certificate_pem, created_at}`. `impact` counts what a domain change touches:
+`{passkeys, passkey_users, federation_peers, webhooks, push_devices}`.
+`env_domain` is `HELIUM_DOMAIN` from `.env`.
+
+Job: `{id, domain, source, state: "running" | "succeeded" | "failed", step?:
+"dns" | "proxy" | "account" | "challenge" | "finalize", error?: Problem,
+warnings?: [{code, values?}], certificate?: Certificate, started_at,
+finished_at?}`. Problem: `{code, detail?}` with codes `dns_no_record`,
+`proxy_unreachable`, `acme_challenge_failed`, `acme_rate_limited`,
+`acme_timeout`, `acme_unreachable`, `acme_failed`, `internal_error`;
+`detail` is the CA's message. Warnings: `dns_mismatch` (values: the
+addresses the name resolves to), `untrusted`, `expires_soon` (value: date).
+Only one Let's Encrypt job runs at a time (`409 tls_busy`).
+
+Errors: `422 validation_failed` (field `domain` or `source`), `422
+tls_domain_not_public` (Let's Encrypt
+for `localhost`, IP addresses or private names), `422
+tls_certificate_invalid`, `tls_key_invalid`, `tls_key_mismatch`,
+`tls_name_mismatch`, `tls_certificate_expired` (own certificate).
+
+Audit: `tls.certificate.issued`, `tls.certificate.renewed` (system),
+`tls.certificate.deleted`, `server.domain_changed`.
 
 ## Users
 
@@ -712,9 +757,12 @@ Errors end on `/login#error=<code>`: `federation_unknown_server`,
 own members) in `/api/users/me`, the directory and admin user lists.
 
 **Synchronisation.** Every minute (and right after a change) each server
-sends `sync` to its peers: its name, whether it trusts the peer, its online
-user count and version, and the ids of the peer's users that have sessions
-here. The answer carries the same data of the peer and names the users that
+sends `sync` to its peers: its name, its public `url`, whether it trusts the
+peer, its online user count and version, and the ids of the peer's users that
+have sessions here. When the `url` differs from the stored address (the peer
+changed its domain), the receiver fetches `/api/federation/info` from the new
+address and stores it only if the server ID and key are the same (audit
+`federation.peer.url_changed`). The answer carries the same data of the peer and names the users that
 may no longer sign in at home (deleted, disabled, banned, pending or now a guest);
 their sessions here are revoked at once. Withdrawing trust or
 removing a peer revokes the sessions of all its users immediately; a server
@@ -860,7 +908,7 @@ connection get notifications.
 
 | Method | Path | Response |
 |---|---|---|
-| GET | `/api/client` | `{app: "helium", server_name}`; no authentication, `Access-Control-Allow-Origin: *` (the picker runs on the app's own origin) |
+| GET | `/api/client` | `{app: "helium", server_name, url}` (`url` = the server's public URL, so an app can notice a domain change); no authentication, `Access-Control-Allow-Origin: *` (the picker runs on the app's own origin) |
 | GET | `/api/push/native` | `{android, ios}`: whether the server has push credentials for the platform |
 | POST | `/api/push/devices` | `{platform: android\|ios, token, sandbox?}` → 204. Registers the app installation for the current session (deleted with the session). Android tokens are FCM registration tokens, iOS tokens hex APNs device tokens; `sandbox` selects the APNs development environment |
 | DELETE | `/api/push/devices` | `{token}` → 204 |

@@ -78,6 +78,10 @@ version, online users and which accounts were disabled.
   the trust is back.
 - Members of other servers have no password here. Reset passwords and second
   factors on their home server.
+- When a server **changes its domain** (Helium 0.5.0 or later on both
+  sides), the other servers check its identity at the new address and use
+  it from then on. With an older version on the other side, remove the
+  connection there and add the server again under its new address.
 
 The **dashboard** of both servers lists the connected servers with the number
 of their users online.

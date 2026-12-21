@@ -20,6 +20,7 @@ the server checks each action again.
 | Recordings | Podcaster permission *Manage recordings* | Recordings of the [Podcaster](App-Podcaster) app |
 | Integrations | *Manage server* | [Webhooks, bot accounts](Webhooks-and-Bots) and [push credentials for the apps](Push-Notifications-for-Apps) |
 | Federation | *Manage server* | [Connected servers](Federation) and [shared channels](Shared-Channels) |
+| Domain & certificate | *Administrator* | [Address of the server, HTTPS certificate, domain change](Domain-and-HTTPS) |
 | Server settings | *Manage server* | All runtime settings, see [Configuration](Configuration#server-settings-in-the-admin-panel) |
 | Audit log | *View audit log* | Security-relevant events, integrity check |
 | Backups | *Manage backups* | Backups, downloads and the automatic schedule |
@@ -82,6 +83,16 @@ Several banners form a slider:
   and replaces the image.
 
 Changes reach everyone right away, without reloading.
+
+## Domain and certificate
+
+Shows the address of the server and its HTTPS certificate (source, issuer,
+validity, fingerprint). **Get a certificate** requests one from Let's
+Encrypt with live progress, creates a self-signed one or imports your own
+certificate, for the current domain or for a new one. A new domain is then
+one click away: **Switch to <domain>** lists what changes and restarts
+Helium under the new address; the old one forwards there. See
+[Domain and HTTPS certificates](Domain-and-HTTPS).
 
 ## Audit log
 

@@ -55,7 +55,9 @@ this is also needed for push notifications on iOS.
 
 On first start, enter the address of your Helium server (for example
 `chat.example.com`) and sign in as usual. The server needs a valid TLS
-certificate (Let's Encrypt) and Helium 0.4.0 or later.
+certificate (Let's Encrypt or another public CA) and Helium 0.4.0 or later.
+If the server moves to a new domain, enter the new address once under
+**Change server**.
 
 To switch servers later, use **Settings › My account › App › Change server**
 or the link at the bottom of the sign-in page. Each server keeps its own

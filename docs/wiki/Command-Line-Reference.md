@@ -44,6 +44,8 @@ sudo docker compose exec server helium version
 | `helium admin reset-password --username U --password-stdin` | Set a new password and end all sessions |
 | `helium admin disable-mfa --username U` | Remove authenticator app, recovery codes and passkeys |
 | `helium audit verify` | Check the hash chain of the audit log |
+| `helium domain` | Print the domain in use (`HELIUM_DOMAIN` or the one set in the admin panel) |
+| `helium domain reset` | Forget the domain set in the admin panel; after `docker compose restart server` Helium uses `HELIUM_DOMAIN` again (see [Domain and HTTPS](Domain-and-HTTPS#if-the-new-domain-does-not-work)) |
 | `helium migrate up` / `down N` / `version` | Database migrations (the `migrate` service runs them on every start) |
 | `helium healthcheck` | Exit code 0 when the local server is healthy (used by Docker) |
 | `helium version` | Version, commit and build date |

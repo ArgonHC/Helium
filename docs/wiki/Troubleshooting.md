@@ -16,9 +16,10 @@ backups and updates.
 | Symptom | What to check |
 |---|---|
 | The installer says ports are in use | Another web server (Apache, nginx) holds port 80 or 443. Stop and disable it, or use a separate server |
-| No certificate, browser shows a TLS error | `docker compose logs caddy`. The domain's `A` record must point to the server, and ports 80 and 443 must be reachable from the internet (also in the cloud firewall) |
+| No certificate, browser shows a TLS error | **Administration › Domain & certificate** (or `docker compose logs server`) shows why Let's Encrypt failed. The domain's `A` record must point to the server, and port 80 must be reachable from the internet (also in the cloud firewall). See [Domain and HTTPS](Domain-and-HTTPS#troubleshooting) |
 | Let's Encrypt rate limit reached | Wait an hour, test with `HELIUM_ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory`, then switch back |
-| Browser warns about the certificate on a test install | Expected with `localhost` or an IP address (internal CA); see [Installation](Installation#test-installation-on-a-lan-or-laptop) |
+| Browser warns about the certificate on a test install | Expected with `localhost` or an IP address (self-signed certificate); see [Domain and HTTPS](Domain-and-HTTPS#trusting-a-self-signed-certificate) |
+| Changed the domain, the new address does not work | Go back to `HELIUM_DOMAIN` from `.env`: see [Domain and HTTPS](Domain-and-HTTPS#if-the-new-domain-does-not-work) |
 | `server` keeps restarting | `docker compose logs --tail 200 server migrate`. A failed migration or wrong database passwords in `.env` are the usual causes |
 | Changed passwords in `.env`, now the database refuses | Database passwords are set when the database is created; changing `.env` later does not change them. Restore the old values |
 
@@ -29,8 +30,8 @@ backups and updates.
 | *Too many failed attempts* | Wait the shown time; the lockout grows with repeated failures |
 | *Your account is waiting for approval* | An administrator approves it under **Administration › Users** |
 | Lost the second factor | Use a recovery code, or ask an administrator to reset two-factor authentication. For the last administrator, see [Command-line reference](Command-Line-Reference#locked-out) |
-| *The request was blocked for security reasons* | Reload the page. If it persists, the address in the browser differs from `HELIUM_DOMAIN` |
-| Passkeys do not work | Passkeys are bound to the domain; they need HTTPS with the real domain and a browser or device that supports them |
+| *The request was blocked for security reasons* | Reload the page. If it persists, the address in the browser differs from the server's domain (**Administration › Domain & certificate**) |
+| Passkeys do not work | Passkeys are bound to the domain; they need HTTPS with the real domain and a browser or device that supports them. After a domain change, set them up again |
 | SSO errors | See [Single sign-on › Troubleshooting](Single-Sign-On#troubleshooting) |
 
 ## Voice and video

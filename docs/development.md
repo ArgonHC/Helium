@@ -66,7 +66,14 @@ printf '%s\n' 'a-long-dev-password' | ./bin/helium admin create --username admin
 ```
 
 The secrets above change on every start, which signs everybody out; keep
-them in a local, untracked file if that is inconvenient. Voice uses UDP port
+them in a local, untracked file if that is inconvenient. The server also
+listens on `127.0.0.1:8081` for Caddy's certificate requests
+(`HELIUM_INTERNAL_ADDR`, `off` disables it); with `localhost` it only creates
+a self-signed certificate and never contacts Let's Encrypt. To try Let's
+Encrypt issuance locally, run [Pebble](https://github.com/letsencrypt/pebble)
+with Caddy and set `HELIUM_ACME_CA` to its directory URL,
+`HELIUM_PROXY_HTTP_ADDR` to Caddy's HTTP address and `SSL_CERT_FILE` to a
+bundle that contains Pebble's certificates. Voice uses UDP port
 50000 (`HELIUM_SFU_UDP_PORT`) on `HELIUM_PUBLIC_IP`.
 
 ## Web app

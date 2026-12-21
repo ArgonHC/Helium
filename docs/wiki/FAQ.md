@@ -59,7 +59,9 @@ VM or IP address for Helium.
 
 For use over the internet, yes: browsers require HTTPS for microphone access,
 and Let's Encrypt issues certificates for domains. For tests on a LAN,
-`localhost` or an IP address with a self-signed certificate works.
+`localhost` or an IP address with a self-signed certificate works. You can
+change the domain later in the admin panel (see
+[Domain and HTTPS](Domain-and-HTTPS)).
 
 ### Which architectures are supported?
 
