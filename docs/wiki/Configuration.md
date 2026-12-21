@@ -40,10 +40,12 @@ lists every option with comments.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HELIUM_DOMAIN` | | Public host name (A/AAAA record to this server), or `localhost` / a LAN IP for tests |
-| `LETSENCRYPT_EMAIL` | | Let's Encrypt account e-mail |
-| `HELIUM_TLS_MODE` | `auto` | `auto` (Let's Encrypt for public names, internal CA otherwise), `acme` or `internal` |
+| `HELIUM_DOMAIN` | | Public host name (A/AAAA record to this server), or `localhost` / a LAN IP for tests. A domain set later under **Administration › Domain & certificate** takes precedence until you edit this value; `scripts/update.sh` writes it back here (see [Domain and HTTPS](Domain-and-HTTPS)) |
+| `LETSENCRYPT_EMAIL` | | Optional Let's Encrypt account e-mail |
+| `HELIUM_TLS_MODE` | `auto` | Certificate source on the first start: `auto` (Let's Encrypt for public names, self-signed otherwise), `acme` (Let's Encrypt) or `internal` (self-signed). The admin panel can change it later |
 | `HELIUM_ACME_CA` | Let's Encrypt production | ACME directory; use the staging URL to test without hitting rate limits |
+| `HELIUM_INTERNAL_ADDR` | port 8081 | Where the server hands certificates to Caddy (Docker network only). Leave it unchanged |
+| `HELIUM_PROXY_HTTP_ADDR` | `caddy:80` | Caddy's HTTP address, used to test the Let's Encrypt path before requesting a certificate. Leave it unchanged |
 | `HELIUM_PUBLIC_IP` | | Public IPv4 address announced to browsers for media and used by TURN |
 
 ### Ports

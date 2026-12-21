@@ -182,6 +182,11 @@ func (s *Store) SetSetting(ctx context.Context, key string, value json.RawMessag
 	return err
 }
 
+// DeleteSettings removes settings; it reports how many existed.
+func (s *Store) DeleteSettings(ctx context.Context, keys ...string) (int64, error) {
+	return s.exec(ctx, `DELETE FROM server_settings WHERE key = ANY($1)`, keys)
+}
+
 // SetSettingIfAbsent inserts a setting only if it does not exist yet.
 func (s *Store) SetSettingIfAbsent(ctx context.Context, key string, value json.RawMessage) (bool, error) {
 	n, err := s.exec(ctx, `INSERT INTO server_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`, key, []byte(value))

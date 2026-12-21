@@ -1,18 +1,23 @@
 # Helium reverse proxy configuration.
 #
 # Environment (set via .env / docker-compose.yml):
-#   HELIUM_DOMAIN          public host name (or localhost / LAN IP for testing)
-#   LETSENCRYPT_EMAIL      ACME account e-mail (expiry notices)
-#   HELIUM_TLS_MODE        auto | acme | internal
 #   HELIUM_UPLOAD_MAX_MB   maximum upload request size
+#   HELIUM_HTTPS_PORT      public HTTPS port (for the HTTP -> HTTPS redirect)
 #
-# deploy/caddy/entrypoint.sh derives HELIUM_CADDY_ACME_OPTIONS and
-# HELIUM_CADDY_TLS from these variables before Caddy starts:
-#   * public domain  -> Let's Encrypt (HTTP-01 and TLS-ALPN-01), auto-renewal
-#   * localhost/IP   -> Caddy's internal CA (self-signed, for local testing)
+# Certificates: the Helium server manages them (Let's Encrypt, self-signed or
+# an uploaded certificate, see Admin > Domain & certificate) and Caddy asks
+# it for the certificate of every new TLS connection. Caddy never obtains
+# certificates itself, so the domain can change without editing this file.
+# Let's Encrypt validates through port 80: /.well-known/acme-challenge/ is
+# forwarded to the server.
 {
 	admin off
-	{$HELIUM_CADDY_ACME_OPTIONS}
+
+	# Caddy must never ask a CA on its own: every name is refused here, so
+	# connections for names the server has no certificate for fail.
+	on_demand_tls {
+		ask http://127.0.0.1:2080/tls/refuse
+	}
 
 	# Caddy is the edge: no trusted_proxies, so client supplied
 	# X-Forwarded-* headers are never trusted.
@@ -31,10 +36,35 @@
 http://:2080 {
 	bind 127.0.0.1
 	respond /healthz "ok" 200
+	respond /tls/refuse "certificates come from the Helium server" 403
 }
 
-{$HELIUM_DOMAIN} {
-	{$HELIUM_CADDY_TLS}
+# Plain HTTP: Let's Encrypt challenges go to the server, everything else is
+# redirected to HTTPS.
+http:// {
+	@acme path /.well-known/acme-challenge/*
+	handle @acme {
+		reverse_proxy server:8080 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+	handle {
+		redir https://{host}{$HELIUM_CADDY_HTTPS_PORT_SUFFIX}{uri} 308
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+# HTTPS for every name the server has a certificate for: the current
+# domain, a new domain being prepared and the previous domain (whose pages
+# redirect to the new one).
+https:// {
+	tls {
+		get_certificate http http://server:8081/internal/tls/certificate
+	}
 
 	encode zstd gzip
 

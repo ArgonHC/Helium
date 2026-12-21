@@ -25,6 +25,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
 	"github.com/ArgonHC/Helium/server/internal/backups"
+	"github.com/ArgonHC/Helium/server/internal/certs"
 	"github.com/ArgonHC/Helium/server/internal/channels"
 	"github.com/ArgonHC/Helium/server/internal/chat"
 	"github.com/ArgonHC/Helium/server/internal/config"
@@ -77,6 +78,10 @@ type API struct {
 	Podcaster *podcaster.Service
 	// PnP is the Pen & Paper app.
 	PnP *penandpaper.Service
+	// Certs manages the HTTPS certificates and the domain.
+	Certs *certs.Manager
+	// Restart restarts the server gracefully (after a domain change).
+	Restart func()
 	// SharedChannels shares text channels with connected servers.
 	SharedChannels *fedchat.Service
 
@@ -110,6 +115,8 @@ func (a *API) Router() http.Handler {
 	r.Get("/api/branding/icon/{id}", a.serverIcon)
 	// Incoming webhooks authenticate with the token in the URL.
 	r.With(a.anonymousRateLimit).Post("/api/webhooks/{id}/{token}", a.executeWebhook)
+	// Let's Encrypt HTTP-01 challenges (Caddy forwards them from port 80).
+	r.Get("/.well-known/acme-challenge/{token}", a.acmeChallenge)
 	// The WebSocket authenticates with its first message.
 	r.Get("/ws", a.Hub.ServeHTTP)
 
@@ -337,6 +344,11 @@ func (a *API) Router() http.Handler {
 			r.With(a.require(rbac.ManageInvites)).Get("/invites", a.adminListInvites)
 			r.With(a.require(rbac.ManageInvites)).Post("/invites", a.adminCreateInvite)
 			r.With(a.require(rbac.ManageInvites)).Delete("/invites/{id}", a.adminRevokeInvite)
+
+			r.With(a.require(rbac.Administrator)).Get("/domain", a.adminGetDomain)
+			r.With(a.require(rbac.Administrator)).Post("/domain/certificates", a.adminIssueCertificate)
+			r.With(a.require(rbac.Administrator)).Delete("/domain/certificates/{domain}", a.adminDeleteCertificate)
+			r.With(a.require(rbac.Administrator)).Post("/domain/switch", a.adminSwitchDomain)
 
 			r.With(a.require(rbac.ManageServer)).Get("/settings", a.adminGetSettings)
 			r.With(a.require(rbac.ManageServer)).Patch("/settings", a.adminUpdateSettings)

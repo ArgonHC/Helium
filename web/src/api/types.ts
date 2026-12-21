@@ -110,6 +110,8 @@ export interface AuthConfig {
   oidc: { name: string; auto_create: boolean } | null
   /** Trusted Helium servers whose users may sign in here. */
   federation?: { id: UUID; name: string; url: string }[]
+  /** Set when the app was opened on the domain used before a domain change: the new address. */
+  moved_to?: string
 }
 
 export interface SessionResponse {

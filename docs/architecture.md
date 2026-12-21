@@ -82,6 +82,7 @@ flowchart LR
     B1 -- "HTTPS / WSS :443" --> C
     B2 -- "HTTPS / WSS :443" --> C
     C -- "HTTP :8080" --> S
+    C -- "certificates :8081" --> S
     B1 -- "SRTP over UDP :50000" --> S
     B2 -- "TURN :3478 (UDP/TCP)" --> T
     T -- "relayed UDP" --> S
@@ -95,7 +96,7 @@ flowchart LR
     S -- "ETag-cached" --> GH
     S --> IDP
     S --> PUSH
-    C --> LE
+    S -- "ACME HTTP-01" --> LE
 ```
 
 The same picture as ASCII, for terminals:
@@ -107,7 +108,7 @@ The same picture as ASCII, for terminals:
    ▼              ▼              ▼                    ▼
 ┌──────────────────────┐   ┌───────────────┐   ┌──────────────────────┐
 │ caddy                │   │ coturn        │   │ server :50000/udp    │
-│ TLS (Let's Encrypt)  │   │ host network  │──▶│ Pion SFU (ICE UDPMux)│
+│ TLS (certs: server)  │   │ host network  │──▶│ Pion SFU (ICE UDPMux)│
 │ /      -> web app    │   │ relay 50001-  │   │                      │
 │ /api/* -> server     │   │       50200   │   │ REST  /api/*         │
 │ /ws    -> server     │──────────────────────▶│ WS    /ws            │
@@ -121,8 +122,8 @@ The same picture as ASCII, for terminals:
 
 | Service | Image | Role | Exposure |
 |---|---|---|---|
-| `caddy` | `ghcr.io/argonhc/helium-caddy:<version>` for releases, otherwise `helium/caddy:local` (built: `caddy:2.11-alpine` + web app) | TLS termination, ACME, HTTP/3, security headers, static SPA | 80/tcp, 443/tcp, 443/udp |
-| `server` | `ghcr.io/argonhc/helium-server:<version>` for releases, otherwise `helium/server:local` (built: Go binary on Alpine) | API, signaling, SFU, workers | 50000/udp (media) |
+| `caddy` | `ghcr.io/argonhc/helium-caddy:<version>` for releases, otherwise `helium/caddy:local` (built: `caddy:2.11-alpine` + web app) | TLS termination with certificates from `server`, HTTP/3, security headers, static SPA | 80/tcp, 443/tcp, 443/udp |
+| `server` | `ghcr.io/argonhc/helium-server:<version>` for releases, otherwise `helium/server:local` (built: Go binary on Alpine) | API, signaling, SFU, workers, HTTPS certificates (ACME client) | 50000/udp (media) |
 | `migrate` | same image as `server` | One-shot `helium migrate up` before `server` starts | none |
 | `postgres` | `postgres:18-alpine` | Persistent data | internal network only |
 | `redis` | `redis:8-alpine` | Ephemeral state (rate limits, caches, MFA challenges) | internal network only |
@@ -133,8 +134,8 @@ The same picture as ASCII, for terminals:
 
 | Port | Protocol | Service | Purpose |
 |---|---|---|---|
-| 80 | TCP | caddy | ACME HTTP-01 challenge, redirect to HTTPS |
-| 443 | TCP | caddy | HTTPS (HTTP/1.1, HTTP/2), WebSocket (WSS), ACME TLS-ALPN-01 |
+| 80 | TCP | caddy | ACME HTTP-01 challenge (proxied to the server), redirect to HTTPS |
+| 443 | TCP | caddy | HTTPS (HTTP/1.1, HTTP/2), WebSocket (WSS) |
 | 443 | UDP | caddy | HTTP/3 (QUIC), optional but recommended |
 | 3478 | TCP + UDP | coturn | STUN and TURN (clients behind strict NAT/firewalls) |
 | 50000 | UDP | server | WebRTC media to/from the SFU (all peers multiplexed on one port) |
@@ -791,10 +792,63 @@ RTCRtpReceiver slot k ─▶ GainNode (per-user volume 0-200 %, ducking) ─▶ 
 ### 8.2 Transport security
 
 - Caddy: TLS 1.2+ with TLS 1.3 preferred (Caddy defaults: modern AEAD
-  ciphers only), automatic Let's Encrypt certificates via HTTP-01 and
-  TLS-ALPN-01, OCSP stapling, HSTS (2 years), HTTP/3.
-- `localhost`, `*.local`, `*.lan` and IP addresses use Caddy's internal CA
-  (testing only; `HELIUM_TLS_MODE` overrides the detection).
+  ciphers only), HSTS (2 years), HTTP/3. Caddy does not obtain certificates
+  itself: it fetches them from the server during the handshake (see
+  [HTTPS certificates and the domain](#https-certificates-and-the-domain)).
+- The server gets Let's Encrypt certificates via HTTP-01 for public names and
+  creates self-signed ones for `localhost`, `*.local`, `*.lan`, IP addresses
+  and other private names (`HELIUM_TLS_MODE` overrides the detection).
+  Administrators can also import their own certificate.
+
+#### HTTPS certificates and the domain
+
+Since 0.5.0 the Go server owns the HTTPS certificates, so administrators can
+manage them and change the domain from the admin panel (`/admin/domain`,
+Administrator only) without touching Caddy:
+
+- **Storage.** Table `tls_certificates` (migration 000021): one row per
+  domain with source (`letsencrypt`, `self_signed`, `custom`), the PEM chain
+  and the private key sealed with AES-GCM (key purpose `helium/v1/tls-keys`,
+  domain as associated data). Internal settings: `server.domain` (domain set
+  in the admin panel), `tls.mode`, `tls.acme_account` (sealed account key),
+  `tls.renewal` (last attempt, failures, next attempt).
+- **Serving.** The Caddyfile has a catch-all `https://` site with
+  `tls { get_certificate http http://server:8081/internal/tls/certificate }`.
+  The internal listener (`HELIUM_INTERNAL_ADDR`, default port 8081, not
+  routed by Caddy) answers with chain + key for the current domain, the
+  previous domain (until its certificate expires) and prepared domains, and
+  `204` for anything else. Caddy does not cache these certificates, so a
+  renewal or domain change applies to the next handshake. A deny-all
+  `on_demand_tls` permission keeps Caddy from requesting certificates for
+  unknown names.
+- **ACME.** HTTP-01 only. Caddy's `http://` site proxies
+  `/.well-known/acme-challenge/*` to the server and redirects everything else
+  to HTTPS. Before contacting the CA the server checks the DNS record against
+  `HELIUM_PUBLIC_IP` (a mismatch is only a warning) and sends a request
+  through Caddy (`HELIUM_PROXY_HTTP_ADDR`, default `caddy:80`) to make sure the
+  challenge path reaches it. The account is registered on first use; an
+  e-mail address is optional.
+- **Renewal.** A background loop renews Let's Encrypt certificates when less
+  than a third of their lifetime (at most 30 days) is left, with backoff after
+  failures (2 min, 10 min, 30 min, 1 h, 3 h, then every 6 h), renews
+  self-signed certificates yearly, warns about expiring imported ones, and
+  deletes expired certificates of unused domains. Without any certificate it
+  creates a self-signed one so HTTPS works from the first start.
+- **Domain change.** An administrator first gets a certificate for the new
+  domain (Let's Encrypt job with step-by-step progress, self-signed, or
+  import), then switches. The switch stores `server.domain`, writes an audit
+  entry `server.domain_changed` and restarts the process in place
+  (graceful shutdown, then `exec` of the same binary). At startup the
+  stored domain wins while `HELIUM_DOMAIN` still names it or the domain the
+  switch came from; any other value means someone edited `.env`, and that
+  value wins. `scripts/update.sh` and `restore.sh` write the
+  effective domain back into `.env` (`helium domain`).
+- **Old address.** The previous domain keeps its certificate until it
+  expires; `/api/auth/config` returns `moved_to` when requested under it and
+  the web app redirects there. Passkeys are bound to the old domain (WebAuthn
+  RP ID) and must be set up again; federation peers learn the new URL in the
+  next sync (`url` in sync requests and responses, verified via
+  `/api/federation/info` with the same server ID and key).
 - WebRTC media: DTLS 1.2 + SRTP (AES-GCM or AES-CM profiles) is mandatory in
   WebRTC; the SFU terminates DTLS per participant.
 - Internal traffic (Caddy to server, server to PostgreSQL/Redis) stays on
@@ -1275,7 +1329,7 @@ Helium/
 ├── deploy/
 │   ├── caddy/
 │   │   ├── Dockerfile                   ✅ web build + Caddy runtime image
-│   │   └── entrypoint.sh                ✅ TLS mode detection (Let's Encrypt / internal CA)
+│   │   └── entrypoint.sh                ✅ HTTPS port suffix for redirects (certificates come from the server)
 │   ├── coturn/
 │   │   └── turnserver.conf              ✅
 │   └── postgres/

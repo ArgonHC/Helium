@@ -152,7 +152,6 @@ valid_domain() {
 	[[ ${#d} -le 253 && "$d" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$ ]]
 }
 valid_email() { [[ -z "$1" || "$1" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; }
-valid_email_required() { [[ -n "$1" ]] && valid_email "$1"; }
 valid_username() { [[ "$1" =~ ^[A-Za-z0-9_.-]{3,32}$ ]]; }
 valid_registration() { [[ "$1" =~ ^(closed|invite|open)$ ]]; }
 is_ipv4() {
@@ -527,10 +526,11 @@ configure_env() {
 	printf '\n%sHelium configuration%s\n\n' "$C_BOLD" "$C_RESET" >&2
 	ask domain "Domain name (e.g. chat.example.com, or localhost for testing)" "$default_domain" valid_domain
 	if is_local_domain "$domain"; then
-		log_info "Local name or IP detected: a self-signed certificate (internal CA) will be used."
-		ask email "E-mail for Let's Encrypt (optional for local setups)" "$OPT_EMAIL" valid_email
+		log_info "Local name or IP detected: Helium creates a self-signed certificate."
+		log_info "You can switch to a public domain with Let's Encrypt later in Admin > Domain & certificate."
+		ask email "Contact e-mail for Let's Encrypt (optional)" "$OPT_EMAIL" valid_email
 	else
-		ask email "E-mail for Let's Encrypt certificate notices" "$OPT_EMAIL" valid_email_required
+		ask email "Contact e-mail for the Let's Encrypt account (optional)" "$OPT_EMAIL" valid_email
 	fi
 	ask public_ip "Public IPv4 address of this server (WebRTC media)" "${OPT_PUBLIC_IP:-$(detect_public_ip "$domain")}" is_ipv4
 	ask registration "Registration mode (closed / invite / open)" "${OPT_REGISTRATION:-invite}" valid_registration

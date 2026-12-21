@@ -93,6 +93,8 @@ type Service struct {
 	channels   ChannelSyncer
 	onPeerGone func(ctx context.Context, p *store.FederationPeer)
 	onChange   func()
+	// moving holds peers whose new address is being checked.
+	moving sync.Map
 }
 
 // ChannelSyncer exchanges the state of shared channels as part of the
@@ -543,6 +545,9 @@ type SyncRequest struct {
 	// Channels is the state of shared channels (missing from versions
 	// before shared channels, which then stay as they are).
 	Channels *ChannelSync `json:"channels,omitempty"`
+	// URL is the sender's public address. After a domain change the
+	// receiver follows it (missing from versions before 0.5.0).
+	URL string `json:"url,omitempty"`
 }
 
 // SyncResponse is the answer to a SyncRequest.
@@ -554,6 +559,8 @@ type SyncResponse struct {
 	InactiveUserIDs []string `json:"inactive_user_ids"`
 	// Channels: see SyncRequest.
 	Channels *ChannelSync `json:"channels,omitempty"`
+	// URL: see SyncRequest.
+	URL string `json:"url,omitempty"`
 }
 
 const syncPath = "/api/federation/v1/sync"
@@ -574,6 +581,7 @@ func (s *Service) HandleSync(ctx context.Context, p *store.FederationPeer, req S
 	if wasPending {
 		s.peerConnected(ctx, p)
 	}
+	s.followURL(p, req.URL)
 	p.Status = store.PeerActive
 	cs := s.channelSyncer()
 	if cs != nil && req.Channels != nil {
@@ -607,7 +615,7 @@ func (s *Service) HandleSync(ctx context.Context, p *store.FederationPeer, req S
 	online, _ := s.online()
 	resp := &SyncResponse{
 		Name: CleanName(s.settings.String(ctx, settings.ServerName, "Helium")), TrustsYou: p.TrustInbound,
-		OnlineUsers: online, Version: s.version, InactiveUserIDs: inactive,
+		OnlineUsers: online, Version: s.version, InactiveUserIDs: inactive, URL: s.publicURL,
 	}
 	if cs != nil {
 		if resp.Channels, err = cs.Outgoing(ctx, p); err != nil {
@@ -637,7 +645,7 @@ func (s *Service) SyncPeer(ctx context.Context, p *store.FederationPeer) error {
 	online, _ := s.online()
 	req := SyncRequest{
 		Name: CleanName(s.settings.String(ctx, settings.ServerName, "Helium")), TrustsYou: p.TrustInbound,
-		OnlineUsers: online, Version: s.version, UserIDs: make([]string, len(accounts)),
+		OnlineUsers: online, Version: s.version, UserIDs: make([]string, len(accounts)), URL: s.publicURL,
 	}
 	for i, a := range accounts {
 		req.UserIDs[i] = a.HomeUserID
@@ -684,6 +692,7 @@ func (s *Service) SyncPeer(ctx context.Context, p *store.FederationPeer) error {
 	if wasPending {
 		s.peerConnected(ctx, p)
 	}
+	s.followURL(p, resp.URL)
 	if cs != nil && resp.Channels != nil {
 		active := *p
 		active.Status = store.PeerActive
@@ -709,6 +718,40 @@ func (s *Service) SyncPeer(ctx context.Context, p *store.FederationPeer) error {
 		}
 	}
 	return nil
+}
+
+// followURL adopts the new address of a peer that changed its domain. The
+// identity served there must be the one stored for the peer.
+func (s *Service) followURL(p *store.FederationPeer, raw string) {
+	if raw == "" {
+		return
+	}
+	u, err := NormalizeURL(raw)
+	if err != nil || u == p.URL {
+		return
+	}
+	if _, busy := s.moving.LoadOrStore(p.ID, true); busy {
+		return
+	}
+	peer := *p
+	go func() {
+		defer s.moving.Delete(peer.ID)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		info, key, err := s.FetchInfo(ctx, u)
+		if err != nil || info.ServerID != peer.ServerID || !key.Equal(ed25519.PublicKey(peer.PublicKey)) {
+			s.log.Warn("federation: a peer reports a new address that does not serve its identity", "peer", peer.URL, "new_url", u, "error", err)
+			return
+		}
+		if _, err := s.store.UpdateFederationPeerIdentity(ctx, peer.ID, CleanName(info.Name), info.URL, key); err != nil {
+			s.log.Warn("federation: storing the new address failed", "peer", peer.URL, "error", err)
+			return
+		}
+		s.log.Info("federation: peer moved", "from", peer.URL, "to", info.URL)
+		s.audit.Log(ctx, audit.Event{Action: "federation.peer.url_changed", Actor: &audit.Actor{Username: "system"},
+			TargetType: "federation_peer", TargetID: peer.ID, Metadata: map[string]any{"from": peer.URL, "to": info.URL}})
+		s.changed()
+	}()
 }
 
 // SyncAll syncs with every peer (background job).

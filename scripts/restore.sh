@@ -94,6 +94,7 @@ main() {
 	log_info "Starting Helium..."
 	compose up -d --no-build --remove-orphans
 	wait_healthy server 240 || die "Helium did not become healthy after the restore. Check: docker compose logs server"
+	sync_domain_env || true
 	log_ok "Restore completed from ${dir}"
 }
 
