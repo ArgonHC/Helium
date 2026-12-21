@@ -132,7 +132,7 @@ tracker and battle map in text channels).
 One-command installer for all major Linux distributions, multi-arch images,
 automatic Let's Encrypt certificates, admin dashboard with live status,
 Prometheus metrics, update notifications, scheduled backups to S3 or WebDAV,
-webhooks and bot accounts.
+webhooks and bot accounts, your own server icon and dashboard banners.
 
 </td>
 <td valign="top">

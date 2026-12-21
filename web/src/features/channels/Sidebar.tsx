@@ -16,7 +16,8 @@ import { Dialog } from '../../components/Dialog'
 import { Icon, type IconName } from '../../components/icons'
 import { KeyCombo } from '../../components/Kbd'
 import { Menu, MenuItem, MenuSeparator } from '../../components/Menu'
-import { Badge, Button, IconButton, TextField, Alert, Logo } from '../../components/ui'
+import { ServerIcon } from '../../components/ServerIcon'
+import { Badge, Button, IconButton, TextField, Alert } from '../../components/ui'
 import { useMenu, type MenuAnchor } from '../../components/useMenu'
 import { apiErrorText } from '../../i18n'
 import { channelTree, channelVoiceStates, displayName, useRealtime, type ChannelNode } from '../../stores/realtime'
@@ -148,7 +149,7 @@ function ServerHeader() {
         className="flex h-full flex-1 items-center justify-between gap-2 px-4 text-left font-semibold hover:bg-surface-2"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <Logo size={20} className="shrink-0" />
+          <ServerIcon size={20} className="shrink-0" />
           <span className="truncate">{server?.name ?? 'Helium'}</span>
         </span>
         <Icon name="chevronDown" size={16} className="text-muted" />

@@ -28,6 +28,7 @@ const BackupsPage = lazy(() => import('../pages/admin/BackupsPage').then((m) => 
 const ChannelsPage = lazy(() => import('../pages/admin/ChannelsPage').then((m) => ({ default: m.ChannelsPage })))
 const BansPage = lazy(() => import('../pages/admin/BansPage').then((m) => ({ default: m.BansPage })))
 const EmojisPage = lazy(() => import('../pages/admin/EmojisPage').then((m) => ({ default: m.EmojisPage })))
+const BrandingPage = lazy(() => import('../pages/admin/BrandingPage').then((m) => ({ default: m.BrandingPage })))
 const FederationPage = lazy(() => import('../pages/admin/FederationPage').then((m) => ({ default: m.FederationPage })))
 const IntegrationsPage = lazy(() => import('../pages/admin/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })))
 const InvitesPage = lazy(() => import('../pages/admin/InvitesPage').then((m) => ({ default: m.InvitesPage })))
@@ -129,6 +130,7 @@ function Root() {
             <Route path="channels" element={<ChannelsPage />} />
             <Route path="invites" element={<InvitesPage />} />
             <Route path="emojis" element={<EmojisPage />} />
+            <Route path="branding" element={<BrandingPage />} />
             <Route path="apps" element={<AppsPage />} />
             <Route path="apps/:id" element={<AppDetailPage />} />
             <Route path="recordings" element={<RecordingsPage />} />

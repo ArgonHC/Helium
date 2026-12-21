@@ -89,7 +89,7 @@ function readyState(): RealtimeData {
     session_id: 's1',
     heartbeat_interval_ms: 25000,
     permissions: 7,
-    server: { name: 'Helium', description: '', default_locale: 'en', version: '1.0.0' },
+    server: { name: 'Helium', description: '', default_locale: 'en', version: '1.0.0', icon_url: null },
     limits: {
       max_message_length: 4000,
       max_attachments: 10,
@@ -198,6 +198,11 @@ describe('reduceEvent', () => {
   it('replaces the custom emojis', () => {
     const next = reduceEvent(readyState(), 'emojis.update', { emojis: [{ id: 'e2', name: 'wave', url: '/x' }] })
     expect(Object.keys(next?.emojis ?? {})).toEqual(['e2'])
+  })
+
+  it('replaces the server description (name, icon)', () => {
+    const server = { name: 'Gilde', description: 'Hi', default_locale: 'de' as const, version: '1.0.0', icon_url: '/api/branding/icon/f1' }
+    expect(reduceEvent(readyState(), 'server.update', server)?.server).toEqual(server)
   })
 
   it('ignores unknown events', () => {

@@ -106,6 +106,8 @@ func (a *API) Router() http.Handler {
 	r.Get("/api/backups/{name}/dump", a.downloadBackup)
 	// WoW class icons are public game assets (for <img> tags).
 	r.Get("/api/apps/wow-forever/class-icons/{class}", a.wowClassIcon)
+	// The server icon is shown on the sign-in page and in the browser tab.
+	r.Get("/api/branding/icon/{id}", a.serverIcon)
 	// Incoming webhooks authenticate with the token in the URL.
 	r.With(a.anonymousRateLimit).Post("/api/webhooks/{id}/{token}", a.executeWebhook)
 	// The WebSocket authenticates with its first message.
@@ -220,6 +222,8 @@ func (a *API) Router() http.Handler {
 		r.Get("/api/read-states", a.readStates)
 
 		r.Post("/api/files", a.uploadFile)
+
+		r.Get("/api/banners", a.listBanners)
 
 		r.Get("/api/emojis", a.listEmojis)
 		r.With(a.require(rbac.ManageServer)).Post("/api/emojis", a.createEmoji)
@@ -355,6 +359,14 @@ func (a *API) Router() http.Handler {
 			r.With(a.require(rbac.ManageBackups)).Put("/backup-schedule", a.adminPutSchedule)
 			r.With(a.require(rbac.ManageBackups)).Post("/backup-schedule/test", a.adminTestSchedule)
 			r.With(a.require(rbac.ManageBackups)).Post("/backup-schedule/run", a.adminRunSchedule)
+
+			r.With(a.require(rbac.ManageServer)).Put("/branding/icon", a.adminSetServerIcon)
+			r.With(a.require(rbac.ManageServer)).Delete("/branding/icon", a.adminDeleteServerIcon)
+			r.With(a.require(rbac.ManageServer)).Post("/banners", a.adminCreateBanner)
+			r.With(a.require(rbac.ManageServer)).Put("/banners/order", a.adminOrderBanners)
+			r.With(a.require(rbac.ManageServer)).Patch("/banners/{id}", a.adminUpdateBanner)
+			r.With(a.require(rbac.ManageServer)).Put("/banners/{id}/image", a.adminReplaceBannerImage)
+			r.With(a.require(rbac.ManageServer)).Delete("/banners/{id}", a.adminDeleteBanner)
 
 			r.With(a.require(rbac.ManageServer)).Get("/apps", a.adminListApps)
 			r.With(a.require(rbac.ManageServer)).Post("/apps/{app}/install", a.adminInstallApp)

@@ -1,4 +1,4 @@
--- Reverts migration 000018: the Pen & Paper app. Map images are marked
+-- Reverts migration 000019: the Pen & Paper app. Map images are marked
 -- deleted so the file worker removes their blobs; dice roll messages keep
 -- their text.
 
@@ -12,7 +12,8 @@ UPDATE files SET purpose = 'system', deleted_at = COALESCE(deleted_at, now()) WH
 
 ALTER TABLE files DROP CONSTRAINT files_purpose_check;
 ALTER TABLE files ADD CONSTRAINT files_purpose_check
-    CHECK (purpose IN ('attachment', 'avatar', 'link_preview', 'system', 'emoji', 'wow_media', 'sound', 'recording'));
+    CHECK (purpose IN ('attachment', 'avatar', 'link_preview', 'system', 'emoji', 'wow_media', 'sound', 'recording',
+                       'server_icon', 'banner'));
 
 ALTER TABLE messages
     DROP CONSTRAINT messages_app_data_pair,

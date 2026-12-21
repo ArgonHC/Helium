@@ -17,7 +17,8 @@ ALTER TABLE messages
 
 ALTER TABLE files DROP CONSTRAINT files_purpose_check;
 ALTER TABLE files ADD CONSTRAINT files_purpose_check
-    CHECK (purpose IN ('attachment', 'avatar', 'link_preview', 'system', 'emoji', 'wow_media', 'sound', 'recording', 'pnp_map'));
+    CHECK (purpose IN ('attachment', 'avatar', 'link_preview', 'system', 'emoji', 'wow_media', 'sound', 'recording',
+                       'server_icon', 'banner', 'pnp_map'));
 
 CREATE TABLE pnp_characters (
     id         uuid        PRIMARY KEY DEFAULT uuidv7(),
