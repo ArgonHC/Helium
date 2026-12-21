@@ -47,8 +47,8 @@ repository.
 - **Easy to run**: one installer for all major Linux distributions, prebuilt
   images, automatic certificates, an admin dashboard, scheduled backups and
   updates with automatic rollback.
-- **Apps** that ship with Helium: Raid Voices, WoW Forever, Soundboard and
-  Podcaster.
+- **Apps** that ship with Helium: Raid Voices, WoW Forever, Soundboard,
+  Podcaster and Pen & Paper.
 - **Connected servers**: members of a trusted Helium server sign in with
   their existing account, and text channels can be shared between servers.
 - **Everywhere**: any modern browser, installable as a PWA, plus apps for

@@ -283,6 +283,12 @@ func TestTable(t *testing.T) {
 	if hp, _ := ApplyHP(3, 0, 12, -20); hp != 0 {
 		t.Fatalf("overkill %d", hp)
 	}
+	heal := 5
+	dying := Sheet{HP: 0, HPMax: 12, DeathSaves: DeathSaves{Successes: 1, Failures: 2}}
+	VitalsInput{HPDelta: &heal}.apply(&dying)
+	if dying.HP != 5 || dying.DeathSaves != (DeathSaves{}) {
+		t.Fatalf("healing a dying character: %+v", dying)
+	}
 	m := Map{Width: 1000, Height: 700, Grid: 70, OffsetX: 10}
 	if m.Cols() != 15 || m.Rows() != 10 {
 		t.Fatalf("map %dx%d", m.Cols(), m.Rows())

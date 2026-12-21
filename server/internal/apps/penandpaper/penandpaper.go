@@ -369,6 +369,7 @@ type VitalsInput struct {
 }
 
 func (v VitalsInput) apply(sheet *Sheet) {
+	wasDown := sheet.HP <= 0
 	if v.HP != nil {
 		sheet.HP = *v.HP
 	}
@@ -390,6 +391,9 @@ func (v VitalsInput) apply(sheet *Sheet) {
 	}
 	if v.DeathSaves != nil {
 		sheet.DeathSaves = *v.DeathSaves
+	} else if wasDown && sheet.HP > 0 {
+		// Regaining hit points ends dying: the death saves start over.
+		sheet.DeathSaves = DeathSaves{}
 	}
 	if v.Inspiration != nil {
 		sheet.Inspiration = *v.Inspiration

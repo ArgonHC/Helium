@@ -123,6 +123,12 @@ responses (429) also send a `Retry-After` header.
 | `podcaster_already_recording` / `podcaster_busy` | 409 | Podcaster: the channel is being recorded already / 10 channels are being recorded on the server |
 | `podcaster_not_recording` / `podcaster_processing` | 409 | Podcaster: the recording has ended already / is still running or being processed |
 | `podcaster_unavailable` | 503 | Podcaster: the voice server is not running |
+| `dice_syntax` / `dice_limit` | 422 | Pen & Paper: the dice notation cannot be read / has too many dice or sides |
+| `message_not_editable` | 403 | The message was created by an app (dice roll) |
+| `app_shared_channel` / `pnp_shared_channel` / `pnp_not_text_channel` / `pnp_secret_dm` | 400 | Pen & Paper: not in copies of shared channels / only text channels / secret rolls only in channels |
+| `pnp_secret_rolls_off` | 403 | Pen & Paper: secret rolls are reserved for game masters |
+| `pnp_character_limit` / `pnp_character_seated` / `pnp_figure_limit` / `pnp_no_combat` / `pnp_no_map` | 409 | Pen & Paper: too many characters / already at the table / 50 figures / no combat running / no battle map |
+| `pnp_character_unknown` / `pnp_figure_unknown` | 404 | Pen & Paper: the character or figure does not exist (any more) |
 | `rate_limited` / `account_locked` | 429 | Too many attempts |
 | `federation_*` / `federated_account` | various | Federation, see [Federation](#federation) |
 
@@ -458,7 +464,10 @@ MessageView: `{id, channel_id | dm_id, author_id, webhook_id?, author_name?,
 kind: default|system|call, content, reply_to_id, mentions_everyone, mentions: [user_id], attachments:
 [{id, name, mime_type, size, width?, height?, url}], embeds: [{url, title,
 description, site_name, image_url}], reactions: [{emoji, user_ids}],
-reply_count, pinned_at, pinned_by, created_at, edited_at, nonce?}`.
+reply_count, pinned_at, pinned_by, created_at, edited_at, nonce?, app?}`.
+`app` = `{id, data}` marks a message created by an app (Pen & Paper dice
+rolls: `id` `pen-and-paper`, `data` RollData); its `content` is a Markdown
+fallback text, and it cannot be edited (`403 message_not_editable`).
 `reactions` are ordered by the first use of each emoji, `user_ids` by the time
 of the reaction. `reply_count` counts the visible replies; sending or deleting
 a reply publishes `message.updated` for the replied-to message. Pinning and
@@ -1037,6 +1046,98 @@ there). `url` values are signed file URLs.
 | PATCH | `/api/apps/podcaster/recordings/{id}` | `{title}` (null or "" removes it) → `{recording: RecordingView}` |
 | DELETE | `/api/apps/podcaster/recordings/{id}` | 204: deletes a finished recording and its files (`409 podcaster_processing` while it runs or is processed) |
 
+### Pen & Paper (`pen-and-paper`)
+
+Tabletop role-playing (D&D 5e) in text channels. The server rolls every die
+(crypto/rand) and keeps the character sheets and the game table of each text
+channel of this server (not in copies of another server's shared channels:
+`400 pnp_shared_channel`; not in voice channels: `400
+pnp_not_text_channel`). Rolling, sheets and tables need SEND_MESSAGES in the
+channel and are rate limited per member (60 actions per 10 seconds).
+
+Settings: `{max_characters: 1-20 (default 5), secret_rolls: bool (default
+true; false reserves secret rolls for game masters), reveal_npcs: bool
+(default false; true shows hit points and armor class of NPCs to players)}`;
+members see the same values.
+
+Permission: `gm` (game master, seeded from MANAGE_MESSAGES, so moderators):
+add NPCs and hidden figures, run combat, change every figure and character,
+upload battle maps, clear tables and see every secret roll. Deleting another
+member's character is audited as `app.pen_and_paper.character_deleted`.
+
+**Dice notation** (the `input` of a roll, also `/roll` in the client): terms
+joined by `+` or `-`; a term is `NdX` (N 1-100, X 2-1000), `d%`, a number,
+or `adv` / `dis` (2d20kh1 / 2d20kl1). A lone number `N` alone is `1dN`.
+Modifiers per dice term: `kh`/`kl`/`dh`/`dl` + count (keep or drop the
+highest or lowest; `k` = `kh`), `!` (explode on the highest side, at most 100
+extra dice per roll), `r` / `ro` + value or `<value` (reroll that value or up
+to it, repeatedly / once). `Nx` in front repeats the roll (2-10 times, e.g.
+`6x4d6kh3`). At most 200 dice and 20 terms per roll and 100 characters.
+Spaces are allowed around `+`/`-` and after `Nx`; the text after the notation
+(or after `#`) is the label. Errors: `422 dice_syntax`, `422 dice_limit`.
+
+RollData (the `app.data` of a roll message and the `roll` of a secret roll) =
+`{type: "roll", notation, label?, character?: {id, name}, kind?:
+check|save|skill|initiative|death|attack, name?, mode?: adv|dis, results:
+[Result], damage?: [Result], crit?, secret?}`; Result = `{notation, terms:
+[{sign: 1|-1, notation, sides?, dice?: [{value, dropped?, rerolled?,
+exploded?}], value}], total, natural?}`. `results` has one entry per repeat;
+`natural` is the kept die of the first d20 term (critical 20 and 1). `name`
+is the ability key, skill key or attack name.
+
+CharacterView = `{id, owner_id, name, sheet, created_at, updated_at}`; Sheet
+= `{species, class, level 1-20, background, alignment (each ≤40
+characters), abilities: {str, dex, con, int, wis, cha: 1-30}, saves:
+[ability], skills: {skill: 1 proficient | 2 expertise}, ac 0-40, speed
+(text), hp_max 1-999, hp, hp_temp, hit_dice (text), initiative_bonus -10..20,
+inspiration, death_saves: {successes, failures: 0-3}, conditions:
+[condition], attacks: [{id, name, bonus -20..30, damage (dice), note}] (≤12),
+resources: [{id, name, current, max 0-999}] (≤12), notes (≤4000), color
+"#rrggbb"}`. Skills are the 18 skills of the 2014/2024 rules in snake case
+(`animal_handling`, `sleight_of_hand`, ...); conditions are the 14 conditions
+plus `exhaustion` and `concentrating`. Ids of attacks and resources are 8 hex
+characters; the server assigns new ones when they are missing.
+
+Checks (`check` of a roll): `ability:<ability>`, `save:<ability>`,
+`skill:<skill>`, `initiative`, `death` and `attack:<id>` (attack roll plus
+damage; a natural 20 doubles the damage dice). They need the character's
+owner or a game master (`403 forbidden`).
+
+TableView = `{channel_id, figures: [FigureView] (initiative order), combat:
+{round, turn: figure_id} | null, map: MapView | null}`; FigureView = `{id (8
+hex), character_id, owner_id, name, hp, hp_max, hp_temp, ac, health:
+unhurt|injured|bloodied|down, init_bonus, initiative, conditions, color,
+hidden, pos: {x, y} | null, size: 1-4}`. Players do not get hidden figures
+at all, and NPC numbers (`hp`, `hp_max`, `hp_temp`, `ac`) are null for them
+unless `reveal_npcs`. Character figures take name, numbers and conditions
+from the sheet. MapView = `{url, width, height, grid 10-400, offset_x,
+offset_y, show_grid, cols, rows}` (squares of `grid` pixels starting at the
+offset; partial squares at the edges count). At most 50 figures per table.
+
+| Method | Path | Body / Response |
+|---|---|---|
+| POST | `/api/apps/pen-and-paper/rolls` | `{channel_id \| dm_id, input? \| check?, character_id?, mode?: adv\|dis, extra?, label?, secret?, reply_to_id?}` → `201 {message: MessageView}` (a message of the caller with `app`), or `201 {secret_roll}` with `secret: true` (text channels only, `400 pnp_secret_dm`; `403 pnp_secret_rolls_off`). `extra` is dice added to a check (`+1d4`). Not in copies of shared channels (`400 app_shared_channel`) |
+| GET | `/api/apps/pen-and-paper/characters` | `{characters: [CharacterView]}`: all characters of the server |
+| POST | `/api/apps/pen-and-paper/characters` | `{name, sheet}` → `201 {character}` (`409 pnp_character_limit`) |
+| PUT | `/api/apps/pen-and-paper/characters/{id}` | `{name, sheet}` → `{character}` (owner or game master) |
+| PATCH | `/api/apps/pen-and-paper/characters/{id}` | `{hp?, hp_temp?, hp_delta?, conditions?, resources?: {id: current}, death_saves?, inspiration?}` → `{character}`: values that change during play. Damage (`hp_delta` < 0) uses temporary hit points first; healing above 0 resets the death saves |
+| DELETE | `/api/apps/pen-and-paper/characters/{id}` | 204; the character also leaves every table |
+| GET | `/api/apps/pen-and-paper/tables/{channel_id}` | `{table: TableView}` |
+| DELETE | `/api/apps/pen-and-paper/tables/{channel_id}` | 204: removes figures, combat and map (game masters) |
+| POST | `/api/apps/pen-and-paper/tables/{channel_id}/figures` | `{character_id}` (own character, game masters any; `409 pnp_character_seated`) or an NPC `{name, hp_max, ac, init_bonus?, color?, hidden?, size?, count?: 1-10}` (game masters; several are numbered) → `201 {figure_ids}` (`409 pnp_figure_limit`) |
+| PATCH | `/api/apps/pen-and-paper/tables/{channel_id}/figures/{figure_id}` | `{name?, hp?, hp_max?, hp_temp?, hp_delta?, ac?, init_bonus?, color?, conditions?, hidden?, size?, initiative?, clear_initiative?, pos?, off_map?}` → 204. Players change only their own characters' figures (no `hidden`); character values go to the sheet |
+| DELETE | `/api/apps/pen-and-paper/tables/{channel_id}/figures/{figure_id}` | 204 (game masters, or the owner of a character figure) |
+| POST | `/api/apps/pen-and-paper/tables/{channel_id}/initiative` | `{figure_ids}` → 204: rolls initiative (d20 + bonus) for these figures, or with an empty list for all of the caller's figures without one (game masters: all figures without one) |
+| POST | `/api/apps/pen-and-paper/tables/{channel_id}/combat` | `{action: start\|next\|previous\|end}` → 204 (game masters; the owner of the current figure may `next`). `409 pnp_no_combat` |
+| PUT | `/api/apps/pen-and-paper/tables/{channel_id}/map` | multipart field `file` (JPEG, PNG, GIF or WebP, at most 25 MiB; game masters) → 204. Stored as a file with purpose `pnp_map`, not counted against quotas |
+| PATCH | `/api/apps/pen-and-paper/tables/{channel_id}/map` | `{grid?, offset_x?, offset_y?, show_grid?}` → 204 (`409 pnp_no_map`) |
+| DELETE | `/api/apps/pen-and-paper/tables/{channel_id}/map` | 204 |
+| GET | `/api/apps/pen-and-paper/tables/{channel_id}/secret-rolls` | `{rolls: [{id, channel_id, user_id, roll: RollData, created_at}]}`: the newest 50 (game masters: everyone's; players: their own). The server keeps 100 per channel |
+
+Unknown figures and characters answer `404 pnp_figure_unknown` /
+`404 pnp_character_unknown`. Tables and characters are removed with the app
+(uninstall), tables also with their channel.
+
 ## WebSocket (`/ws`)
 
 Connect to `wss://<domain>/ws` with subprotocol `helium.v1`. The first frame
@@ -1102,6 +1203,9 @@ protocol error, 4010 server shutdown.
 | `soundboard.play` | `{channel_id, user_id, sound: SoundView}`: to the participants of a voice channel when someone plays a sound |
 | `podcaster.recording` | `{channel_id, recording: ActiveView \| null, reason?, stopped_by?}`: to the members who can see the channel when a recording starts, is renamed (`recording` set) or ends (`recording` null, `reason` = stop reason) |
 | `podcaster.recordings` | `{}`: the list of recordings changed (members with `recordings` reload it) |
+| `pnp.characters` | `{character: CharacterView}` or `{deleted: id}`: a Pen & Paper character was created, changed or deleted (all members) |
+| `pnp.table` | `{table: TableView}`: the game table of a channel changed; each member who can see the channel gets the view for their role (game master or player) |
+| `pnp.secret_roll` | `{roll}`: a secret roll in a channel, to the roller and the game masters who can see the channel |
 | `notifications.updated` | `{override}` or `{quiet_hours}`: the user changed a notification setting in another session |
 | `event.updated` / `event.deleted` | EventView / `{id}` |
 | `event.reminder` | EventView: an event the user answered `going` or `maybe` starts soon |
