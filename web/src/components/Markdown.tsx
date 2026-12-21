@@ -5,7 +5,9 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { CustomEmoji } from '../api/types'
+import { roleColor } from '../lib/format'
 import { parseMarkdown, type Block, type Inline } from '../lib/markdown'
+import { useRealtime } from '../stores/realtime'
 import { Icon } from './icons'
 
 export interface MentionInfo {
@@ -31,12 +33,13 @@ interface Ctx {
   resolveEmoji?: MarkdownProps['resolveEmoji']
   variant: 'chat' | 'document'
   unknownUser: string
+  unknownRole: string
 }
 
 export function Markdown({ source, resolveMention, onMentionClick, resolveEmoji, variant = 'chat', className = '' }: MarkdownProps) {
   const { t } = useTranslation()
   const blocks = useMemo(() => parseMarkdown(source), [source])
-  const ctx: Ctx = { resolveMention, onMentionClick, resolveEmoji, variant, unknownUser: t('markdown.unknownUser') }
+  const ctx: Ctx = { resolveMention, onMentionClick, resolveEmoji, variant, unknownUser: t('markdown.unknownUser'), unknownRole: t('markdown.unknownRole') }
   return <div className={`flex min-w-0 flex-col gap-1 break-words ${className}`}>{renderBlocks(blocks, ctx)}</div>
 }
 
@@ -107,6 +110,8 @@ function renderInline(nodes: Inline[], ctx: Ctx): ReactNode[] {
         )
       case 'mention':
         return <Mention key={i} userId={n.userId} ctx={ctx} />
+      case 'role':
+        return <RoleMention key={i} roleId={n.roleId} unknown={ctx.unknownRole} />
       case 'emoji': {
         const emoji = ctx.resolveEmoji?.(n.id)
         if (!emoji) return <Fragment key={i}>{`:${n.name}:`}</Fragment>
@@ -146,6 +151,21 @@ function Mention({ userId, ctx }: { userId: string; ctx: Ctx }) {
     )
   }
   return <span className={cls}>{label}</span>
+}
+
+/** A mentioned role in its color; roles of other servers and deleted roles have no name here. */
+function RoleMention({ roleId, unknown }: { roleId: string; unknown: string }) {
+  const role = useRealtime((s) => s.roles[roleId])
+  const color = roleColor(role?.color)
+  if (!role) return <span className="rounded bg-surface-3 px-0.5 font-medium text-muted">@{unknown}</span>
+  return (
+    <span
+      className={`rounded px-0.5 font-medium ${color ? '' : 'bg-accent/15 text-accent'}`}
+      style={color ? { color, background: `color-mix(in srgb, ${color} 16%, transparent)` } : undefined}
+    >
+      @{role.name}
+    </span>
+  )
 }
 
 function Spoiler({ children }: { children: ReactNode }) {

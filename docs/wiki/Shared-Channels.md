@@ -38,7 +38,10 @@ the **category**. A copy with the latest 50 messages appears in the sidebar.
 | Attachments | Notifications and mute settings |
 | Mentions, display names and avatars | Permissions of the copy |
 
-Custom emojis of the other server show as `:name:`.
+Custom emojis of the other server show as `:name:`. Roles belong to one
+server: members of the host can mention the host's roles, which reach only
+the host's members and show as *@unknown role* on the other server. The copy
+offers no role mentions.
 
 Shared channels show a **globe** in the sidebar and *Shared by …* or *Shared
 with …* in the header. Members of the other server are marked with their

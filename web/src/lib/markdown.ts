@@ -8,8 +8,9 @@
 // fenced code blocks (```lang), block quotes (>), bullet lists (-, *, +) and
 // ordered lists (1. or 1)), nested by indentation.
 // Inline: `code`, **bold**, *italic* / _italic_, __underline__, ~~strike~~,
-// ||spoiler||, [text](url), bare URLs, <url> (no preview), <@user-id>
-// mentions, <:name:emoji-id> custom emojis, @everyone and backslash escapes.
+// ||spoiler||, [text](url), bare URLs, <url> (no preview), <@user-id> and
+// <@&role-id> mentions, <:name:emoji-id> custom emojis, @everyone and
+// backslash escapes.
 
 export type Inline =
   | { type: 'text'; text: string }
@@ -17,6 +18,7 @@ export type Inline =
   | { type: 'strong' | 'em' | 'u' | 'del' | 'spoiler'; children: Inline[] }
   | { type: 'link'; href: string; children: Inline[] }
   | { type: 'mention'; userId: string }
+  | { type: 'role'; roleId: string }
   | { type: 'emoji'; id: string; name: string }
   | { type: 'everyone' }
   | { type: 'br' }
@@ -148,6 +150,7 @@ function parseList(lines: string[], start: number, depth: number): [Block, numbe
 
 const ESCAPABLE = /[\\`*_{}[\]()#+\-.!|~<>@]/
 const MENTION = /^<@([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})>/
+const ROLE_MENTION = /^<@&([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})>/
 const CUSTOM_EMOJI = /^<:([a-z0-9_]{2,32}):([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})>/
 const ANGLE_URL = /^<(https?:\/\/[^\s<>]+)>/
 const BARE_URL = /^https?:\/\/[^\s<]+/
@@ -313,6 +316,13 @@ class InlineParser {
           i += mention[0].length
           continue
         }
+        const role = ROLE_MENTION.exec(rest)
+        if (role) {
+          flush()
+          out.push({ type: 'role', roleId: role[1].toLowerCase() })
+          i += role[0].length
+          continue
+        }
         const emoji = CUSTOM_EMOJI.exec(rest)
         if (emoji) {
           flush()
@@ -447,7 +457,9 @@ export function parseInline(source: string): Inline[] {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function inlineText(nodes: Inline[], name: (userId: string) => string): string {
+type Names = { user: (userId: string) => string; role: (roleId: string) => string }
+
+function inlineText(nodes: Inline[], name: Names): string {
   let out = ''
   for (const n of nodes) {
     switch (n.type) {
@@ -459,7 +471,10 @@ function inlineText(nodes: Inline[], name: (userId: string) => string): string {
         out += ' '
         break
       case 'mention':
-        out += `@${name(n.userId)}`
+        out += `@${name.user(n.userId)}`
+        break
+      case 'role':
+        out += `@${name.role(n.roleId)}`
         break
       case 'everyone':
         out += '@everyone'
@@ -477,7 +492,7 @@ function inlineText(nodes: Inline[], name: (userId: string) => string): string {
   return out
 }
 
-function blockText(blocks: Block[], name: (userId: string) => string): string[] {
+function blockText(blocks: Block[], name: Names): string[] {
   const out: string[] = []
   for (const b of blocks) {
     switch (b.type) {
@@ -500,8 +515,8 @@ function blockText(blocks: Block[], name: (userId: string) => string): string[] 
 }
 
 /** Plain text of a message (reply previews, notifications). */
-export function markdownToText(source: string, name: (userId: string) => string = (id) => id): string {
-  return blockText(parseMarkdown(source), name).join(' ').replace(/\s+/g, ' ').trim()
+export function markdownToText(source: string, name: (userId: string) => string = (id) => id, role: (roleId: string) => string = (id) => id): string {
+  return blockText(parseMarkdown(source), { user: name, role }).join(' ').replace(/\s+/g, ' ').trim()
 }
 
 /** The mention token for a user. */

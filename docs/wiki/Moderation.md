@@ -46,6 +46,7 @@ ones, lifts bans, and bans IP addresses or whole ranges (for example
   also matches longer words (`spam*`). Members with *Manage messages* are
   not filtered.
 - **Slow mode** per text channel limits how often members can post.
+  Members with *Bypass channel limits* (moderators by default) are exempt.
 - **Retention** deletes old messages automatically, server-wide or per
   channel.
 

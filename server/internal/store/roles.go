@@ -123,3 +123,44 @@ func (s *Store) RemoveUserRole(ctx context.Context, userID, roleID string) error
 	_, err := s.exec(ctx, `DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2`, userID, roleID)
 	return err
 }
+
+// RoleMember is an active user who holds at least one of some roles, with
+// all of their roles (ID, Permissions and Position are set) for permission
+// checks.
+type RoleMember struct {
+	ID      string
+	IsGuest bool
+	Roles   []Role
+}
+
+// RoleMembers lists the active users that hold at least one of the roles.
+func (s *Store) RoleMembers(ctx context.Context, roleIDs []string) ([]RoleMember, error) {
+	if len(roleIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.q.Query(ctx, `
+		SELECT u.id::text, u.is_guest, r.id::text, r.permissions, r.position
+		FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
+		WHERE u.account_status = 'active'
+		  AND u.id IN (SELECT user_id FROM user_roles WHERE role_id = ANY($1::uuid[]))
+		ORDER BY u.id`, roleIDs)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	defer rows.Close()
+	var out []RoleMember
+	for rows.Next() {
+		var id string
+		var guest bool
+		var r Role
+		if err := rows.Scan(&id, &guest, &r.ID, &r.Permissions, &r.Position); err != nil {
+			return nil, mapErr(err)
+		}
+		if n := len(out); n == 0 || out[n-1].ID != id {
+			out = append(out, RoleMember{ID: id, IsGuest: guest})
+		}
+		last := &out[len(out)-1]
+		last.Roles = append(last.Roles, r)
+	}
+	return out, mapErr(rows.Err())
+}

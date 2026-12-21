@@ -88,7 +88,21 @@ function RoleEditor({ role, nextPosition, onSaved, onDeleted }: { role: AdminRol
       <Section
         title={role ? role.name : t('admin.roles.new')}
         description={role?.system_key ? t('admin.roles.systemHint') : undefined}
-        actions={role?.system_key ? <Tag tone="accent">{t('admin.roles.system')}</Tag> : undefined}
+        actions={
+          role ? (
+            <div className="flex items-center gap-2">
+              {role.system_key && <Tag tone="accent">{t('admin.roles.system')}</Tag>}
+              <Button
+                variant="ghost"
+                title={t('admin.roles.copyMentionHint')}
+                onClick={() => void navigator.clipboard?.writeText(`<@&${role.id}>`).then(() => toast('ui.copied', 'success'))}
+              >
+                <Icon name="copy" size={16} />
+                {t('admin.roles.copyMention')}
+              </Button>
+            </div>
+          ) : undefined
+        }
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField label={t('admin.roles.name')} value={draft.name} maxLength={64} error={fieldError('name')} onChange={(e) => set({ name: e.target.value })} />

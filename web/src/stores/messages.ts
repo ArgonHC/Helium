@@ -259,6 +259,7 @@ export const useMessages = create<MessagesState>((set, get) => {
         content,
         reply_to_id: opts.replyTo ?? null,
         mentions_everyone: false,
+        mention_roles: [],
         mentions: [],
         attachments: opts.attachments ?? [],
         embeds: [],

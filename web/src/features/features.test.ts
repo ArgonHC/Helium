@@ -80,6 +80,7 @@ function message(id: string, author: string | null, at: string, extra: Partial<M
     content: id,
     reply_to_id: null,
     mentions_everyone: false,
+    mention_roles: [],
     mentions: [],
     attachments: [],
     embeds: [],
@@ -332,6 +333,14 @@ describe('decideNotification', () => {
     expect(decideNotification(msg({ channel_id: 'c2', mentions_everyone: true }), { ...base, attentive: false })).toEqual({ sound: 'mention', notify: true })
     const hook = msg({ author_id: null, webhook_id: 'w1', author_name: 'CI', channel_id: 'c2', mentions: ['me'] })
     expect(decideNotification(hook, { ...base, attentive: false })).toEqual({ sound: 'mention', notify: true })
+  })
+
+  it('treats mentions of the own roles like mentions', () => {
+    const away = { ...base, attentive: false, roleIds: ['raiders'] }
+    expect(decideNotification(msg({ channel_id: 'c2', mention_roles: ['raiders'] }), away)).toEqual({ sound: 'mention', notify: true })
+    expect(decideNotification(msg({ channel_id: 'c2', mention_roles: ['raiders'] }), { ...away, level: 'mentions' })).toEqual({ sound: 'mention', notify: true })
+    expect(decideNotification(msg({ channel_id: 'c2', mention_roles: ['officers'] }), away)).toEqual({ sound: null, notify: false })
+    expect(decideNotification(msg({ channel_id: 'c2', mention_roles: ['raiders'] }), { ...away, roleIds: undefined })).toEqual({ sound: null, notify: false })
   })
 
   it('chimes for the open conversation in the background only', () => {

@@ -28,6 +28,7 @@ unless an invite or the server settings choose another one.
 | Position | 0-10000. Higher numbers rank higher. The highest role of a member is their rank in the member list |
 | Color | Colours the role badge |
 | Show separately in the member list | Online members with this role get their own group |
+| Allow mentioning this role | Everyone who may write in a channel can notify the role's members there with `@Role name`. Without it, only members with *Mention everyone* can mention the role |
 | Permissions | Grouped into server management, moderation, voice and video, text and general |
 
 To assign roles to people, open **Administration › Users**, choose the
@@ -74,9 +75,9 @@ channels*).
 | Mute members | Mute others for everyone in voice; time members out | ✓ | ✓ | | |
 | Deafen members | Deafen others in voice | ✓ | ✓ | | |
 | Move members | Move people between voice channels | ✓ | ✓ | | |
-| Manage messages | Delete messages of others, pin messages; not affected by slow mode and the word filter | ✓ | ✓ | | |
+| Manage messages | Delete messages of others, pin messages; not affected by the word filter | ✓ | ✓ | | |
 | Priority speaker | Always heard; others get quieter while they talk | ✓ | ✓ | | |
-| Bypass channel limits | Join full or password-protected voice channels | ✓ | ✓ | | |
+| Bypass channel limits | Join full or password-protected voice channels, not affected by slow mode | ✓ | ✓ | | |
 
 ### Voice and video
 
@@ -97,7 +98,7 @@ channels*).
 | Send messages | Write in text channels, react, create events | ✓ | ✓ | ✓ | ✓ |
 | Attach files | Upload files and images | ✓ | ✓ | ✓ | |
 | Embed links | Show previews for posted links | ✓ | ✓ | ✓ | |
-| Mention everyone | Use `@everyone` | ✓ | ✓ | | |
+| Mention everyone | Use `@everyone` and mention roles that do not allow mentions | ✓ | ✓ | | |
 
 ### General
 

@@ -32,9 +32,9 @@ the sidebar):
 
 | Level | You are notified about |
 |---|---|
-| Default | Mentions of you and `@everyone` |
+| Default | Mentions of you or your roles and `@everyone` |
 | All messages | Every new message, also as push while you are offline |
-| Only direct mentions | Mentions of you; ignores `@everyone` |
+| Only mentions | Mentions of you or your roles; ignores `@everyone` |
 | Nothing | Not even mentions |
 
 ## Do not disturb and quiet hours

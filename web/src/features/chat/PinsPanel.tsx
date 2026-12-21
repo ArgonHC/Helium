@@ -11,7 +11,7 @@ import { Alert, Avatar, EmptyState, IconButton, Spinner } from '../../components
 import { apiErrorText } from '../../i18n'
 import { formatDateTime } from '../../lib/format'
 import { markdownToText } from '../../lib/markdown'
-import { authorName, displayName, useRealtime } from '../../stores/realtime'
+import { authorName, displayName, roleName, useRealtime } from '../../stores/realtime'
 import { applyPinUpdate, messageConversationKey } from './panels'
 import { togglePin } from './pinActions'
 import { SidePanel } from './SidePanel'
@@ -27,6 +27,7 @@ export function PinsPanel({ conversation, canPin, onJump, onClose }: PinsPanelPr
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const users = useRealtime((s) => s.users)
+  const roles = useRealtime((s) => s.roles)
   const key = conversationKey(conversation)
   const queryKey = ['pins', key]
   const pins = useQuery({ queryKey, queryFn: ({ signal }) => listPins(conversation, signal), staleTime: 0 })
@@ -62,7 +63,7 @@ export function PinsPanel({ conversation, canPin, onJump, onClose }: PinsPanelPr
             const a = m.author_id ? users[m.author_id] : undefined
             const name = authorName(m, users)
             const by = m.pinned_by ? users[m.pinned_by] : undefined
-            const text = markdownToText(m.content, (id) => displayName(users[id]))
+            const text = markdownToText(m.content, (id) => displayName(users[id]), (id) => roleName(roles[id]))
             return (
               <li key={m.id} className="group relative rounded-md hover:bg-surface-2">
                 <button

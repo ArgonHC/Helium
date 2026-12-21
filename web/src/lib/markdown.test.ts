@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { decodeMentions, encodeMentions, mentionQuery } from './mentions'
+import type { ChannelView, RoleView } from '../api/types'
+import { decodeMentions, encodeMentions, mentionQuery, mentionableRoles, mentionsUser } from './mentions'
 import { markdownToText, parseInline, parseMarkdown, safeUrl } from './markdown'
 
 const ID = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+const RID = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c'
 
 describe('parseInline', () => {
   it('parses emphasis, code and strike-through', () => {
@@ -44,6 +46,14 @@ describe('parseInline', () => {
       { type: 'text', text: ' ' },
       { type: 'everyone' },
       { type: 'text', text: ' *not*' },
+    ])
+  })
+
+  it('parses role mentions outside of code', () => {
+    expect(parseInline(`<@&${RID.toUpperCase()}> \`<@&${RID}>\``)).toEqual([
+      { type: 'role', roleId: RID },
+      { type: 'text', text: ' ' },
+      { type: 'code', text: `<@&${RID}>` },
     ])
   })
 
@@ -107,6 +117,16 @@ describe('markdownToText', () => {
     expect(markdownToText(`**Hi** <@${ID}>, ||secret||\n- item`, () => 'alice')).toBe('Hi @alice, ▒▒▒ item')
   })
 
+  it('names role mentions', () => {
+    expect(
+      markdownToText(
+        `<@&${RID}> pull at 8`,
+        () => 'alice',
+        () => 'Raid Leads',
+      ),
+    ).toBe('@Raid Leads pull at 8')
+  })
+
   it('writes custom emojis as :name:', () => {
     expect(markdownToText(`gg <:party_parrot:${ID}>`)).toBe('gg :party_parrot:')
   })
@@ -137,6 +157,48 @@ describe('mentions', () => {
   it('decodes mention tokens for editing', () => {
     expect(decodeMentions(`hey <@${ID}>`, (id) => names[id])).toBe('hey @alice')
     expect(decodeMentions('```\n<@' + ID + '>\n```', (id) => names[id])).toBe('```\n<@' + ID + '>\n```')
+    expect(
+      decodeMentions(
+        `<@&${RID}> and <@${ID}>`,
+        (id) => names[id],
+        (id) => (id === RID ? 'Raid Leads' : undefined),
+      ),
+    ).toBe('@Raid Leads and @alice')
+  })
+
+  it('encodes role names, also with spaces', () => {
+    const roles = [
+      { id: RID, name: 'Raid Leads' },
+      { id: 'short', name: 'Raid' },
+      { id: 'alice-role', name: 'alice' },
+    ]
+    const users: Record<string, string> = { alice: ID, raid: 'user-raid' }
+    expect(encodeMentions('@raid leads, pull!', (n) => users[n], roles)).toBe(`<@&${RID}>, pull!`)
+    // A user wins a tie, a longer role name wins over a shorter user name.
+    expect(encodeMentions('@alice @Raid now', (n) => users[n], roles)).toBe(`<@${ID}> <@user-raid> now`)
+    expect(encodeMentions('@Raiders and `@Raid Leads`', (n) => users[n], roles)).toBe('@Raiders and `@Raid Leads`')
+    expect(encodeMentions('mail x@Raid Leads', (n) => users[n], roles)).toBe('mail x@Raid Leads')
+    expect(encodeMentions('@Raid Leads', () => undefined)).toBe('@Raid Leads')
+  })
+
+  it('finds role mentions of the user', () => {
+    expect(mentionsUser({ mentions: [], mention_roles: [RID] }, 'me', [RID])).toBe(true)
+    expect(mentionsUser({ mentions: ['me'], mention_roles: [] }, 'me', undefined)).toBe(true)
+    expect(mentionsUser({ mentions: [], mention_roles: [RID] }, 'me', ['other'])).toBe(false)
+    expect(mentionsUser({ mentions: [], mention_roles: [RID] }, null, [RID])).toBe(false)
+  })
+
+  it('lists the roles that can be mentioned', () => {
+    const role = (id: string, mentionable: boolean, position: number): RoleView => ({ id, name: id, color: null, position, hoist: false, mentionable })
+    const roles = { open: role('open', true, 10), closed: role('closed', false, 20), top: role('top', true, 30) }
+    const channel = (permissions: number, host = false): Pick<ChannelView, 'permissions' | 'federation'> => ({
+      permissions,
+      federation: host ? { host: { server_id: 's', name: 'Other' }, available: true, servers: [] } : null,
+    })
+    expect(mentionableRoles(roles, channel(0)).map((r) => r.id)).toEqual(['top', 'open'])
+    expect(mentionableRoles(roles, channel(1 << 26)).map((r) => r.id)).toEqual(['top', 'closed', 'open'])
+    expect(mentionableRoles(roles, channel(1 << 26, true))).toEqual([])
+    expect(mentionableRoles(roles, undefined)).toEqual([])
   })
 
   it('finds the mention being typed', () => {

@@ -12,7 +12,7 @@ import { markdownToText } from '../lib/markdown'
 import { appInForeground, nativeNotifications, showAppNotification } from '../native'
 import { useMessages } from '../stores/messages'
 import { usePrefs } from '../stores/prefs'
-import { authorName, displayName, useRealtime } from '../stores/realtime'
+import { authorName, displayName, roleName, useRealtime } from '../stores/realtime'
 import { useSession } from '../stores/session'
 import { useToasts } from '../stores/toasts'
 import { conversationOf, decideNotification, inQuietHours, isMuted } from './notifyRules'
@@ -38,7 +38,11 @@ async function showDesktopNotification(msg: MessageView): Promise<void> {
   const author = authorName(msg, rt.users)
   const channel = msg.channel_id ? rt.channels[msg.channel_id] : undefined
   const title = channel ? i18n.t('notifications.inChannel', { name: author, channel: channel.name }) : author
-  const text = markdownToText(msg.content, (id) => displayName(rt.users[id]))
+  const text = markdownToText(
+    msg.content,
+    (id) => displayName(rt.users[id]),
+    (id) => roleName(rt.roles[id]),
+  )
   const body = text || (msg.attachments.length > 0 ? i18n.t('notifications.attachment', { count: msg.attachments.length }) : '')
   const path = msg.channel_id ? `/channels/${msg.channel_id}?message=${msg.id}` : `/dms/${msg.dm_id ?? ''}?message=${msg.id}`
   // The mobile and desktop apps show notifications through the system.
@@ -73,6 +77,7 @@ export function announceMessage(msg: MessageView): void {
   const now = Date.now()
   const decision = decideNotification(msg, {
     selfId: rt.selfId,
+    roleIds: rt.selfId ? rt.users[rt.selfId]?.role_ids : undefined,
     presence: useSession.getState().user?.presence,
     focused: useMessages.getState().focused,
     attentive: attentive(),

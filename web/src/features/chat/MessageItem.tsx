@@ -17,7 +17,8 @@ import { apiErrorText, errorText } from '../../i18n'
 import { formatDateTime, formatTime } from '../../lib/format'
 import { markdownToText } from '../../lib/markdown'
 import { useMessages, type LocalMessage } from '../../stores/messages'
-import { authorName, displayName, useRealtime } from '../../stores/realtime'
+import { mentionsUser } from '../../lib/mentions'
+import { authorName, displayName, roleName, useRealtime } from '../../stores/realtime'
 import { toast } from '../../stores/toasts'
 import { emojiByName, emojiLabel, encodeCustomEmojis, knownTokens } from '../emoji/custom'
 import { EmojiGlyph } from '../emoji/EmojiGlyph'
@@ -83,8 +84,9 @@ export const MessageItem = memo(function MessageItem({
   const own = m.author_id !== null && m.author_id === selfId
   const local = !!m.sendState
   const users = useRealtime((s) => s.users)
+  const roles = useRealtime((s) => s.roles)
   const name = m.kind === 'default' ? authorName(m, users) : t('chat.system')
-  const mentioned = !own && (m.mentions_everyone || (selfId !== null && m.mentions.includes(selfId)))
+  const mentioned = !own && (m.mentions_everyone || mentionsUser(m, selfId, selfId ? users[selfId]?.role_ids : undefined))
   // Dice rolls of the Pen & Paper app: drawn from their data, never edited.
   const roll = m.app?.id === PNP_APP ? asRoll(m.app.data) : null
 
@@ -252,7 +254,7 @@ export const MessageItem = memo(function MessageItem({
           message={
             <>
               <span className="block">{t('chat.deleteText')}</span>
-              <span className="mt-2 block rounded bg-surface-2 p-2 text-text">{markdownToText(m.content, (id) => resolveMention(id)?.name ?? id).slice(0, 300)}</span>
+              <span className="mt-2 block rounded bg-surface-2 p-2 text-text">{markdownToText(m.content, (id) => resolveMention(id)?.name ?? id, (id) => roleName(roles[id])).slice(0, 300)}</span>
               <span className="mt-2 block text-xs">{t('chat.deleteShift')}</span>
             </>
           }
@@ -303,6 +305,7 @@ function ReplyPreview({ id, lookup, onJump }: { id: string; lookup: (id: string)
   const query = useQuery({ queryKey: ['message', id], queryFn: () => getMessage(id), enabled: !known, staleTime: 60_000, retry: false })
   const target = known ?? query.data
   const users = useRealtime((s) => s.users)
+  const roles = useRealtime((s) => s.roles)
   const author = target?.author_id ? users[target.author_id] : undefined
   if (!target) {
     return (
@@ -312,7 +315,7 @@ function ReplyPreview({ id, lookup, onJump }: { id: string; lookup: (id: string)
       </p>
     )
   }
-  const text = markdownToText(target.content, (uid) => displayName(users[uid])) || (target.attachments.length > 0 ? t('chat.attachmentOnly') : '')
+  const text = markdownToText(target.content, (uid) => displayName(users[uid]), (rid) => roleName(roles[rid])) || (target.attachments.length > 0 ? t('chat.attachmentOnly') : '')
   const name = authorName(target, users)
   return (
     <button type="button" onClick={() => onJump(id)} className="flex max-w-full items-center gap-1.5 text-left text-xs text-muted hover:text-text" aria-label={t('chat.jumpToReply', { name })}>

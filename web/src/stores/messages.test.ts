@@ -11,6 +11,7 @@ function msg(id: string, created: string, over: Partial<LocalMessage> = {}): Loc
     content: id,
     reply_to_id: null,
     mentions_everyone: false,
+    mention_roles: [],
     mentions: [],
     attachments: [],
     embeds: [],

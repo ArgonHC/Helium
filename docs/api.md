@@ -462,7 +462,7 @@ joined).
 | GET | `/api/dms/{id}/pins`, `/api/dms/{id}/media` | Same as for channels |
 
 MessageView: `{id, channel_id | dm_id, author_id, webhook_id?, author_name?,
-kind: default|system|call, content, reply_to_id, mentions_everyone, mentions: [user_id], attachments:
+kind: default|system|call, content, reply_to_id, mentions_everyone, mentions: [user_id], mention_roles: [role_id], attachments:
 [{id, name, mime_type, size, width?, height?, url}], embeds: [{url, title,
 description, site_name, image_url}], reactions: [{emoji, user_ids}],
 reply_count, pinned_at, pinned_by, created_at, edited_at, nonce?, app?}`.
@@ -482,9 +482,15 @@ publish `dm.read` to the other participant.
 
 Content rules: up to 4000 characters of Markdown (rendered and sanitised by
 the client), control characters are removed. Mentions are written as
-`<@user-id>`; `@everyone` requires MENTION_EVERYONE. Mentions inside code
+`<@user-id>`; `@everyone` requires MENTION_EVERYONE. Roles are mentioned as
+`<@&role-id>`: roles with `mentionable` by every sender, other roles only with
+MENTION_EVERYONE; `mention_roles` lists the roles a message really mentions
+(none in direct messages and in copies of another server's channel). Members
+of these roles who can see the channel count as mentioned (mention counter,
+Web Push), except the author; clients highlight the message for them. Edits
+update `mentions` and `mention_roles` but notify nobody. Mentions inside code
 spans or blocks are ignored. Sending needs SEND_MESSAGES (and ATTACH_FILES for
-attachments); slow mode applies unless the sender has MANAGE_MESSAGES
+attachments); slow mode applies unless the sender has BYPASS_CHANNEL_LIMITS
 (`429 slowmode` with `retry_after`). Messages are rate limited per user.
 Reactions are single Unicode emojis (pictographs with optional skin tone,
 keycaps, flags and ZWJ sequences) or custom emojis written as `c:<emoji-id>`
@@ -497,7 +503,7 @@ limited per user.
 Link previews are added asynchronously (`message.updated`) when
 `link_previews.enabled` is on and the sender has EMBED_LINKS; URLs in angle
 brackets (`<https://…>`) are not previewed. Offline recipients of DMs and
-mentions receive a Web Push notification, and so do offline channel members
+mentions (also through a role) receive a Web Push notification, and so do offline channel members
 whose notification level for the channel is `all` (kind `message`).
 
 ### Notification settings
@@ -508,9 +514,10 @@ whose notification level for the channel is `all` (kind `message`).
 | PUT | `/api/dms/{id}/notifications` | `{muted, muted_until?}` | NotificationOverride |
 
 NotificationOverride is `{channel_id \| dm_id, level, muted, muted_until}`.
-`level` decides which messages of a channel notify: `default` (direct
-mentions and `@everyone` in the app, direct mentions as Web Push), `all`
-(every message), `mentions` (direct mentions only) or `none`. `muted` silences the conversation
+`level` decides which messages of a channel notify: `default` (mentions of
+the user or their roles and `@everyone` in the app, mentions as Web Push), `all`
+(every message), `mentions` (mentions of the user or their roles, no
+`@everyone`) or `none`. `muted` silences the conversation
 until `muted_until` (an RFC 3339 time in the future) or, without it, until the
 user unmutes it. The default setting (`level: default`, not muted) removes the
 override. Both calls need access to the conversation and publish
@@ -619,8 +626,9 @@ stored as SHA-256 hashes and shown once; bot tokens start with `hlmb_`.
 | POST | `/api/webhooks/{id}/{token}[?wait=true]` | `{content}` or `{text}` (Slack style), optional `username` (1-32 characters, replaces the webhook's name) → 204, or `200 MessageView` with `wait=true`. No bearer token; 404 for an unknown webhook or a wrong token, 30 messages per minute per webhook |
 
 Webhook messages have `author_id: null`, `webhook_id` and `author_name`.
-They may mention users (`<@user_id>`, who are notified as usual) but not
-everyone, and the word filter does not apply. They post only into text
+They may mention users (`<@user_id>`, who are notified as usual) and roles
+that allow mentions (`<@&role_id>`) but not everyone, and the word filter does
+not apply. They post only into text
 channels.
 
 Bot accounts are users with `is_bot: true` in the directory and in

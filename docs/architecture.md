@@ -918,7 +918,7 @@ Permissions are bits in a 64-bit integer:
 | 13 | `MOVE_MEMBERS` | ✓ | ✓ | | |
 | 14 | `MANAGE_MESSAGES` | ✓ | ✓ | | |
 | 15 | `PRIORITY_SPEAKER` | ✓ | ✓ | | |
-| 16 | `BYPASS_CHANNEL_LIMITS` (full channels, passwords) | ✓ | ✓ | | |
+| 16 | `BYPASS_CHANNEL_LIMITS` (full channels, passwords, slow mode) | ✓ | ✓ | | |
 | 17 | `VIEW_CHANNEL` | ✓ | ✓ | ✓ | ✓ |
 | 18 | `CONNECT` | ✓ | ✓ | ✓ | ✓ |
 | 19 | `SPEAK` | ✓ | ✓ | ✓ | ✓ |
@@ -928,7 +928,7 @@ Permissions are bits in a 64-bit integer:
 | 23 | `SEND_MESSAGES` | ✓ | ✓ | ✓ | ✓ |
 | 24 | `ATTACH_FILES` | ✓ | ✓ | ✓ | |
 | 25 | `EMBED_LINKS` | ✓ | ✓ | ✓ | |
-| 26 | `MENTION_EVERYONE` | ✓ | ✓ | | |
+| 26 | `MENTION_EVERYONE` (also roles that do not allow mentions) | ✓ | ✓ | | |
 | 27 | `CREATE_TEMP_CHANNELS` | ✓ | ✓ | ✓ | |
 | 28 | `DIRECT_MESSAGES` | ✓ | ✓ | ✓ | |
 | 29 | `P2P_CALLS` | ✓ | ✓ | ✓ | |
@@ -1166,7 +1166,7 @@ erDiagram
 | `invites`, `invite_uses` | Invite links with expiry, use limits and roles |
 | `channels`, `channel_permission_overwrites` | Category/voice/text tree with audio settings, limits, passwords, temporary/AFK flags |
 | `dm_conversations`, `calls` | Direct messages and P2P call history |
-| `messages`, `message_mentions`, `message_attachments` | Chat with full-text index (`search_vector`) |
+| `messages`, `message_mentions`, `message_attachments` | Chat with full-text index (`search_vector`); `messages.mention_roles` holds mentioned roles |
 | `message_reactions`, `custom_emojis` | Emoji reactions and the server's own emojis |
 | `events`, `event_rsvps` | Scheduled events with answers and reminder state |
 | `link_previews`, `message_link_previews` | Cached, proxied OpenGraph data |
