@@ -18,10 +18,17 @@ import (
 
 // Config is the complete runtime configuration of "helium serve".
 type Config struct {
-	Domain         string
-	PublicURL      string // https://domain[:port], used for WebAuthn and OIDC redirects
-	PublicIP       netip.Addr
-	HTTPAddr       string
+	Domain string
+	// EnvDomain is HELIUM_DOMAIN; Domain differs from it after a domain
+	// change in the admin panel (see SetDomain).
+	EnvDomain string
+	PublicURL string // https://domain[:port], used for WebAuthn and OIDC redirects
+	PublicIP  netip.Addr
+	HTTPAddr  string
+	// InternalAddr serves the TLS certificates to the reverse proxy
+	// (GET /internal/tls/certificate); empty disables the listener. It must
+	// only be reachable inside the stack.
+	InternalAddr   string
 	LogLevel       slog.Level
 	TrustedProxies []netip.Prefix
 
@@ -51,6 +58,8 @@ type Config struct {
 
 	OIDC OIDCConfig
 
+	TLS TLSConfig
+
 	SMTPURL  string
 	SMTPFrom string
 
@@ -68,6 +77,37 @@ type OIDCConfig struct {
 	ClientSecret    string
 	AutoCreateUsers bool
 	AdminGroup      string
+}
+
+// TLSConfig configures the certificates the server manages for Caddy.
+type TLSConfig struct {
+	// Mode (auto, acme or internal) picks the certificate source until an
+	// administrator chooses one in the admin panel.
+	Mode          string
+	ACMEDirectory string
+	ACMEEmail     string
+	// ProxyHTTPAddr is the reverse proxy's plain HTTP address inside the
+	// stack; challenge requests are tested through it before Let's Encrypt
+	// is asked. Empty skips the test.
+	ProxyHTTPAddr string
+}
+
+// SetDomain switches the configuration to another domain (a domain change
+// made in the admin panel). The port of PublicURL is kept.
+func (c *Config) SetDomain(domain string) {
+	port := ""
+	if u, err := url.Parse(c.PublicURL); err == nil {
+		port = u.Port()
+	}
+	host := domain
+	if ip, err := netip.ParseAddr(domain); err == nil && ip.Is6() {
+		host = "[" + domain + "]"
+	}
+	c.Domain = domain
+	c.PublicURL = "https://" + host
+	if port != "" && port != "443" {
+		c.PublicURL += ":" + port
+	}
 }
 
 // RedirectURL is the OIDC callback URL that must be registered at the IdP.
@@ -201,6 +241,7 @@ func Load() (*Config, error) {
 	if c.Domain != "" && (strings.ContainsAny(c.Domain, "/:@ ") || len(c.Domain) > 253) {
 		l.fail("HELIUM_DOMAIN must be a bare host name or IP address")
 	}
+	c.EnvDomain = c.Domain
 	httpsPort := l.integer("HELIUM_HTTPS_PORT", 443, 1, 65535)
 	c.PublicURL = l.str("HELIUM_PUBLIC_URL", "")
 	if c.PublicURL == "" {
@@ -227,6 +268,37 @@ func Load() (*Config, error) {
 	c.HTTPAddr = l.str("HELIUM_HTTP_ADDR", ":8080")
 	if _, _, err := net.SplitHostPort(c.HTTPAddr); err != nil {
 		l.fail("HELIUM_HTTP_ADDR: %v", err)
+	}
+	c.InternalAddr = l.str("HELIUM_INTERNAL_ADDR", "")
+	switch c.InternalAddr {
+	case "off":
+		c.InternalAddr = ""
+	case "":
+		// Same interface as the API, port 8081.
+		if host, _, err := net.SplitHostPort(c.HTTPAddr); err == nil {
+			c.InternalAddr = net.JoinHostPort(host, "8081")
+		}
+	default:
+		if _, _, err := net.SplitHostPort(c.InternalAddr); err != nil {
+			l.fail("HELIUM_INTERNAL_ADDR: %v", err)
+		}
+	}
+	c.TLS = TLSConfig{
+		Mode:          strings.ToLower(l.str("HELIUM_TLS_MODE", "auto")),
+		ACMEDirectory: l.str("HELIUM_ACME_CA", "https://acme-v02.api.letsencrypt.org/directory"),
+		ACMEEmail:     l.str("LETSENCRYPT_EMAIL", ""),
+		ProxyHTTPAddr: l.str("HELIUM_PROXY_HTTP_ADDR", "caddy:80"),
+	}
+	switch c.TLS.Mode {
+	case "auto", "acme", "internal":
+	default:
+		l.fail("HELIUM_TLS_MODE must be auto, acme or internal")
+	}
+	if u, err := url.Parse(c.TLS.ACMEDirectory); err != nil || u.Scheme != "https" || u.Host == "" {
+		l.fail("HELIUM_ACME_CA must be an https URL")
+	}
+	if c.TLS.ProxyHTTPAddr == "off" {
+		c.TLS.ProxyHTTPAddr = ""
 	}
 	lvl, err := ParseLogLevel(l.str("HELIUM_LOG_LEVEL", "info"))
 	if err != nil {

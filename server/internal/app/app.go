@@ -23,6 +23,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
 	"github.com/ArgonHC/Helium/server/internal/backups"
+	"github.com/ArgonHC/Helium/server/internal/certs"
 	"github.com/ArgonHC/Helium/server/internal/channels"
 	"github.com/ArgonHC/Helium/server/internal/chat"
 	"github.com/ArgonHC/Helium/server/internal/config"
@@ -65,6 +66,8 @@ type App struct {
 	Schedule *backups.Scheduler
 	// Federation connects this server with other Helium servers.
 	Federation *federation.Service
+	// Certs manages the HTTPS certificates Caddy serves.
+	Certs *certs.Manager
 
 	// Real-time services, created by InitRealtime.
 	Channels *channels.Service
@@ -88,6 +91,19 @@ type App struct {
 
 	apiOnce sync.Once
 	apiInst *httpapi.API
+	restart chan struct{}
+}
+
+// ErrRestart is returned by Serve after a domain change: the process must
+// start again to use the new domain everywhere.
+var ErrRestart = errors.New("app: restart requested")
+
+// RequestRestart makes Serve shut down gracefully and return ErrRestart.
+func (a *App) RequestRestart() {
+	select {
+	case a.restart <- struct{}{}:
+	default:
+	}
 }
 
 // New connects to PostgreSQL and Redis and creates all services.
@@ -102,13 +118,18 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		pool.Close()
 		return nil, err
 	}
-	a := &App{Config: cfg, Log: log, Pool: pool, Redis: rc}
+	a := &App{Config: cfg, Log: log, Pool: pool, Redis: rc, restart: make(chan struct{}, 1)}
 	a.Store = store.New(pool)
 	a.Settings = settings.New(a.Store, settings.Limits{MaxUploadBytes: int64(cfg.UploadMaxMB) << 20})
 	a.Audit = audit.New(a.Store, log)
 	a.Limiter = ratelimit.New(rc)
 
 	if err := a.bootstrapSettings(ctx); err != nil {
+		a.Close()
+		return nil, err
+	}
+
+	if err := a.initDomain(ctx); err != nil {
 		a.Close()
 		return nil, err
 	}
@@ -164,6 +185,31 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		},
 	})
 	return a, nil
+}
+
+// initDomain applies a domain change made in the admin panel and creates
+// the certificate manager. It runs before every service that uses the
+// public URL.
+func (a *App) initDomain(ctx context.Context) error {
+	cfg := a.Config
+	if cfg.EnvDomain == "" {
+		cfg.EnvDomain = cfg.Domain
+	}
+	domain, previous, err := certs.EffectiveDomain(ctx, a.Store, cfg.EnvDomain)
+	if err != nil {
+		return fmt.Errorf("load domain: %w", err)
+	}
+	if domain != cfg.Domain {
+		cfg.SetDomain(domain)
+		a.Log.Info("using the domain set in the admin panel", "domain", domain, "helium_domain", cfg.EnvDomain)
+	}
+	a.Certs, err = certs.New(certs.Options{
+		Store: a.Store, Audit: a.Audit, Log: a.Log, RootKey: cfg.EncryptionKey,
+		Domain: cfg.Domain, PreviousDomain: previous, PublicURL: cfg.PublicURL, PublicIP: cfg.PublicIP,
+		EnvMode: cfg.TLS.Mode, ACMEDirectory: cfg.TLS.ACMEDirectory, ACMEEmail: cfg.TLS.ACMEEmail,
+		ProxyHTTPAddr: cfg.TLS.ProxyHTTPAddr, UserAgent: "Helium/" + version.Version,
+	})
+	return err
 }
 
 // bootstrapSettings copies installer choices from the environment into the
@@ -225,7 +271,7 @@ func (a *App) api() *httpapi.API {
 			Settings: a.Settings, Audit: a.Audit, Updates: a.Updates, Limiter: a.Limiter, Log: a.Log, Started: time.Now(),
 			Channels: a.Channels, Chat: a.Chat, Files: a.Files, Hub: a.Hub, Push: a.Push, SFU: a.SFU, TURN: a.TURN,
 			Backups: a.Backups, Schedule: a.Schedule, Apps: a.Apps, Raid: a.Raid, Federation: a.Federation, WoW: a.WoW, Sounds: a.Sounds,
-			Podcaster: a.Podcaster, SharedChannels: a.SharedChannels, PnP: a.PnP,
+			Podcaster: a.Podcaster, SharedChannels: a.SharedChannels, PnP: a.PnP, Certs: a.Certs, Restart: a.RequestRestart,
 		}
 	})
 	return a.apiInst
@@ -271,6 +317,11 @@ func (a *App) Serve(ctx context.Context) error {
 		RecordingRetention: a.Podcaster.PurgeExpired,
 	}
 	w.Start(wctx, &wg)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		a.Certs.Run(wctx)
+	}()
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -281,16 +332,40 @@ func (a *App) Serve(ctx context.Context) error {
 		close(errCh)
 	}()
 
+	// The internal listener serves the certificates to Caddy; it is not
+	// published and Caddy never proxies to it.
+	var internal *http.Server
+	if a.Config.InternalAddr != "" {
+		internal = &http.Server{
+			Addr: a.Config.InternalAddr, Handler: a.Certs.InternalHandler(),
+			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second,
+			IdleTimeout: 120 * time.Second, MaxHeaderBytes: 16 << 10,
+			ErrorLog: slog.NewLogLogger(a.Log.Handler(), slog.LevelWarn),
+		}
+		go func() {
+			a.Log.Info("internal listener for the reverse proxy", "addr", internal.Addr)
+			if err := internal.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				a.Log.Error("internal listener failed", "error", err)
+			}
+		}()
+	}
+
 	var serveErr error
 	select {
 	case <-ctx.Done():
 	case serveErr = <-errCh:
+	case <-a.restart:
+		a.Log.Info("restarting for the new domain")
+		serveErr = ErrRestart
 	}
 	a.Log.Info("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		a.Log.Warn("graceful shutdown incomplete", "error", err)
+	}
+	if internal != nil {
+		_ = internal.Shutdown(shutdownCtx)
 	}
 	a.Hub.Shutdown()
 	stopWorkers()

@@ -22,6 +22,7 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/apperr"
 	"github.com/ArgonHC/Helium/server/internal/audit"
 	"github.com/ArgonHC/Helium/server/internal/auth"
+	"github.com/ArgonHC/Helium/server/internal/certs"
 	"github.com/ArgonHC/Helium/server/internal/config"
 	"github.com/ArgonHC/Helium/server/internal/db"
 	"github.com/ArgonHC/Helium/server/internal/store"
@@ -44,6 +45,8 @@ Commands:
   migrate down N                 roll back N migrations
   migrate version                print the current schema version
   healthcheck                    exit 0 if the local server is healthy
+  domain                         print the domain in use (HELIUM_DOMAIN or the
+                                 domain set in the admin panel)
   admin create --username U [--email E] [--display-name N] [--role R] --password-stdin
                                  create a user (exit code 3 if it exists)
   admin reset-password --username U --password-stdin
@@ -73,6 +76,8 @@ func run(args []string) int {
 		return cmdMigrate(args[1:])
 	case "healthcheck":
 		return cmdHealthcheck()
+	case "domain":
+		return cmdDomain()
 	case "admin":
 		return cmdAdmin(args[1:])
 	case "audit":
@@ -113,11 +118,52 @@ func cmdServe() int {
 		log.Error("startup failed", "error", err)
 		return exitError
 	}
-	defer a.Close()
-	if err := a.Serve(ctx); err != nil {
+	err = a.Serve(ctx)
+	a.Close()
+	if errors.Is(err, app.ErrRestart) {
+		// A domain change: start again in place (same process id, so
+		// Docker and systemd keep supervising it).
+		stop()
+		log.Info("restarting")
+		if err := reexec(); err != nil {
+			log.Error("restart failed, exiting so that the supervisor restarts the server", "error", err)
+			return exitError
+		}
+	}
+	if err != nil {
 		log.Error("server failed", "error", err)
 		return exitError
 	}
+	return exitOK
+}
+
+// ---------------------------------------------------------------------------
+// domain
+// ---------------------------------------------------------------------------
+
+// cmdDomain prints the domain the server uses; scripts/update.sh copies it
+// into .env after a domain change in the admin panel.
+func cmdDomain() int {
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("HELIUM_DOMAIN")))
+	if env == "" {
+		return fail("HELIUM_DOMAIN is not set")
+	}
+	url, err := config.DatabaseURLFromEnv()
+	if err != nil {
+		return fail("%v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	pool, err := db.Open(ctx, url, 2)
+	if err != nil {
+		return fail("%v", err)
+	}
+	defer pool.Close()
+	domain, _, err := certs.EffectiveDomain(ctx, store.New(pool), env)
+	if err != nil {
+		return fail("%v", err)
+	}
+	fmt.Println(domain)
 	return exitOK
 }
 

@@ -288,19 +288,34 @@ check_migrations() {
 
 # End-to-end health check through Caddy: https://<domain>/api/health,
 # resolved to the local host so that it works before DNS propagation too.
+# The certificate is not checked: it may be self-signed, uploaded, or still
+# being requested from Let's Encrypt (the server serves a temporary
+# self-signed one until then).
 http_health_check() {
-	local domain port url insecure=()
+	local domain port url
 	domain="$(env_get HELIUM_DOMAIN)"
 	port="$(env_get HELIUM_HTTPS_PORT 443)"
-	url="https://${domain}:${port}/api/health"
-	if is_local_name "$domain" || [[ "$(env_get HELIUM_TLS_MODE auto)" == "internal" ]]; then
-		insecure=(--insecure)
-	fi
 	if is_ip_literal "$domain"; then
-		curl -fsS --max-time 10 "${insecure[@]}" "$url" >/dev/null
+		url="https://${domain}:${port}/api/health"
+		curl -fsS --max-time 10 --insecure "$url" >/dev/null
 	else
-		curl -fsS --max-time 10 "${insecure[@]}" --resolve "${domain}:${port}:127.0.0.1" "$url" >/dev/null
+		url="https://${domain}:${port}/api/health"
+		curl -fsS --max-time 10 --insecure --resolve "${domain}:${port}:127.0.0.1" "$url" >/dev/null
 	fi
+}
+
+# sync_domain_env writes a domain changed in Admin > Domain & certificate
+# into .env (HELIUM_DOMAIN), so that the health checks, coturn and the
+# messages of these scripts use it. Versions before 0.5.0 have no
+# "helium domain" command; then nothing changes.
+sync_domain_env() {
+	local current effective
+	current="$(env_get HELIUM_DOMAIN)"
+	effective="$(compose exec -T server /usr/local/bin/helium domain 2>/dev/null | tr -d '\r' | tail -n 1)" || return 0
+	[[ -n "$effective" && "$effective" != "$current" ]] || return 0
+	[[ "$effective" =~ ^[a-z0-9.-]+$ ]] || return 0
+	env_set HELIUM_DOMAIN "$effective"
+	log_info "HELIUM_DOMAIN in .env set to ${effective} (changed in the admin panel)."
 }
 
 # wait_http_healthy TIMEOUT_SECONDS

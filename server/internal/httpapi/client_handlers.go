@@ -18,6 +18,9 @@ func (a *API) clientInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"app":         "helium",
 		"server_name": a.Settings.String(r.Context(), settings.ServerName, "Helium"),
+		// The current address; differs from the one the app used after a
+		// domain change.
+		"url": a.Config.PublicURL,
 	})
 }
 

@@ -63,18 +63,15 @@ jobs:
           cp .env.example .env
           docker compose config --quiet
           COMPOSE_PROFILES=clamav docker compose config --services
-      - name: caddy validate (Let's Encrypt mode)
+      - name: caddy validate
         run: |
-          docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            -e HELIUM_DOMAIN=chat.example.com -e HELIUM_UPLOAD_MAX_MB=100 \
-            -e HELIUM_CADDY_ACME_OPTIONS="email admin@example.com" -e HELIUM_CADDY_TLS="" \
-            caddy:2.11-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-      - name: caddy validate (internal CA mode)
-        run: |
-          docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            -e HELIUM_DOMAIN=localhost -e HELIUM_UPLOAD_MAX_MB=100 \
-            -e HELIUM_CADDY_ACME_OPTIONS="local_certs" -e HELIUM_CADDY_TLS="tls internal" \
-            caddy:2.11-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          for suffix in "" ":8443"; do
+            docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+              -e HELIUM_UPLOAD_MAX_MB=100 -e HELIUM_CADDY_HTTPS_PORT_SUFFIX="$suffix" \
+              caddy:2.11-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          done
+      - name: caddy entrypoint
+        run: sh -n deploy/caddy/entrypoint.sh
 
   migrations:
     name: Database migrations

@@ -112,6 +112,10 @@ func (a *API) authConfig(w http.ResponseWriter, r *http.Request) {
 		"password_min_length": a.Settings.Int(ctx, settings.PasswordMinLength, auth.MinPasswordLength),
 		"oidc":                nil,
 	}
+	if moved := a.movedTo(r); moved != "" {
+		// Opened on the domain from before a domain change.
+		resp["moved_to"] = moved
+	}
 	if a.OIDC != nil {
 		resp["oidc"] = map[string]any{"name": a.OIDC.ProviderName(), "auto_create": a.OIDC.AutoCreate()}
 	}

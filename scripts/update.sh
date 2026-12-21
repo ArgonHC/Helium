@@ -155,7 +155,7 @@ rollback() {
 		compose up -d --no-build --remove-orphans
 	fi
 
-	if wait_healthy server 240 && wait_http_healthy 120; then
+	if wait_healthy server 240 && { sync_domain_env || true; } && wait_http_healthy 120; then
 		log_ok "Rollback completed. Helium is running $(local_version) (${prev_commit:0:12})."
 		return 0
 	fi
@@ -322,7 +322,7 @@ main() {
 		log_info "Waiting for Helium to become healthy..."
 		if ! wait_healthy server 300 || ! check_migrations; then
 			failed=1
-		elif ! wait_http_healthy 120; then
+		elif ! { sync_domain_env || true; } || ! wait_http_healthy 120; then
 			log_error "https://$(env_get HELIUM_DOMAIN)/api/health is not reachable through Caddy."
 			failed=1
 		fi
