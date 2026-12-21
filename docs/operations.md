@@ -1,8 +1,9 @@
 # Operations guide
 
 This guide covers running a Helium server after the
-[installation](../README.md#installation): configuration, firewall setup,
-backups, the administration CLI and troubleshooting.
+[installation](../README.md#quick-start): configuration, firewall setup,
+backups, the administration CLI and troubleshooting. Step-by-step guides for
+administrators and members are in the [wiki](https://github.com/ArgonHC/Helium/wiki).
 
 - [Configuration](#configuration)
 - [Firewall](#firewall)
