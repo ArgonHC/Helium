@@ -6,12 +6,32 @@ The full notes, with upgrade instructions and downloads, are on the
 
 | Version | Date | Highlights |
 |---|---|---|
+| [0.5.0](https://github.com/ArgonHC/Helium/releases/tag/v0.5.0) | 2026-12-21 | Domain and HTTPS certificates in the admin panel (Let's Encrypt, self-signed, own certificate, domain change); own server icon and dashboard banners; Pen & Paper app; role mentions; this wiki |
 | [0.4.0](https://github.com/ArgonHC/Helium/releases/tag/v0.4.0) | 2026-12-20 | Apps for Android, iOS, Windows and macOS; shared channels between servers; private channels and clearer channel permissions; security fix for channel reordering |
 | [0.3.0](https://github.com/ArgonHC/Helium/releases/tag/v0.3.0) | 2026-12-20 | Apps: Raid Voices, WoW Forever, Soundboard, Podcaster; federation between Helium servers |
 | [0.2.0](https://github.com/ArgonHC/Helium/releases/tag/v0.2.0) | 2026-12-18 | Threads, pins, media gallery, read receipts; custom emojis, timeouts, word filter, events; muting, notification levels, quiet hours; prebuilt images, automatic backups with off-site copies, status overview, Prometheus metrics, webhooks and bots |
 | [0.1.3](https://github.com/ArgonHC/Helium/releases/tag/v0.1.3) | 2026-12-17 | Dashboard button, emoji picker, message reactions, social links on profiles |
 | [0.1.1](https://github.com/ArgonHC/Helium/releases/tag/v0.1.1) | 2026-12-17 | Quick switcher, home dashboard, keyboard shortcuts, member list search |
 | [0.1.0](https://github.com/ArgonHC/Helium/releases/tag/v0.1.0) | 2026-12-17 | First public release |
+
+## 0.5.0
+
+- **Domain and HTTPS certificates** in the admin panel: get a Let's Encrypt
+  certificate with live progress, create a self-signed one or import your
+  own, and move the server to a new domain in one step. Helium now obtains
+  and renews certificates itself; Caddy fetches them from the server. See
+  [Domain and HTTPS](Domain-and-HTTPS).
+- **Branding**: own server icon (sidebar, sign-in page, favicon) and a banner
+  slider on the dashboard.
+- **Pen & Paper** app: server-side dice rolls with `/roll`, D&D 5e character
+  sheets, game table with initiative and a battle map, secret rolls.
+- **Role mentions** (`@Raid Leads`) notify the members of the role;
+  *Bypass channel limits* now also skips slow mode.
+- The new [wiki](Home) and aligned divider lines in the sidebar.
+- Upgrade: port 80 must stay reachable for Let's Encrypt (TLS-ALPN on
+  port 443 is no longer used); update with `scripts/update.sh` so the new
+  `Caddyfile` is used.
+- Database migrations 000018-000021.
 
 ## 0.4.0
 
