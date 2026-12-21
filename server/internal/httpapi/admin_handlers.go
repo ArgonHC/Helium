@@ -929,6 +929,21 @@ func (a *API) adminUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		diff[k] = map[string]json.RawMessage{"from": before[k], "to": v}
 	}
 	a.Audit.Log(ctx, audit.Event{Action: "settings.updated", TargetType: "settings", Metadata: map[string]any{"changes": diff}})
+	serverChanged, bannersChanged := false, false
+	for k := range changes {
+		switch {
+		case strings.HasPrefix(k, "server."):
+			serverChanged = true
+		case k == settings.DashboardBannerInterval:
+			bannersChanged = true
+		}
+	}
+	if serverChanged {
+		a.Hub.ServerChanged(ctx)
+	}
+	if bannersChanged {
+		a.Hub.BannersChanged(ctx)
+	}
 	after, err := a.Settings.Editable(ctx)
 	if err != nil {
 		a.fail(w, r, err)

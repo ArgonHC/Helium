@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LanguageSwitcher } from '../../components/LanguageSwitcher'
+import { useFavicon } from '../../app/favicon'
+import { ServerIcon } from '../../components/ServerIcon'
 import { Logo } from '../../components/ui'
 import { changeServer, inAppShell } from '../../native'
 import { useAuthConfig } from './useAuthConfig'
@@ -9,11 +11,13 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
   const { t } = useTranslation()
   const config = useAuthConfig()
   const serverName = config.data?.server_name ?? 'Helium'
+  const icon = config.data?.server_icon_url ?? null
+  useFavicon(icon)
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-4 py-10">
       <main className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center gap-3 text-center">
-          <Logo size={64} className="drop-shadow-lg drop-shadow-accent/40" />
+          <ServerIcon url={icon} size={64} className="drop-shadow-lg drop-shadow-accent/40" />
           <div>
             <p className="text-sm text-muted">{serverName}</p>
             <h1 className="text-2xl font-semibold">{title}</h1>

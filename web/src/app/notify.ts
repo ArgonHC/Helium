@@ -27,6 +27,11 @@ function trimBody(text: string): string {
   return text.length > BODY_MAX ? `${text.slice(0, BODY_MAX - 1)}…` : text
 }
 
+/** The server icon when the server has one, else the Helium app icon. */
+function notificationIcon(): string {
+  return useRealtime.getState().server?.icon_url ?? '/icons/icon-192.png'
+}
+
 async function showDesktopNotification(msg: MessageView): Promise<void> {
   if (!nativeNotifications && (typeof Notification === 'undefined' || Notification.permission !== 'granted')) return
   const rt = useRealtime.getState()
@@ -41,7 +46,7 @@ async function showDesktopNotification(msg: MessageView): Promise<void> {
   const options: NotificationOptions = {
     body: trimBody(body),
     tag: conversationOf(msg) ?? msg.id,
-    icon: '/icons/icon-192.png',
+    icon: notificationIcon(),
     badge: '/icons/badge-96.png',
     data: { url: path, kind: 'message' },
   }
@@ -127,7 +132,7 @@ export function announceEvent(ev: EventView): void {
   const options: NotificationOptions = {
     body,
     tag: `event:${ev.id}`,
-    icon: '/icons/icon-192.png',
+    icon: notificationIcon(),
     badge: '/icons/badge-96.png',
     data: { url: path, kind: 'event' },
   }

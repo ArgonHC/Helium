@@ -299,3 +299,68 @@ func TestMakeEmoji(t *testing.T) {
 		t.Fatal("garbage accepted")
 	}
 }
+
+func TestMakeServerIcon(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, testImage(1024, 512)); err != nil {
+		t.Fatal(err)
+	}
+	out, err := makeServerIcon(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(out))
+	if err != nil || format != "webp" || cfg.Width != serverIconSize || cfg.Height != serverIconSize/2 {
+		t.Fatalf("icon: %v %s %+v", err, format, cfg)
+	}
+	if _, err := makeServerIcon([]byte("<svg></svg>")); err == nil {
+		t.Fatal("SVG accepted")
+	}
+}
+
+func TestMakeBanner(t *testing.T) {
+	// Small banners keep their format.
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, testImage(1500, 500)); err != nil {
+		t.Fatal(err)
+	}
+	out, mime, ext, err := makeBanner("image/png", buf.Bytes())
+	if err != nil || mime != "image/png" || ext != "png" {
+		t.Fatalf("small banner: %v %s %s", err, mime, ext)
+	}
+	if cfg, err := png.DecodeConfig(bytes.NewReader(out)); err != nil || cfg.Width != 1500 {
+		t.Fatalf("small banner changed: %v %+v", err, cfg)
+	}
+
+	// Large opaque banners become a JPEG that fits 2400x1200.
+	buf.Reset()
+	if err := png.Encode(&buf, testImage(4800, 1200)); err != nil {
+		t.Fatal(err)
+	}
+	out, mime, ext, err = makeBanner("image/png", buf.Bytes())
+	if err != nil || mime != "image/jpeg" || ext != "jpg" {
+		t.Fatalf("large banner: %v %s %s", err, mime, ext)
+	}
+	if cfg, err := jpeg.DecodeConfig(bytes.NewReader(out)); err != nil || cfg.Width != bannerMaxWidth || cfg.Height != 600 {
+		t.Fatalf("large banner size: %v %+v", err, cfg)
+	}
+
+	// Large transparent banners stay transparent (WebP).
+	img := image.NewNRGBA(image.Rect(0, 0, 3000, 1000))
+	img.Set(10, 10, color.NRGBA{255, 0, 0, 255})
+	buf.Reset()
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	out, mime, _, err = makeBanner("image/png", buf.Bytes())
+	if err != nil || mime != "image/webp" {
+		t.Fatalf("transparent banner: %v %s", err, mime)
+	}
+	if cfg, format, err := image.DecodeConfig(bytes.NewReader(out)); err != nil || format != "webp" || cfg.Width != bannerMaxWidth || cfg.Height != 800 {
+		t.Fatalf("transparent banner size: %v %s %+v", err, format, cfg)
+	}
+
+	if _, _, _, err := makeBanner("application/pdf", []byte("%PDF-1.7")); err == nil {
+		t.Fatal("PDF accepted")
+	}
+}

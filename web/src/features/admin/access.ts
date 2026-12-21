@@ -12,6 +12,7 @@ export type AdminSection =
   | 'channels'
   | 'invites'
   | 'emojis'
+  | 'branding'
   | 'apps'
   | 'recordings'
   | 'integrations'
@@ -43,6 +44,7 @@ export const ADMIN_SECTIONS: AdminSectionInfo[] = [
   { id: 'channels', icon: 'hash', anyOf: [Permission.ManageRoles] },
   { id: 'invites', icon: 'ticket', anyOf: [Permission.ManageInvites] },
   { id: 'emojis', icon: 'smile', anyOf: [Permission.ManageServer] },
+  { id: 'branding', icon: 'palette', anyOf: [Permission.ManageServer] },
   { id: 'apps', icon: 'puzzle', anyOf: [Permission.ManageServer] },
   { id: 'recordings', icon: 'record', anyOf: [], app: { id: 'podcaster', perm: 'recordings' } },
   { id: 'integrations', icon: 'plug', anyOf: [Permission.ManageServer] },

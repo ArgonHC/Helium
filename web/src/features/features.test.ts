@@ -4,6 +4,7 @@ import { decideNotification, inQuietHours, isMuted, zonedClock, type NotifyConte
 import { fromDateTimeLocal, parseColor, roleColor, toDateTimeLocal } from '../lib/format'
 import { parseList, SETTING_GROUPS, settingId, settingsDiff } from './admin/serverSettings'
 import { computeMove, computeStep, dropParent } from './channels/tree'
+import { bannerTarget, validBannerLink, wrapIndex } from './home/banners'
 import { buildRows, GROUP_GAP_MS, seenMessageId } from './chat/grouping'
 import { applyPinUpdate, applyThreadEvent, mediaPageMessages, type ThreadData } from './chat/panels'
 import { rankItems, switcherItems } from './switcher/search'
@@ -428,5 +429,29 @@ describe('social links', () => {
     expect(links[1].url).toBe('https://steamcommunity.com/profiles/76561197960287930')
     expect(links[2].url).toBe('https://www.youtube.com/@Helium')
     expect(profileLinks({ steam: 'gaben' })[0].url).toBe('https://steamcommunity.com/id/gaben')
+  })
+})
+
+describe('dashboard banners', () => {
+  it('tells internal paths from external links', () => {
+    expect(bannerTarget('/events')).toEqual({ internal: true, to: '/events' })
+    expect(bannerTarget(' https://example.com/news ')).toEqual({ internal: false, href: 'https://example.com/news' })
+    expect(bannerTarget('//evil.example')).toBeNull()
+    expect(bannerTarget('javascript:alert(1)')).toBeNull()
+    expect(bannerTarget('')).toBeNull()
+    expect(bannerTarget(null)).toBeNull()
+  })
+
+  it('accepts the links the server accepts', () => {
+    for (const ok of ['', '/events', '/channels/abc?message=1', 'https://example.com', 'http://example.com/a?b=c#d']) expect(validBannerLink(ok)).toBe(true)
+    for (const bad of ['events', '//evil.example', 'javascript:alert(1)', 'ftp://example.com', 'http:example.com', 'https://u:p@example.com', '/a b', '/a\\b'])
+      expect(validBannerLink(bad)).toBe(false)
+  })
+
+  it('wraps the slide index', () => {
+    expect(wrapIndex(3, 3)).toBe(0)
+    expect(wrapIndex(-1, 3)).toBe(2)
+    expect(wrapIndex(7, 3)).toBe(1)
+    expect(wrapIndex(5, 0)).toBe(0)
   })
 })

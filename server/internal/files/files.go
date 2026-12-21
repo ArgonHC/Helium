@@ -48,6 +48,10 @@ const (
 	PurposeSound = "sound"
 	// PurposeRecording: voice channel recordings (Podcaster app).
 	PurposeRecording = "recording"
+	// PurposeServerIcon: the server icon that replaces the Helium logo.
+	PurposeServerIcon = "server_icon"
+	// PurposeBanner: banner images on the dashboard.
+	PurposeBanner = "banner"
 )
 
 const (
@@ -59,6 +63,9 @@ const (
 	maxImageBytes  = 64 << 20
 	maxAvatarBytes = 10 << 20
 	maxEmojiBytes  = 2 << 20
+	// MaxServerIconBytes and MaxBannerBytes limit the uploaded originals.
+	MaxServerIconBytes = 5 << 20
+	MaxBannerBytes     = 15 << 20
 	// Files the server generates (recordings) are capped here.
 	maxGeneratedBytes = 64 << 30
 	// Signed URLs are valid for one to two hours and stable within an hour,
@@ -184,9 +191,11 @@ type UploadInput struct {
 // Upload validates, processes and stores a file and returns its row.
 // Attachments expire unless they are attached to a message within 24 hours.
 func (s *Service) Upload(ctx context.Context, in UploadInput) (*store.File, error) {
-	// Images the server fetches itself are stored even with uploads off.
+	// Images the server fetches itself and the server's own branding
+	// (uploaded by administrators) are stored even with uploads off.
 	serverFetched := in.Purpose == PurposeLinkPreview || in.Purpose == PurposeWoWMedia || in.Generated
-	if !serverFetched && !s.settings.Bool(ctx, settings.UploadsEnabled, true) {
+	branding := in.Purpose == PurposeServerIcon || in.Purpose == PurposeBanner
+	if !serverFetched && !branding && !s.settings.Bool(ctx, settings.UploadsEnabled, true) {
 		return nil, ErrDisabled
 	}
 	limit := s.settings.Int(ctx, settings.UploadsMaxFileBytes, 100<<20)
@@ -198,6 +207,12 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*store.File, erro
 	}
 	if in.Purpose == PurposeEmoji && limit > maxEmojiBytes {
 		limit = maxEmojiBytes
+	}
+	switch in.Purpose {
+	case PurposeServerIcon:
+		limit = MaxServerIconBytes
+	case PurposeBanner:
+		limit = MaxBannerBytes
 	}
 	if in.MaxBytes > 0 && in.MaxBytes < limit {
 		limit = in.MaxBytes
@@ -245,7 +260,7 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*store.File, erro
 	// content is either an in-memory processed image or the spooled file.
 	var content io.ReadSeeker = tmp
 	contentSize := size
-	if in.Purpose == PurposeAvatar || in.Purpose == PurposeEmoji || isProcessableImage(mime) {
+	if in.Purpose == PurposeAvatar || in.Purpose == PurposeEmoji || branding || isProcessableImage(mime) {
 		if size > maxImageBytes {
 			return nil, ErrBadImage
 		}
@@ -264,6 +279,13 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*store.File, erro
 		case PurposeEmoji:
 			out, err = makeEmoji(raw)
 			f.MimeType, f.OriginalName = "image/webp", "emoji.webp"
+		case PurposeServerIcon:
+			out, err = makeServerIcon(raw)
+			f.MimeType, f.OriginalName = "image/webp", "server-icon.webp"
+		case PurposeBanner:
+			var ext string
+			out, f.MimeType, ext, err = makeBanner(mime, raw)
+			f.OriginalName = "banner." + ext
 		default:
 			if _, _, err = checkDimensions(raw); err == nil {
 				out, err = stripMetadata(mime, raw)

@@ -28,6 +28,10 @@ factors.
 - **Default language**: for visitors whose browser language is neither
   English nor German.
 
+Under **Administration › Branding** you can replace the Helium logo with your
+own server icon and add banners to the top of the dashboard (see
+[Admin panel](Admin-Panel#branding)).
+
 ## 3. Decide who may join
 
 **Administration › Server settings › Registration**:

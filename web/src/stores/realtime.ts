@@ -190,6 +190,8 @@ export function reduceEvent(state: RealtimeData, type: string, payload: unknown)
       const d = payload as EventPayload<'emojis.update'>
       return { emojis: byId(d.emojis) }
     }
+    case 'server.update':
+      return { server: payload as EventPayload<'server.update'> }
     case 'notifications.updated': {
       const d = payload as EventPayload<'notifications.updated'>
       if (d.override) return { notifications: withOverride(state.notifications, d.override) }

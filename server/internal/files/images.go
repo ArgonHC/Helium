@@ -20,6 +20,11 @@ const (
 	maxImageSide   = 20_000
 	avatarSize     = 256
 	emojiSize      = 128
+	serverIconSize = 512
+	// Banners larger than this are scaled down (they span the dashboard).
+	bannerMaxWidth  = 2400
+	bannerMaxHeight = 1200
+	bannerQuality   = 88
 )
 
 var errBadImage = errors.New("files: invalid or unsupported image")
@@ -389,6 +394,23 @@ func makeAvatar(data []byte) ([]byte, error) {
 // into emojiSize x emojiSize (keeping the aspect ratio, never upscaling).
 // Animations are reduced to their first frame.
 func makeEmoji(data []byte) ([]byte, error) {
+	src, err := decodeUpright(data)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := nativewebp.Encode(&buf, fit(src, emojiSize, emojiSize), nil); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// ---------------------------------------------------------------------------
+// Server icon and banners
+// ---------------------------------------------------------------------------
+
+// decodeUpright decodes an image and applies the EXIF orientation of JPEGs.
+func decodeUpright(data []byte) (image.Image, error) {
 	if _, _, err := checkDimensions(data); err != nil {
 		return nil, err
 	}
@@ -401,14 +423,65 @@ func makeEmoji(data []byte) ([]byte, error) {
 			src = orient(src, o)
 		}
 	}
+	return src, nil
+}
+
+// fit scales src down (never up) so that it fits into maxW x maxH.
+func fit(src image.Image, maxW, maxH int) *image.NRGBA {
 	b := src.Bounds()
-	scale := min(1, float64(emojiSize)/float64(b.Dx()), float64(emojiSize)/float64(b.Dy()))
+	scale := min(1, float64(maxW)/float64(b.Dx()), float64(maxH)/float64(b.Dy()))
 	w, h := max(1, int(float64(b.Dx())*scale+0.5)), max(1, int(float64(b.Dy())*scale+0.5))
 	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, b, draw.Src, nil)
+	return dst
+}
+
+// makeServerIcon encodes the server icon as a lossless WebP that fits into
+// 512x512 (keeping the aspect ratio and transparency, never upscaling).
+// Animations are reduced to their first frame.
+func makeServerIcon(data []byte) ([]byte, error) {
+	src, err := decodeUpright(data)
+	if err != nil {
+		return nil, err
+	}
 	var buf bytes.Buffer
-	if err := nativewebp.Encode(&buf, dst, nil); err != nil {
+	if err := nativewebp.Encode(&buf, fit(src, serverIconSize, serverIconSize), nil); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// makeBanner returns a dashboard banner with its MIME type and file
+// extension. Images up to 2400x1200 keep their format (animated GIFs stay
+// animated) and only lose their metadata. Larger images are scaled down and
+// stored as JPEG, or as lossless WebP when they have transparent pixels.
+func makeBanner(mime string, data []byte) ([]byte, string, string, error) {
+	ext := map[string]string{"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp"}[mime]
+	if ext == "" {
+		return nil, "", "", errBadImage
+	}
+	w, h, err := checkDimensions(data)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if w <= bannerMaxWidth && h <= bannerMaxHeight {
+		out, err := stripMetadata(mime, data)
+		return out, mime, ext, err
+	}
+	src, err := decodeUpright(data)
+	if err != nil {
+		return nil, "", "", err
+	}
+	dst := fit(src, bannerMaxWidth, bannerMaxHeight)
+	var buf bytes.Buffer
+	if dst.Opaque() {
+		if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: bannerQuality}); err != nil {
+			return nil, "", "", err
+		}
+		return buf.Bytes(), "image/jpeg", "jpg", nil
+	}
+	if err := nativewebp.Encode(&buf, dst, nil); err != nil {
+		return nil, "", "", err
+	}
+	return buf.Bytes(), "image/webp", "webp", nil
 }

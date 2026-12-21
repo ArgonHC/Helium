@@ -56,6 +56,9 @@ const (
 	UpdatesCheckIntervalHours  = "updates.check_interval_hours"
 	WordFilterEnabled          = "moderation.word_filter_enabled"
 	BlockedWords               = "moderation.blocked_words"
+	// DashboardBannerInterval: seconds between slides of the dashboard
+	// banners (0 = no automatic change).
+	DashboardBannerInterval = "dashboard.banner_interval_seconds"
 
 	// Internal keys, not editable through the admin API.
 	UpdatesState    = "updates.state"
@@ -63,6 +66,9 @@ const (
 	EnvBootstrapped = "bootstrap.env_applied"
 	// FederationServerID is this server's federation id (migration 000011).
 	FederationServerID = "federation.server_id"
+	// ServerIconFileID is the file id of the server icon (migration 000018,
+	// changed through /api/admin/branding/icon).
+	ServerIconFileID = store.ServerIconSetting
 )
 
 type validator func(raw json.RawMessage, limits Limits) error
@@ -192,6 +198,13 @@ var definitions = map[string]validator{
 	UpdatesCheckEnabled:       boolean,
 	UpdatesCheckIntervalHours: intRange(1, 168),
 	WordFilterEnabled:         boolean,
+	DashboardBannerInterval: func(raw json.RawMessage, _ Limits) error {
+		var n int64
+		if err := json.Unmarshal(raw, &n); err != nil || (n != 0 && (n < 3 || n > 120)) {
+			return errors.New("must be 0 (off) or between 3 and 120")
+		}
+		return nil
+	},
 	BlockedWords: func(raw json.RawMessage, _ Limits) error {
 		var list []string
 		if err := json.Unmarshal(raw, &list); err != nil {

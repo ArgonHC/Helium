@@ -101,6 +101,7 @@ export interface RoleView {
 export interface AuthConfig {
   server_name: string
   server_description: string
+  server_icon_url?: string | null
   default_locale: Locale
   registration_mode: RegistrationMode
   requires_approval: boolean
@@ -362,6 +363,27 @@ export interface ServerInfo {
   description: string
   default_locale: Locale
   version: string
+  /** Own server icon that replaces the Helium logo (null = Helium logo). */
+  icon_url: string | null
+}
+
+/** An image on the dashboard; several banners form a slider. */
+export interface Banner {
+  id: UUID
+  /** Signed URL, renewed by reloading the list. */
+  image_url: string
+  width: number | null
+  height: number | null
+  title: string | null
+  text: string | null
+  /** An http(s) address or a path inside the app ("/events"). */
+  link_url: string | null
+}
+
+export interface BannersView {
+  banners: Banner[]
+  /** Seconds between slides (0 = only manually). */
+  interval_seconds: number
 }
 
 export interface Limits {
@@ -459,6 +481,8 @@ export interface ServerEvents {
   'channels.update': { channels: ChannelView[]; permissions: number }
   'roles.update': { roles: RoleView[] }
   'emojis.update': { emojis: CustomEmoji[] }
+  'server.update': ServerInfo
+  'banners.update': BannersView
   'notifications.updated': { override?: NotificationOverride; quiet_hours?: QuietHours }
   'event.updated': EventView
   'event.deleted': { id: UUID }

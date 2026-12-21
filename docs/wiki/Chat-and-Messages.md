@@ -10,9 +10,9 @@ their own.
   messages. Bold channels have unread messages, a red badge counts mentions
   of you. Right-click a channel (or use its menu) to mark it as read, mute it
   or copy its link.
-- **Dashboard** (under the search box) shows unread conversations, who is
-  talking in which voice channel, who is online, recent direct messages,
-  upcoming events and connected servers.
+- **Dashboard** (under the search box) shows the server's banners, unread
+  conversations, who is talking in which voice channel, who is online, recent
+  direct messages, upcoming events and connected servers.
 - **Search** in the sidebar, or <kbd>Ctrl</kbd>+<kbd>K</kbd>, opens the quick
   switcher: type a channel, person or direct message and press
   <kbd>Enter</kbd>. Start with `#` for channels only or `@` for people only.

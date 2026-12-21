@@ -256,12 +256,7 @@ func (h *Hub) readyPayload(ctx context.Context, c *Conn, u *store.User, sub chan
 		"session_id":            c.sessionID,
 		"heartbeat_interval_ms": heartbeatInterval.Milliseconds(),
 		"permissions":           int64(sub.Base()),
-		"server": map[string]any{
-			"name":           set.String(ctx, settings.ServerName, "Helium"),
-			"description":    set.String(ctx, settings.ServerDescription, ""),
-			"default_locale": set.String(ctx, settings.ServerDefaultLocale, "en"),
-			"version":        h.ServerVer,
-		},
+		"server":                h.ServerView(ctx),
 		"limits": map[string]any{
 			"max_message_length": chat.MaxContentRunes,
 			"max_attachments":    chat.MaxAttachments,

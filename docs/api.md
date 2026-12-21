@@ -167,7 +167,7 @@ All endpoints are rate limited per IP.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/config` | – | Server name, description, default locale, registration mode, approval flag, passkeys enabled, password minimum length, `oidc: {name, auto_create} \| null`, `federation: [{id, name, url}]` (servers whose users may sign in here) |
+| GET | `/config` | – | Server name, description, `server_icon_url` (null = Helium logo), default locale, registration mode, approval flag, passkeys enabled, password minimum length, `oidc: {name, auto_create} \| null`, `federation: [{id, name, url}]` (servers whose users may sign in here) |
 | POST | `/login` | `{login, password}` (user name or e-mail) | Session or MFA challenge |
 | POST | `/mfa/verify` | `{challenge, method: "totp"\|"recovery_code", code}` | Session |
 | POST | `/mfa/passkey/begin` | `{challenge}` | WebAuthn `PublicKeyCredentialRequestOptions` (`{publicKey: …}`) |
@@ -332,7 +332,7 @@ last_upload_error?}, running, next_run_at, time_zone, available}`.
 
 | Key | Type | Default |
 |---|---|---|
-| `server.name`, `server.description`, `server.default_locale` | string | `Helium`, empty, `en` |
+| `server.name`, `server.description`, `server.default_locale` | string | `Helium`, empty, `en` (changes publish `server.update`) |
 | `registration.mode` | `closed` \| `invite` \| `open` | from `.env` |
 | `registration.require_approval` | bool | `true` |
 | `registration.default_role` | `user` \| `guest` | `user` |
@@ -346,6 +346,7 @@ last_upload_error?}, running, next_run_at, time_zone, available}`.
 | `updates.check_enabled` / `updates.check_interval_hours` | bool / int | from `.env` |
 | `moderation.word_filter_enabled` | bool | `false` |
 | `moderation.blocked_words` | list of up to 500 words or phrases (1-64 characters each) | empty |
+| `dashboard.banner_interval_seconds` | 0 (only by hand) or 3-120 | 6 |
 
 Values from `.env` (registration mode, upload limit, encryption, ClamAV,
 link previews, update checks) are copied into the database on the first
@@ -538,6 +539,35 @@ image is scaled down to fit 128 × 128 pixels and stored as WebP (first frame
 of animations). A server has at most 200 custom emojis. Every change is
 audited and publishes `emojis.update`. The signed `url` is valid for at least
 one hour; clients reload the list to renew it.
+
+## Branding (server icon and dashboard banners)
+
+| Method | Path | Permission | Body / Response |
+|---|---|---|---|
+| GET | `/api/branding/icon/{file_id}` | none | The server icon (WebP). Public, because the sign-in page and the browser tab show it; only the current icon is served. `Cache-Control: immutable`: a new icon gets a new path |
+| PUT | `/api/admin/branding/icon` | MANAGE_SERVER | multipart, field `file` (PNG, JPEG, GIF or WebP, ≤ 5 MiB) → `{icon_url}`. Scaled to fit 512 × 512 pixels, stored as lossless WebP (first frame of animations); the previous icon is deleted |
+| DELETE | `/api/admin/branding/icon` | MANAGE_SERVER | 204; the Helium logo is shown again |
+| GET | `/api/banners` | any user | `{banners: [Banner], interval_seconds}` in display order |
+| POST | `/api/admin/banners?title=&text=&link_url=` | MANAGE_SERVER | multipart, field `file` (PNG, JPEG, GIF or WebP, ≤ 15 MiB) → `201 Banner` |
+| PATCH | `/api/admin/banners/{id}` | MANAGE_SERVER | `{title, text, link_url}` (all three are replaced; empty or null = none) → Banner |
+| PUT | `/api/admin/banners/{id}/image` | MANAGE_SERVER | multipart, field `file` → Banner with the new image; the old image is deleted |
+| PUT | `/api/admin/banners/order` | MANAGE_SERVER | `{ids}` (every banner exactly once) → `{banners, interval_seconds}` |
+| DELETE | `/api/admin/banners/{id}` | MANAGE_SERVER | 204 |
+
+Banner: `{id, image_url, width, height, title, text, link_url}`. The title has
+at most 80 characters, the text at most 200 (line breaks allowed), the link is
+an `http(s)` address without user info or a path inside the app that starts
+with a single `/`. A dashboard has at most 10 banners (`400 banner_limit`).
+Banners up to 2400 × 1200 pixels keep their format (animated GIFs stay
+animated) without metadata; larger ones are scaled down and stored as JPEG, or
+as lossless WebP when they have transparent pixels. The signed `image_url` is
+valid for at least one hour; clients reload the list to renew it.
+
+The server icon file id is kept in the internal setting `server.icon_file_id`.
+Icon and banner uploads are stored even while `uploads.enabled` is off and do
+not count against quotas. Every change is audited (`server.icon_changed`,
+`server.icon_removed`, `banner.created`, `banner.updated`, `banner.reordered`,
+`banner.deleted`) and publishes `server.update` or `banners.update`.
 
 ## Events (`/api/events`)
 
@@ -1095,6 +1125,8 @@ protocol error, 4010 server shutdown.
 | `channels.update` | `{channels, permissions}`: complete visible tree after any change |
 | `roles.update` | `{roles}` |
 | `emojis.update` | `{emojis}`: complete custom emoji list after any change |
+| `server.update` | `{name, description, default_locale, version, icon_url}`: after a change of the server settings `server.*` or of the server icon (same shape as `server` in `ready`) |
+| `banners.update` | `{banners, interval_seconds}`: dashboard banners after any change, including the slide interval |
 | `apps.update` | `{apps: [AppView]}`: installed and enabled apps after any change |
 | `raid.roles` | `{channel_id, roles: {user_id: role_key}}`: raid roles of a voice channel after any change |
 | `wow.characters` | `{user_id, main: MainView \| null}`: a member's WoW Forever characters changed |
