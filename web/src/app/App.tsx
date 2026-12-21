@@ -1,11 +1,13 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { lazy, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { getAuthConfig } from '../api/auth'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
 import { Toasts } from '../components/Toasts'
 import { Spinner } from '../components/ui'
 import { setLocale } from '../i18n'
 import { AdminIndex, AdminLayout } from '../pages/admin/AdminLayout'
+import { movedTarget } from '../features/domain/moved'
 import { EventsView } from '../features/events/EventsView'
 import { pendingFederationResume } from '../features/federation/resume'
 import { HomeView } from '../features/home/HomeView'
@@ -30,6 +32,7 @@ const BansPage = lazy(() => import('../pages/admin/BansPage').then((m) => ({ def
 const EmojisPage = lazy(() => import('../pages/admin/EmojisPage').then((m) => ({ default: m.EmojisPage })))
 const BrandingPage = lazy(() => import('../pages/admin/BrandingPage').then((m) => ({ default: m.BrandingPage })))
 const FederationPage = lazy(() => import('../pages/admin/FederationPage').then((m) => ({ default: m.FederationPage })))
+const DomainPage = lazy(() => import('../pages/admin/DomainPage').then((m) => ({ default: m.DomainPage })))
 const IntegrationsPage = lazy(() => import('../pages/admin/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })))
 const InvitesPage = lazy(() => import('../pages/admin/InvitesPage').then((m) => ({ default: m.InvitesPage })))
 const RecordingsPage = lazy(() => import('../pages/admin/RecordingsPage').then((m) => ({ default: m.RecordingsPage })))
@@ -80,6 +83,18 @@ function Root() {
   useEffect(() => {
     void useSession.getState().bootstrap()
   }, [])
+
+  // Opened on the domain from before a domain change: continue at the new one.
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    queryClient
+      .fetchQuery({ queryKey: ['auth-config'], queryFn: getAuthConfig, staleTime: 5 * 60_000 })
+      .then((config) => {
+        const target = movedTarget(config.moved_to, window.location)
+        if (target) window.location.replace(target)
+      })
+      .catch(() => {})
+  }, [queryClient])
 
   // The account's language wins once signed in.
   useEffect(() => {
@@ -136,6 +151,7 @@ function Root() {
             <Route path="recordings" element={<RecordingsPage />} />
             <Route path="integrations" element={<IntegrationsPage />} />
             <Route path="federation" element={<FederationPage />} />
+            <Route path="domain" element={<DomainPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="backups" element={<BackupsPage />} />

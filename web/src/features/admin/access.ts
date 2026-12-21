@@ -17,6 +17,7 @@ export type AdminSection =
   | 'recordings'
   | 'integrations'
   | 'federation'
+  | 'domain'
   | 'settings'
   | 'audit'
   | 'backups'
@@ -49,6 +50,7 @@ export const ADMIN_SECTIONS: AdminSectionInfo[] = [
   { id: 'recordings', icon: 'record', anyOf: [], app: { id: 'podcaster', perm: 'recordings' } },
   { id: 'integrations', icon: 'plug', anyOf: [Permission.ManageServer] },
   { id: 'federation', icon: 'globe', anyOf: [Permission.ManageServer] },
+  { id: 'domain', icon: 'lock', anyOf: [Permission.Administrator] },
   { id: 'settings', icon: 'sliders', anyOf: [Permission.ManageServer] },
   { id: 'audit', icon: 'list', anyOf: [Permission.ViewAuditLog] },
   { id: 'backups', icon: 'archive', anyOf: [Permission.ManageBackups] },
