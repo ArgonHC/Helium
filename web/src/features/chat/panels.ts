@@ -4,7 +4,7 @@ import type { MessageView, ReactionEvent } from '../../api/types'
 import { applyReaction } from '../../stores/messages'
 
 /** The side panel beside a conversation. */
-export type PanelState = { kind: 'search' } | { kind: 'pins' } | { kind: 'media' } | { kind: 'thread'; id: string }
+export type PanelState = { kind: 'search' } | { kind: 'pins' } | { kind: 'media' } | { kind: 'table' } | { kind: 'thread'; id: string }
 
 /** Store key ("c:<id>" or "d:<id>") of the conversation a message belongs to. */
 export function messageConversationKey(m: { channel_id?: string; dm_id?: string }): string | null {

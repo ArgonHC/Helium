@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/ArgonHC/Helium/server/internal/apps"
+	"github.com/ArgonHC/Helium/server/internal/apps/penandpaper"
 	"github.com/ArgonHC/Helium/server/internal/apps/podcaster"
 	"github.com/ArgonHC/Helium/server/internal/apps/raidvoices"
 	"github.com/ArgonHC/Helium/server/internal/apps/soundboard"
@@ -74,6 +75,7 @@ func (a *App) InitRealtime(ctx context.Context) error {
 	a.WoW.Publisher = a.Hub
 	a.Sounds.Voice = a.Hub
 	a.Podcaster.Voice = a.Hub
+	a.PnP.Publisher = a.Hub
 	a.Apps.OnChange(a.Hub.AppsChanged)
 	a.SFU, err = sfu.New(sfu.Config{UDPPort: cfg.SFUUDPPort, PublicIP: cfg.PublicIP, Log: a.Log}, a.Hub)
 	if err != nil {
@@ -121,11 +123,17 @@ func (a *App) initApps(ctx context.Context) error {
 	}
 	a.Podcaster.Limiter = a.Limiter
 	a.Apps.Register(a.Podcaster)
+	a.PnP = &penandpaper.Service{Store: a.Store, Apps: a.Apps, Channels: a.Channels, Chat: a.Chat, Files: a.Files,
+		Limiter: a.Limiter, Log: a.Log}
+	a.Apps.Register(a.PnP)
 	if err := a.Apps.Load(ctx); err != nil {
 		return fmt.Errorf("load apps: %w", err)
 	}
 	if err := a.Raid.Load(ctx); err != nil {
 		return fmt.Errorf("load raid roles: %w", err)
+	}
+	if err := a.PnP.Load(ctx); err != nil {
+		return fmt.Errorf("load pen & paper tables: %w", err)
 	}
 	return nil
 }

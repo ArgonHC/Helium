@@ -31,6 +31,7 @@
 - [WoW Forever](App-WoW-Forever)
 - [Soundboard](App-Soundboard)
 - [Podcaster](App-Podcaster)
+- [Pen & Paper](App-Pen-and-Paper)
 
 **Connected servers**
 - [Federation](Federation)

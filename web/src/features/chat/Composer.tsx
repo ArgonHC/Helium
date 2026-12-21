@@ -14,6 +14,10 @@ import { markdownToText } from '../../lib/markdown'
 import { encodeMentions, mentionQuery } from '../../lib/mentions'
 import { useMessages, type LocalMessage } from '../../stores/messages'
 import type { CustomEmoji } from '../../api/types'
+import { rollInto } from '../apps/pnp/actions'
+import type { RollCommand } from '../apps/pnp/command'
+import { useActiveCharacter } from '../apps/pnp/store'
+import { useRollCommands } from '../apps/pnp/useRollCommands'
 import { customId, emojiByName, encodeCustomEmojis, searchCustom } from '../emoji/custom'
 import { emojiQuery, searchEmojis, withTone } from '../emoji/data'
 import { CustomEmojiImage } from '../emoji/EmojiGlyph'
@@ -36,6 +40,8 @@ interface Suggestion {
   emoji?: string
   /** Custom emoji suggestions show its image. */
   custom?: CustomEmoji
+  /** Command suggestions (/roll) show the dice; start is where insert begins. */
+  command?: { start: number }
 }
 
 export interface ComposerProps {
@@ -89,11 +95,17 @@ export function Composer({
   const [pickerOpen, setPickerOpen] = useState(false)
   const tone = useEmojiPrefs((s) => s.tone)
 
-  const mention = mentionQuery(text, caret)
-  const emoji = mention ? null : emojiQuery(text, caret)
+  const rollCommands = useRollCommands(conversation)
+  const activeCharacter = useActiveCharacter()
+  const commandSuggestions = rollCommands && text.startsWith('/') && !thread ? rollCommands.suggest(text, caret) : []
+  const mention = commandSuggestions.length > 0 ? null : mentionQuery(text, caret)
+  const emoji = mention || commandSuggestions.length > 0 ? null : emojiQuery(text, caret)
   const { data: emojiData } = useEmojiData(i18n.language, emoji !== null)
-  const token = mention ?? emoji
+  const token = mention ?? emoji ?? (commandSuggestions.length > 0 ? { start: commandSuggestions[0].start, query: '' } : null)
   const suggestions: Suggestion[] = []
+  if (commandSuggestions.length > 0 && commandSuggestions[0].start !== dismissed) {
+    for (const c of commandSuggestions) suggestions.push({ id: c.id, label: c.label, detail: c.detail, insert: c.insert, command: { start: c.start } })
+  }
   if (emoji && emoji.start !== dismissed) {
     for (const e of searchCustom(Object.values(customEmojis), emoji.query, 4)) {
       suggestions.push({ id: `custom:${e.id}`, label: `:${e.name}:`, detail: '', insert: `:${e.name}:`, emoji: `c:${e.id}`, custom: e })
@@ -169,9 +181,46 @@ export function Composer({
     if (!keepOpen) setPickerOpen(false)
   }
 
+  /** Runs a "/roll" command; true when the text was one. */
+  const runCommand = async (): Promise<boolean> => {
+    const cmd = rollCommands?.parse(text)
+    if (!cmd) return false
+    if (cmd.type === 'help') {
+      toast(cmd.secret ? 'apps.pnp.command.helpSecret' : 'apps.pnp.command.help', 'info')
+      return true
+    }
+    const original = text
+    const reply = replyTo?.id
+    setValue('')
+    onCancelReply()
+    const ok =
+      cmd.type === 'dice'
+        ? await rollInto(conversation, { input: cmd.input, secret: cmd.secret, reply_to_id: reply })
+        : await runCheck(cmd, reply)
+    if (!ok && !drafts.get(key)) setValue(original)
+    return true
+  }
+
+  const runCheck = async (cmd: Extract<RollCommand, { type: 'check' }>, reply: string | undefined) => {
+    if (!activeCharacter) {
+      toast('apps.pnp.command.noCharacter', 'error')
+      return false
+    }
+    return rollInto(conversation, {
+      check: cmd.check,
+      character_id: activeCharacter.id,
+      mode: cmd.mode,
+      extra: cmd.extra,
+      label: cmd.label,
+      secret: cmd.secret,
+      reply_to_id: reply,
+    })
+  }
+
   const send = async (e?: FormEvent) => {
     e?.preventDefault()
     if (uploads.busy) return
+    if (!thread && (await runCommand())) return
     const byName = new Map(
       Object.values(useRealtime.getState().users)
         .filter((u) => federated || !u.is_remote)
@@ -301,7 +350,9 @@ export function Composer({
               onMouseEnter={() => setActive(i)}
               className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm ${i === selected ? 'bg-surface-3' : ''}`}
             >
-              {s.custom ? (
+              {s.command ? (
+                <Icon name="dice" size={20} className="text-accent" />
+              ) : s.custom ? (
                 <span className="w-5 text-center text-lg leading-none">
                   <CustomEmojiImage emoji={s.custom} />
                 </span>

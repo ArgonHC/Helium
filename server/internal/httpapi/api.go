@@ -17,6 +17,7 @@ import (
 
 	"github.com/ArgonHC/Helium/server/internal/apperr"
 	"github.com/ArgonHC/Helium/server/internal/apps"
+	"github.com/ArgonHC/Helium/server/internal/apps/penandpaper"
 	"github.com/ArgonHC/Helium/server/internal/apps/podcaster"
 	"github.com/ArgonHC/Helium/server/internal/apps/raidvoices"
 	"github.com/ArgonHC/Helium/server/internal/apps/soundboard"
@@ -74,6 +75,8 @@ type API struct {
 	Sounds   *soundboard.Service
 	// Podcaster records voice channels.
 	Podcaster *podcaster.Service
+	// PnP is the Pen & Paper app.
+	PnP *penandpaper.Service
 	// SharedChannels shares text channels with connected servers.
 	SharedChannels *fedchat.Service
 
@@ -266,6 +269,25 @@ func (a *API) Router() http.Handler {
 			r.Post("/recordings/{id}/stop", a.stopRecording)
 			r.Patch("/recordings/{id}", a.renameRecording)
 			r.Delete("/recordings/{id}", a.deleteRecording)
+		})
+		r.Route("/api/apps/pen-and-paper", func(r chi.Router) {
+			r.Post("/rolls", a.pnpRoll)
+			r.Get("/characters", a.pnpCharacters)
+			r.Post("/characters", a.pnpCreateCharacter)
+			r.Put("/characters/{id}", a.pnpUpdateCharacter)
+			r.Patch("/characters/{id}", a.pnpUpdateVitals)
+			r.Delete("/characters/{id}", a.pnpDeleteCharacter)
+			r.Get("/tables/{id}", a.pnpTable)
+			r.Delete("/tables/{id}", a.pnpClearTable)
+			r.Post("/tables/{id}/figures", a.pnpAddFigures)
+			r.Patch("/tables/{id}/figures/{figureId}", a.pnpUpdateFigure)
+			r.Delete("/tables/{id}/figures/{figureId}", a.pnpRemoveFigure)
+			r.Post("/tables/{id}/initiative", a.pnpInitiative)
+			r.Post("/tables/{id}/combat", a.pnpCombat)
+			r.Put("/tables/{id}/map", a.pnpSetMap)
+			r.Patch("/tables/{id}/map", a.pnpUpdateMap)
+			r.Delete("/tables/{id}/map", a.pnpRemoveMap)
+			r.Get("/tables/{id}/secret-rolls", a.pnpSecretRolls)
 		})
 
 		r.Get("/api/federation/servers", a.federationServers)

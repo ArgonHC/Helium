@@ -118,8 +118,10 @@ between servers so communities talk in one channel.
 **🧩 Apps**<br>
 Optional features that ship with Helium, with their own permissions per role:
 **Raid Voices** (raid roles with priority speech), **WoW Forever** (World of
-Warcraft characters next to names), **Soundboard** and **Podcaster**
-(server-side recordings with one track per speaker and an MP3 mix).
+Warcraft characters next to names), **Soundboard**, **Podcaster**
+(server-side recordings with one track per speaker and an MP3 mix) and
+**Pen & Paper** (D&D dice rolls with `/roll`, character sheets, initiative
+tracker and battle map in text channels).
 
 </td>
 </tr>

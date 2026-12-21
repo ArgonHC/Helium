@@ -13,6 +13,7 @@ export const APP_ICONS: Record<string, IconName> = {
   'wow-forever': 'shield',
   soundboard: 'music',
   podcaster: 'podcast',
+  'pen-and-paper': 'dice',
 }
 
 export function appIcon(id: string): IconName {

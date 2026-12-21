@@ -52,6 +52,8 @@ const (
 	PurposeServerIcon = "server_icon"
 	// PurposeBanner: banner images on the dashboard.
 	PurposeBanner = "banner"
+	// PurposePnPMap: battle maps of the Pen & Paper app.
+	PurposePnPMap = "pnp_map"
 )
 
 const (

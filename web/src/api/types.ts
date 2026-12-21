@@ -1,6 +1,6 @@
 // Wire types of the Helium REST API and WebSocket protocol (docs/api.md).
 
-import type { RecordingEvent, SoundPlay, WoWMain } from './apps'
+import type { PnpCharacter, PnpSecretRoll, PnpTable, RecordingEvent, SoundPlay, WoWMain } from './apps'
 
 export type UUID = string
 export type ISODate = string
@@ -247,6 +247,14 @@ export interface MessageView {
   created_at: ISODate
   edited_at: ISODate | null
   nonce?: string
+  /** Set on messages an app created (dice rolls of the Pen & Paper app). */
+  app?: MessageApp
+}
+
+/** Data an app attached to a message; content is its plain text form. */
+export interface MessageApp {
+  id: string
+  data: unknown
 }
 
 /** A message with its replies (GET /api/messages/{id}/replies). */
@@ -514,6 +522,10 @@ export interface ServerEvents {
   'soundboard.play': SoundPlay
   'podcaster.recording': RecordingEvent
   'podcaster.recordings': Record<string, never>
+  /** A character was created or changed (character), or deleted (deleted: its id). */
+  'pnp.characters': { character?: PnpCharacter; deleted?: UUID }
+  'pnp.table': { table: PnpTable }
+  'pnp.secret_roll': { roll: PnpSecretRoll }
   'admin.update_available': { current: string; latest: string; url: string; published_at: ISODate }
 }
 

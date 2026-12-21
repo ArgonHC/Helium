@@ -10,6 +10,7 @@ enable, disable and configure them under **Administration › Apps** (needs
 | [WoW Forever](App-WoW-Forever) | Members link their World of Warcraft: Forever characters; the main shows next to their name in voice |
 | [Soundboard](App-Soundboard) | Short sounds on the server that members play to everyone in their voice channel |
 | [Podcaster](App-Podcaster) | Records voice channels on the server: one track per speaker plus a mixed MP3 |
+| [Pen & Paper](App-Pen-and-Paper) | Tabletop role-playing (D&D 5e) in text channels: `/roll` dice, character sheets, initiative tracker, battle map, secret rolls |
 
 Apps are part of the Helium code itself; Helium never loads code from
 elsewhere. They are updated together with Helium.
@@ -39,6 +40,7 @@ Each app defines its own permissions instead of using server permissions:
 | Soundboard | Manage sounds | Roles with *Manage server* |
 | Podcaster | Record | Roles with *Mute members* (Moderator) |
 | Podcaster | Manage recordings | Roles with *Mute members* (Moderator) |
+| Pen & Paper | Game master | Roles with *Manage messages* (Moderator) |
 
 On installation each permission is pre-selected for the roles that hold the
 matching server permission. Change the selection on the app's page at any

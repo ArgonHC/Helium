@@ -174,7 +174,8 @@ func (s *Store) SharedMessagesAfter(ctx context.Context, channelID string, after
 		m := &Message{}
 		var seq int64
 		if err := rows.Scan(&m.ID, &m.ChannelID, &m.DMID, &m.AuthorID, &m.Kind, &m.Content, &m.ReplyToID,
-			&m.MentionsEveryone, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PinnedAt, &m.PinnedBy, &m.WebhookID, &m.AuthorName, &seq); err != nil {
+			&m.MentionsEveryone, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PinnedAt, &m.PinnedBy, &m.WebhookID, &m.AuthorName,
+			&m.AppID, &m.AppData, &seq); err != nil {
 			return nil, mapErr(err)
 		}
 		out = append(out, SharedMessage{Message: m, Seq: seq})

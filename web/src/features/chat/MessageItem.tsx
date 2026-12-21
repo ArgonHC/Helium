@@ -24,6 +24,9 @@ import { EmojiGlyph } from '../emoji/EmojiGlyph'
 import { EmojiPicker } from '../emoji/EmojiPicker'
 import { DEFAULT_RECENT, useEmojiPrefs } from '../emoji/store'
 import { UserMenu } from '../users/UserMenu'
+import { PNP_APP } from '../apps/pnp/rules'
+import { asRoll } from '../apps/pnp/roll'
+import { RollCard } from '../apps/pnp/RollCard'
 import { Attachments, Embeds } from './Attachments'
 import { togglePin } from './pinActions'
 import { toggleReaction } from './reactionActions'
@@ -82,6 +85,8 @@ export const MessageItem = memo(function MessageItem({
   const users = useRealtime((s) => s.users)
   const name = m.kind === 'default' ? authorName(m, users) : t('chat.system')
   const mentioned = !own && (m.mentions_everyone || (selfId !== null && m.mentions.includes(selfId)))
+  // Dice rolls of the Pen & Paper app: drawn from their data, never edited.
+  const roll = m.app?.id === PNP_APP ? asRoll(m.app.data) : null
 
   const remove = async () => {
     await useMessages.getState().remove(m.id)
@@ -151,6 +156,8 @@ export const MessageItem = memo(function MessageItem({
           <p className="text-sm text-muted italic">{t('chat.callNotice')}</p>
         ) : m.kind === 'system' ? (
           <p className="text-sm text-muted italic">{m.content}</p>
+        ) : roll ? (
+          <RollCard roll={roll} />
         ) : (
           m.content && (
             <div className="text-sm leading-relaxed">
@@ -202,7 +209,7 @@ export const MessageItem = memo(function MessageItem({
           {canReply && <QuickReactions onReact={react} />}
           {canReply && <IconButton icon="smile" size="sm" label={t('reactions.add')} onClick={(e) => setPicker(picker ? null : e.currentTarget)} />}
           {canReply && <IconButton icon="reply" size="sm" label={t('chat.reply')} onClick={() => onReply(m)} />}
-          {own && <IconButton icon="edit" size="sm" label={t('chat.edit')} onClick={() => onEdit(m.id)} />}
+          {own && !m.app && <IconButton icon="edit" size="sm" label={t('chat.edit')} onClick={() => onEdit(m.id)} />}
           {(own || canManage) && (
             <IconButton
               icon="trash"
