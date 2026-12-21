@@ -27,19 +27,61 @@ type DomainChange struct {
 // EffectiveDomain returns the domain this server runs under and the
 // domain before the last change ("" = none), given HELIUM_DOMAIN.
 func EffectiveDomain(ctx context.Context, st *store.Store, envDomain string) (domain, previous string, err error) {
+	ch, err := loadChange(ctx, st)
+	if err != nil || ch == nil {
+		return envDomain, "", err
+	}
+	domain, previous = ResolveDomain(envDomain, *ch)
+	return domain, previous, nil
+}
+
+// SettleDomain is EffectiveDomain for the server start. Once .env names the
+// new domain (the update script wrote it there), it records that, so a
+// later edit of .env back to the old domain wins like any other edit.
+func SettleDomain(ctx context.Context, st *store.Store, envDomain string) (domain, previous string, err error) {
+	ch, err := loadChange(ctx, st)
+	if err != nil || ch == nil {
+		return envDomain, "", err
+	}
+	if envDomain == ch.Domain && ch.From != ch.Domain {
+		ch.From = ch.Domain
+		value, _ := json.Marshal(ch)
+		if err := st.SetSetting(ctx, SettingDomain, value, nil); err != nil {
+			return "", "", err
+		}
+	}
+	domain, previous = ResolveDomain(envDomain, *ch)
+	return domain, previous, nil
+}
+
+// ResetDomain forgets the domain set in the admin panel, so HELIUM_DOMAIN
+// and HELIUM_TLS_MODE from .env apply again from the next start on (the
+// way back when the new domain does not work). It reports whether there
+// was anything to forget.
+func ResetDomain(ctx context.Context, st *store.Store) (*DomainChange, error) {
+	ch, err := loadChange(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := st.DeleteSettings(ctx, SettingDomain, settingMode, settingRenewal); err != nil {
+		return nil, err
+	}
+	return ch, nil
+}
+
+func loadChange(ctx context.Context, st *store.Store) (*DomainChange, error) {
 	raw, err := st.GetSetting(ctx, SettingDomain)
 	if errors.Is(err, store.ErrNotFound) {
-		return envDomain, "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
 	var ch DomainChange
 	if json.Unmarshal(raw, &ch) != nil || ch.Domain == "" {
-		return envDomain, "", nil
+		return nil, nil
 	}
-	domain, previous = ResolveDomain(envDomain, ch)
-	return domain, previous, nil
+	return &ch, nil
 }
 
 // ResolveDomain applies a DomainChange to HELIUM_DOMAIN.

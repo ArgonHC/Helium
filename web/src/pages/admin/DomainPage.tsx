@@ -191,7 +191,7 @@ function PemField({
   const { t } = useTranslation()
   const input = useRef<HTMLInputElement>(null)
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex h-full flex-col gap-1.5">
       <TextArea
         label={label}
         hint={hint}
@@ -204,7 +204,7 @@ function PemField({
         placeholder="-----BEGIN …-----"
         onChange={(e) => onChange(e.target.value)}
       />
-      <div>
+      <div className="mt-auto">
         <Button variant="secondary" onClick={() => input.current?.click()}>
           <Icon name="upload" size={16} />
           {t('admin.domain.loadFile')}
@@ -292,7 +292,7 @@ function IssueSection({
             {SOURCES.map((o) => (
               <label
                 key={o.value}
-                className={`flex cursor-pointer flex-col gap-1 rounded-md border px-3 py-2.5 text-sm has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent ${
+                className={`relative flex cursor-pointer flex-col gap-1 rounded-md border px-3 py-2.5 text-sm has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent ${
                   source === o.value ? 'border-accent bg-accent/10' : 'border-border hover:bg-surface-2'
                 }`}
               >

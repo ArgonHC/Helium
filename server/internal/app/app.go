@@ -195,7 +195,7 @@ func (a *App) initDomain(ctx context.Context) error {
 	if cfg.EnvDomain == "" {
 		cfg.EnvDomain = cfg.Domain
 	}
-	domain, previous, err := certs.EffectiveDomain(ctx, a.Store, cfg.EnvDomain)
+	domain, previous, err := certs.SettleDomain(ctx, a.Store, cfg.EnvDomain)
 	if err != nil {
 		return fmt.Errorf("load domain: %w", err)
 	}

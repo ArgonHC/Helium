@@ -132,6 +132,26 @@ func TestDomainAndCertificates(t *testing.T) {
 	if domain, _, _ = certs.EffectiveDomain(ctx, a.Store, "edited.example.com"); domain != "edited.example.com" {
 		t.Fatalf(".env edited later: %q", domain)
 	}
+	// Once .env caught up (update.sh), editing it back to the old domain wins.
+	if domain, _, err = certs.SettleDomain(ctx, a.Store, "localhost"); err != nil || domain != "chat.example.com" {
+		t.Fatalf("settle before update: %q, %v", domain, err)
+	}
+	if domain, _, err = certs.SettleDomain(ctx, a.Store, "chat.example.com"); err != nil || domain != "chat.example.com" {
+		t.Fatalf("settle after update: %q, %v", domain, err)
+	}
+	if domain, _, _ = certs.EffectiveDomain(ctx, a.Store, "localhost"); domain != "localhost" {
+		t.Fatalf(".env edited back after the update: %q", domain)
+	}
+	// helium domain reset: .env applies again.
+	if ch, err := certs.ResetDomain(ctx, a.Store); err != nil || ch == nil || ch.Domain != "chat.example.com" {
+		t.Fatalf("reset: %v, %v", ch, err)
+	}
+	if domain, previous, _ = certs.EffectiveDomain(ctx, a.Store, "localhost"); domain != "localhost" || previous != "" {
+		t.Fatalf("after reset: %q, %q", domain, previous)
+	}
+	if ch, err := certs.ResetDomain(ctx, a.Store); err != nil || ch != nil {
+		t.Fatalf("second reset: %v, %v", ch, err)
+	}
 	rows, err := a.Store.QueryAudit(ctx, store.AuditFilter{Action: "server.domain_changed", Limit: 10})
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("audit: %d, %v", len(rows), err)

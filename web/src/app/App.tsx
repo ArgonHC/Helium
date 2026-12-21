@@ -75,6 +75,10 @@ function RequireEnrollment() {
   return <Outlet />
 }
 
+// Where the page was opened, before the router normalises the path: an old
+// address after a domain change forwards to the same place.
+const openedAt = { origin: window.location.origin, pathname: window.location.pathname, search: window.location.search, hash: window.location.hash }
+
 function Root() {
   const { t } = useTranslation()
   const status = useSession((s) => s.status)
@@ -90,7 +94,7 @@ function Root() {
     queryClient
       .fetchQuery({ queryKey: ['auth-config'], queryFn: getAuthConfig, staleTime: 5 * 60_000 })
       .then((config) => {
-        const target = movedTarget(config.moved_to, window.location)
+        const target = movedTarget(config.moved_to, openedAt)
         if (target) window.location.replace(target)
       })
       .catch(() => {})

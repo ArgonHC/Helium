@@ -47,6 +47,8 @@ Commands:
   healthcheck                    exit 0 if the local server is healthy
   domain                         print the domain in use (HELIUM_DOMAIN or the
                                  domain set in the admin panel)
+  domain reset                   forget the domain set in the admin panel; the
+                                 next start uses HELIUM_DOMAIN from .env again
   admin create --username U [--email E] [--display-name N] [--role R] --password-stdin
                                  create a user (exit code 3 if it exists)
   admin reset-password --username U --password-stdin
@@ -77,7 +79,7 @@ func run(args []string) int {
 	case "healthcheck":
 		return cmdHealthcheck()
 	case "domain":
-		return cmdDomain()
+		return cmdDomain(args[1:])
 	case "admin":
 		return cmdAdmin(args[1:])
 	case "audit":
@@ -143,7 +145,27 @@ func cmdServe() int {
 
 // cmdDomain prints the domain the server uses; scripts/update.sh copies it
 // into .env after a domain change in the admin panel.
-func cmdDomain() int {
+func cmdDomain(args []string) int {
+	switch {
+	case len(args) == 1 && args[0] == "reset":
+		return withApp(func(ctx context.Context, a *app.App) int {
+			ch, err := certs.ResetDomain(ctx, a.Store)
+			if err != nil {
+				return fail("%v", err)
+			}
+			if ch == nil {
+				fmt.Printf("no domain was set in the admin panel; the server uses HELIUM_DOMAIN=%s\n", a.Config.EnvDomain)
+				return exitOK
+			}
+			a.Audit.Log(ctx, audit.Event{Action: "server.domain_reset", Outcome: audit.Success, TargetType: "domain", TargetID: a.Config.EnvDomain,
+				Metadata: map[string]any{"from": ch.Domain, "to": a.Config.EnvDomain, "source": "cli"}})
+			fmt.Printf("forgot the domain %s; restart the server to use HELIUM_DOMAIN=%s again\n", ch.Domain, a.Config.EnvDomain)
+			return exitOK
+		})
+	case len(args) > 0:
+		fmt.Fprint(os.Stderr, usage)
+		return exitUsage
+	}
 	env := strings.ToLower(strings.TrimSpace(os.Getenv("HELIUM_DOMAIN")))
 	if env == "" {
 		return fail("HELIUM_DOMAIN is not set")
