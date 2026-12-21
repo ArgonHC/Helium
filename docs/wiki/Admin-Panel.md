@@ -15,6 +15,7 @@ the server checks each action again.
 | Channels | *Manage roles* | All channels with their own rules; what a member can see and do |
 | Invites | *Manage invites* | Create and revoke invite links |
 | Emojis | *Manage server* | Custom server emojis |
+| Branding | *Manage server* | [Own server icon and dashboard banners](#branding) |
 | Apps | *Manage server* | Install, enable, configure and uninstall [apps](Apps) |
 | Recordings | Podcaster permission *Manage recordings* | Recordings of the [Podcaster](App-Podcaster) app |
 | Integrations | *Manage server* | [Webhooks, bot accounts](Webhooks-and-Bots) and [push credentials for the apps](Push-Notifications-for-Apps) |
@@ -53,6 +54,34 @@ administrators see a banner in the web interface, and this page shows the
 release notes and the command to install it on the server. **Check now**
 checks right away. Installing an update always happens on the server; see
 [Updates](Updates).
+
+## Branding
+
+**Server icon**: upload your own icon to replace the Helium logo in the
+sidebar, on the dashboard, on the sign-in page, in the browser tab and in
+desktop notifications. PNG, JPEG, GIF or WebP up to 5 MiB; square images with
+a transparent background look best. The server scales the icon to fit
+512 × 512 pixels. **Use the Helium logo** removes it again. The sign-in page
+shows the icon before anyone signs in, so it is publicly reachable.
+
+**Dashboard banners**: up to 10 images shown to every member at the top of the
+dashboard, each with an optional title, text and link. A link is a web
+address (opens in a new tab) or a path inside Helium such as `/events`.
+Several banners form a slider:
+
+- **Change slides** sets the interval (4 to 60 seconds, default 6) or *Only
+  by hand*. The slider pauses while the pointer or the keyboard focus is on
+  it, and for members who prefer reduced motion.
+- Members switch slides with the arrows, the dots, the arrow keys or by
+  swiping on touch screens.
+- Images up to 15 MiB; 3:1 works best (for example 1800 × 600 pixels). Phones
+  show banners in 2:1 and crop the sides. Images larger than 2400 × 1200
+  pixels are scaled down; smaller ones keep their format, so animated GIFs
+  stay animated.
+- Use the arrows in the list to reorder banners; the pencil edits the text
+  and replaces the image.
+
+Changes reach everyone right away, without reloading.
 
 ## Audit log
 
