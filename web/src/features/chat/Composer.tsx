@@ -295,7 +295,7 @@ export function Composer({
   const canSend = (text.trim().length > 0 || uploads.items.some((u) => u.status === 'done')) && !uploads.busy
 
   return (
-    <form onSubmit={send} className="relative border-t border-border px-4 py-3">
+    <form onSubmit={send} className="relative min-h-footer border-t border-border px-4 py-3">
       {replyTo && !thread && (
         <div className="mb-2 flex items-center gap-2 rounded-md bg-surface-2 px-3 py-1.5 text-xs text-muted">
           <Icon name="reply" size={14} />

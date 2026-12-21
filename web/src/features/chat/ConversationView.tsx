@@ -334,17 +334,17 @@ export function ConversationView({ conversation, title, topic, icon, actions }: 
               onEditLast={editLast}
             />
           ) : sharedNotice ? (
-            <p className="flex items-center gap-2 border-t border-border px-4 py-3 text-sm text-muted">
+            <p className="flex min-h-footer items-center gap-2 border-t border-border px-4 py-3 text-sm text-muted">
               <Icon name="globe" size={16} className="shrink-0" />
               {sharedNotice}
             </p>
           ) : timedOut ? (
-            <p className="flex items-center gap-2 border-t border-border px-4 py-3 text-sm text-warning">
+            <p className="flex min-h-footer items-center gap-2 border-t border-border px-4 py-3 text-sm text-warning">
               <Icon name="hourglass" size={16} />
               {t('chat.timedOut', { until: formatDateTime(timedOut.toISOString(), i18n.language) })}
             </p>
           ) : (
-            <p className="border-t border-border px-4 py-3 text-sm text-muted">{t('chat.readOnly')}</p>
+            <p className="flex min-h-footer items-center border-t border-border px-4 py-3 text-sm text-muted">{t('chat.readOnly')}</p>
           )}
           {dropping && (
             <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-xl border-2 border-dashed border-accent bg-bg/80 text-lg font-medium">

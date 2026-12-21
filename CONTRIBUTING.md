@@ -12,6 +12,9 @@ instead of opening an issue.
   first, then the solution you have in mind.
 - **Improve translations.** The web app ships English and German
   (`web/src/i18n`); corrections and new languages are welcome.
+- **Improve the documentation.** The [wiki](https://github.com/ArgonHC/Helium/wiki)
+  is generated from `docs/wiki`: edit the page there and open a pull request.
+  Changes made directly in the wiki are overwritten by the next publish.
 - **Send pull requests** for open issues. For larger changes, open an issue
   first so that we can agree on the approach.
 
@@ -26,9 +29,11 @@ The [architecture document](docs/architecture.md) describes the design and the
 |---|---|
 | `server/` | Go server: API, signaling, SFU, CLI (`cmd/helium`, `internal/`, `migrations/`) |
 | `web/` | React + TypeScript web app and PWA |
+| `clients/` | Android and iOS app (Capacitor), Windows and macOS app (Tauri) |
 | `deploy/`, `docker-compose.yml`, `Caddyfile` | Container images and deployment configuration |
 | `scripts/` | Installer, updater, backup and restore scripts |
-| `docs/` | Architecture, API, operations, development guide and brand assets |
+| `docs/` | Architecture, API, operations, development guide, brand assets |
+| `docs/wiki/` | Source of the [GitHub wiki](https://github.com/ArgonHC/Helium/wiki) |
 
 ## Guidelines
 
@@ -39,6 +44,8 @@ The [architecture document](docs/architecture.md) describes the design and the
 - Ship complete work: no placeholders, commented-out code or `TODO` markers.
 - Add or update tests for behaviour you change. Database changes need a new
   migration in `server/migrations` (never edit a released one).
+- Update the documentation with the change: `docs/` for the technical
+  reference, `docs/wiki/` for user and administrator guides.
 - Security matters most: validate input on the server, keep the strict
   Content Security Policy working, and never log secrets or tokens.
 
