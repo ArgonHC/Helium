@@ -48,7 +48,7 @@ export function TablePanel({ conversation, onClose }: { conversation: Conversati
   }, [channelId])
 
   return (
-    <SidePanel title={t('apps.pnp.table')} closeLabel={t('apps.pnp.closeTable')} onClose={onClose} wide>
+    <SidePanel title={t('apps.pnp.table')} closeLabel={t('apps.pnp.closeTable')} onClose={onClose} widthClass="md:w-[26rem] 2xl:w-[32rem]">
       <Tabs
         label={t('apps.pnp.table')}
         value={tab}
@@ -97,6 +97,7 @@ function CombatTab({ channelId, table }: { channelId: string; table: PnpTable })
   const seatable = sortCharacters(Object.values(characters).filter((c) => !seated.has(c.id) && (gm || c.owner_id === selfId)))
   const [seat, setSeat] = useState('')
   const seatId = seatable.some((c) => c.id === seat) ? seat : (seatable[0]?.id ?? '')
+  const ownsNone = Object.values(characters).every((c) => c.owner_id !== selfId)
   const needsInitiative = table.figures.some((f) => f.initiative === null && canControl(f, selfId, gm))
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -107,39 +108,41 @@ function CombatTab({ channelId, table }: { channelId: string; table: PnpTable })
 
   return (
     <div className="flex flex-col gap-3 p-3">
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface-2 p-2">
+      <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface-2 p-2">
         {combat ? (
           <>
-            <span className="flex items-center gap-1.5 text-sm font-semibold">
-              <Icon name="sword" size={16} className="text-accent" />
-              {t('apps.pnp.combat.round', { round: combat.round })}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-xs text-muted">
-              {current ? t('apps.pnp.combat.turn', { name: current.name }) : t('apps.pnp.combat.hiddenTurn')}
-            </span>
-            {gm && (
-              <IconButton
-                icon="chevronLeft"
-                size="sm"
-                label={t('apps.pnp.combat.previous')}
-                disabled={busy}
-                onClick={() => void run(() => pnpCombat(channelId, 'previous'))}
-              />
-            )}
+            <p className="flex min-w-0 items-center gap-1.5 text-sm">
+              <Icon name="sword" size={16} className="shrink-0 text-accent" />
+              <span className="shrink-0 font-semibold">{t('apps.pnp.combat.round', { round: combat.round })}</span>
+              <span className="min-w-0 truncate text-muted">
+                · {current ? t('apps.pnp.combat.turn', { name: current.name }) : t('apps.pnp.combat.hiddenTurn')}
+              </span>
+            </p>
             {(gm || myTurn) && (
-              <Button variant="secondary" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run(() => pnpCombat(channelId, 'next'))}>
-                {myTurn && !gm ? t('apps.pnp.combat.endTurn') : t('apps.pnp.combat.next')}
-                <Icon name="chevronRight" size={14} />
-              </Button>
-            )}
-            {gm && (
-              <Button variant="ghost" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run(() => pnpCombat(channelId, 'end'))}>
-                {t('apps.pnp.combat.end')}
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {gm && (
+                  <IconButton
+                    icon="chevronLeft"
+                    size="sm"
+                    label={t('apps.pnp.combat.previous')}
+                    disabled={busy}
+                    onClick={() => void run(() => pnpCombat(channelId, 'previous'))}
+                  />
+                )}
+                <Button variant="secondary" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run(() => pnpCombat(channelId, 'next'))}>
+                  {myTurn && !gm ? t('apps.pnp.combat.endTurn') : t('apps.pnp.combat.next')}
+                  <Icon name="chevronRight" size={14} />
+                </Button>
+                {gm && (
+                  <Button variant="ghost" className="ml-auto px-2 py-1 text-xs" disabled={busy} onClick={() => void run(() => pnpCombat(channelId, 'end'))}>
+                    {t('apps.pnp.combat.end')}
+                  </Button>
+                )}
+              </div>
             )}
           </>
         ) : (
-          <>
+          <div className="flex flex-wrap items-center gap-2">
             <span className="min-w-0 flex-1 text-xs text-muted">{t(gm ? 'apps.pnp.combat.idleGm' : 'apps.pnp.combat.idle')}</span>
             {gm && (
               <Button className="px-2 py-1 text-xs" disabled={busy || table.figures.length === 0} onClick={() => void run(() => pnpCombat(channelId, 'start'))}>
@@ -147,7 +150,7 @@ function CombatTab({ channelId, table }: { channelId: string; table: PnpTable })
                 {t('apps.pnp.combat.start')}
               </Button>
             )}
-          </>
+          </div>
         )}
       </div>
 
@@ -177,43 +180,43 @@ function CombatTab({ channelId, table }: { channelId: string; table: PnpTable })
         </ol>
       )}
 
-      <div className="flex flex-col gap-2 border-t border-border pt-3">
-        {seatable.length > 0 && (
-          <form
-            className="flex items-end gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (seatId) void run(() => addPnpFigures(channelId, { character_id: seatId }))
-            }}
-          >
-            <SelectField
-              label={t('apps.pnp.figures.seat')}
-              className="min-w-0 flex-1"
-              value={seatId}
-              onChange={(e) => setSeat(e.target.value)}
-              options={seatable.map((c) => ({ value: c.id, label: gm && c.owner_id !== selfId ? `${c.name} (${ownerName(c.owner_id)})` : c.name }))}
-            />
-            <Button type="submit" variant="secondary" disabled={busy || !seatId}>
-              {t('apps.pnp.figures.join')}
-            </Button>
-          </form>
-        )}
-        {seatable.length === 0 && !gm && Object.values(characters).every((c) => c.owner_id !== selfId) && (
-          <p className="text-xs text-muted">{t('apps.pnp.figures.noCharacter')}</p>
-        )}
-        {gm && (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => setAdding(true)}>
-              <Icon name="plus" size={16} />
-              {t('apps.pnp.figures.addNpc')}
-            </Button>
-            <Button variant="ghost" onClick={() => setClearing(true)} disabled={table.figures.length === 0 && !table.map}>
-              <Icon name="trash" size={16} />
-              {t('apps.pnp.figures.clear')}
-            </Button>
-          </div>
-        )}
-      </div>
+      {(gm || seatable.length > 0 || ownsNone) && (
+        <div className="flex flex-col gap-2 border-t border-border pt-3">
+          {seatable.length > 0 && (
+            <form
+              className="flex items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (seatId) void run(() => addPnpFigures(channelId, { character_id: seatId }))
+              }}
+            >
+              <SelectField
+                label={t('apps.pnp.figures.seat')}
+                className="min-w-0 flex-1"
+                value={seatId}
+                onChange={(e) => setSeat(e.target.value)}
+                options={seatable.map((c) => ({ value: c.id, label: gm && c.owner_id !== selfId ? `${c.name} (${ownerName(c.owner_id)})` : c.name }))}
+              />
+              <Button type="submit" variant="secondary" disabled={busy || !seatId}>
+                {t('apps.pnp.figures.join')}
+              </Button>
+            </form>
+          )}
+          {seatable.length === 0 && !gm && ownsNone && <p className="text-xs text-muted">{t('apps.pnp.figures.noCharacter')}</p>}
+          {gm && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => setAdding(true)}>
+                <Icon name="plus" size={16} />
+                {t('apps.pnp.figures.addNpc')}
+              </Button>
+              <Button variant="ghost" onClick={() => setClearing(true)} disabled={table.figures.length === 0 && !table.map}>
+                <Icon name="trash" size={16} />
+                {t('apps.pnp.figures.clear')}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       {adding && <AddFigureDialog channelId={channelId} onClose={() => setAdding(false)} />}
       {clearing && (
         <ConfirmDialog
@@ -366,30 +369,30 @@ function FigureRow({
                   <Icon name="heart" size={14} />
                   {t('apps.pnp.figures.heal')}
                 </Button>
-                <form onSubmit={saveInitiative} className="ml-auto">
-                  <TextField
-                    label={t('apps.pnp.figures.initiative')}
-                    type="number"
-                    min={-20}
-                    max={60}
-                    className="w-20"
-                    value={initiative}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onBlur={() => saveInitiative()}
-                  />
-                </form>
               </div>
-              <div className="flex items-center justify-between gap-2 text-xs text-muted">
-                <span>{t('apps.pnp.figures.initBonus', { bonus: formatBonus(f.init_bonus) })}</span>
-                <button
-                  type="button"
-                  className="flex items-center gap-1 text-accent hover:underline"
-                  onClick={() => void attempt(() => rollPnpInitiative(channelId, [f.id]))}
-                >
-                  <Icon name="dice" size={12} />
-                  {t('apps.pnp.figures.rollInitiative')}
-                </button>
-              </div>
+              <form onSubmit={saveInitiative} className="flex items-end gap-2">
+                <TextField
+                  label={t('apps.pnp.figures.initiative')}
+                  type="number"
+                  min={-20}
+                  max={60}
+                  className="w-20"
+                  value={initiative}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onBlur={() => saveInitiative()}
+                />
+                <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 pb-2 text-xs text-muted">
+                  <span>{t('apps.pnp.figures.initBonus', { bonus: formatBonus(f.init_bonus) })}</span>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 text-accent hover:underline"
+                    onClick={() => void attempt(() => rollPnpInitiative(channelId, [f.id]))}
+                  >
+                    <Icon name="dice" size={12} />
+                    {t('apps.pnp.figures.rollInitiative')}
+                  </button>
+                </span>
+              </form>
               <fieldset className="flex flex-wrap gap-1">
                 <legend className="mb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">{t('apps.pnp.sheet.conditions')}</legend>
                 {CONDITIONS.map((c) => {

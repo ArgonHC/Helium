@@ -2230,7 +2230,7 @@ const de: Messages = {
         combat: 'Kampf',
         map: 'Karte',
         characters: 'Charaktere',
-        secret: 'Geheime Würfe',
+        secret: 'Geheim',
       },
       abilities: {
         str: 'Stärke',

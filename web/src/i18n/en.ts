@@ -2227,7 +2227,7 @@ const en = {
         combat: 'Combat',
         map: 'Map',
         characters: 'Characters',
-        secret: 'Secret rolls',
+        secret: 'Secret',
       },
       abilities: {
         str: 'Strength',

@@ -4,7 +4,7 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Conversation } from '../../../api/chat'
-import { checkVocabulary, parseRollCommand, splitCommand, suggestChecks, type RollCommand } from './command'
+import { checkVocabulary, normalizeWord, parseRollCommand, splitCommand, suggestChecks, type RollCommand } from './command'
 import { formatBonus, initiativeModifier, saveModifier, skillModifier, modifier, type Ability } from './rules'
 import { useActiveCharacter, usePnpSettings, isGameMaster } from './store'
 import type { PnpSheet } from '../../../api/apps'
@@ -94,7 +94,8 @@ export function useRollCommands(conversation: Conversation): RollCommands | null
         const cmd = splitCommand(before)
         if (!cmd || !character) return []
         const m = /^(\S*)$/.exec(cmd.rest)
-        if (!m || !m[1] || /^[\d+-]/.test(m[1])) return []
+        // A complete name needs no suggestion: Enter sends it.
+        if (!m || !m[1] || /^[\d+-]/.test(m[1]) || vocabulary.has(normalizeWord(m[1]))) return []
         const start = before.length - m[1].length
         return suggestChecks(vocabulary, m[1]).map((s) => {
           const label = checkLabel(s.key)

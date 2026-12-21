@@ -131,7 +131,7 @@ function MapBoard({ channelId, table, map, zoomable = false }: { channelId: stri
           />
         </div>
       )}
-      <div className={zoomable ? 'max-h-[calc(100dvh-14rem)] overflow-auto rounded-lg' : ''}>
+      <div className={zoomable ? 'max-h-[calc(100dvh-15rem)] overflow-auto rounded-lg' : ''}>
         <MapView
           channelId={channelId}
           map={map}
@@ -151,6 +151,7 @@ function MapBoard({ channelId, table, map, zoomable = false }: { channelId: stri
             }
           }}
           zoom={zoom}
+          fitHeight={zoomable ? '(100dvh - 15rem)' : undefined}
         />
       </div>
       {current ? (
@@ -207,9 +208,11 @@ interface MapViewProps {
   onMove: (f: PnpFigure, pos: Cell) => void
   onCell: (pos: Cell) => void
   zoom: number
+  /** Height (CSS) the map fits into at 100 %. */
+  fitHeight?: string
 }
 
-function MapView({ channelId, map, figures, turn, selected, canMove, onSelect, onMove, onCell, zoom }: MapViewProps) {
+function MapView({ channelId, map, figures, turn, selected, canMove, onSelect, onMove, onCell, zoom, fitHeight }: MapViewProps) {
   const { t } = useTranslation()
   const boardRef = useRef<HTMLDivElement>(null)
   const drag = useRef<{ id: string; x: number; y: number; moved: boolean } | null>(null)
@@ -264,8 +267,13 @@ function MapView({ channelId, map, figures, turn, selected, canMove, onSelect, o
   return (
     <div
       ref={boardRef}
-      className="relative overflow-hidden rounded-lg bg-surface-3 select-none"
-      style={{ aspectRatio: `${map.width} / ${map.height}`, width: `${zoom * 100}%`, containerType: 'inline-size' }}
+      className="relative mx-auto overflow-hidden rounded-lg bg-surface-3 select-none"
+      style={{
+        aspectRatio: `${map.width} / ${map.height}`,
+        // The large view fits the whole map at 100 %.
+        width: fitHeight && zoom === 1 ? `min(100%, calc(${fitHeight} * ${map.width / map.height}))` : `${zoom * 100}%`,
+        containerType: 'inline-size',
+      }}
       onClick={(e) => {
         if (e.target !== e.currentTarget && !(e.target instanceof SVGElement) && !(e.target instanceof HTMLImageElement)) return
         const cell = cellAt(e.clientX, e.clientY)
@@ -326,17 +334,17 @@ function MapView({ channelId, map, figures, turn, selected, canMove, onSelect, o
               if (!dragged && movable) onSelect(f.id)
             }}
             onKeyDown={(e) => onKeyDown(e, f)}
-            className={`absolute flex touch-none items-center justify-center p-[6%] ${movable ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}`}
+            className={`absolute flex touch-none items-center justify-center ${movable ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}`}
             style={box(f.pos, size)}
           >
             <span
-              className={`flex h-full w-full items-center justify-center rounded-full font-bold shadow-md ring-2 ${
+              className={`flex h-[88%] w-[88%] items-center justify-center rounded-full font-bold shadow-md ring-2 ${
                 selected === f.id ? 'ring-white ring-offset-2 ring-offset-accent' : turn === f.id ? 'ring-accent' : 'ring-black/40'
               } ${f.health === 'down' ? 'opacity-60 grayscale' : ''} ${f.hidden ? 'opacity-60 outline-2 outline-white outline-dashed' : ''}`}
               style={{
                 background: f.color,
                 color: contrastText(f.color),
-                fontSize: `${((size * map.grid) / map.width) * 100 * 0.32}cqw`,
+                fontSize: `${((size * map.grid) / map.width) * 100 * 0.36}cqw`,
               }}
             >
               {initials(f.name)}
@@ -348,7 +356,17 @@ function MapView({ channelId, map, figures, turn, selected, canMove, onSelect, o
   )
 }
 
-function UploadButton({ channelId, label, variant = 'primary' }: { channelId: string; label: string; variant?: 'primary' | 'secondary' }) {
+function UploadButton({
+  channelId,
+  label,
+  variant = 'primary',
+  align = 'center',
+}: {
+  channelId: string
+  label: string
+  variant?: 'primary' | 'secondary'
+  align?: 'center' | 'start'
+}) {
   const { t, i18n } = useTranslation()
   const input = useRef<HTMLInputElement>(null)
   const [progress, setProgress] = useState<number | null>(null)
@@ -365,7 +383,7 @@ function UploadButton({ channelId, label, variant = 'primary' }: { channelId: st
     setProgress(null)
   }
   return (
-    <div className="flex flex-col items-center gap-1">
+    <div className={`flex flex-col gap-1 ${align === 'center' ? 'items-center' : 'items-start'}`}>
       <input ref={input} type="file" accept={MAP_ACCEPT} className="hidden" onChange={(e) => void pick(e)} />
       <Button variant={variant} busy={progress !== null} onClick={() => input.current?.click()}>
         <Icon name="upload" size={16} />
@@ -421,7 +439,7 @@ function GridSettings({ channelId, map, grid, onChange }: { channelId: string; m
             onChange={(on) => void attempt(() => updatePnpMap(channelId, { show_grid: on }))}
           />
           <div className="flex flex-wrap items-start justify-between gap-2 border-t border-border pt-3">
-            <UploadButton channelId={channelId} label={t('apps.pnp.map.replace')} variant="secondary" />
+            <UploadButton channelId={channelId} label={t('apps.pnp.map.replace')} variant="secondary" align="start" />
             <Button variant="ghost" className="text-danger" onClick={() => setRemoving(true)}>
               <Icon name="trash" size={16} />
               {t('apps.pnp.map.remove')}

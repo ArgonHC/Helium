@@ -133,6 +133,8 @@ function SheetView({ conversation, character: c, canEdit }: { conversation: Conv
   const secretAllowed = conversation.kind === 'channel' && (gm || !!settings?.secret_rolls)
 
   const roll = async (check: string) => {
+    // Buttons stay enabled (and focused) while a roll runs; extra clicks wait.
+    if (rolling) return
     setRolling(check)
     await rollInto(conversation, { check, character_id: c.id, ...(mode ? { mode } : {}), ...(secret && secretAllowed ? { secret: true } : {}) })
     setRolling(null)
@@ -145,7 +147,7 @@ function SheetView({ conversation, character: c, canEdit }: { conversation: Conv
   }
   const toggleCondition = (k: string) => void vitals({ conditions: s.conditions.includes(k) ? s.conditions.filter((x) => x !== k) : [...s.conditions, k] })
   const rollButton = (check: string, text: string, label: string, className = '') => (
-    <RollButton label={label} busy={rolling === check} disabled={!canEdit || rolling !== null} onClick={() => void roll(check)} className={className}>
+    <RollButton label={label} busy={rolling === check} disabled={!canEdit} onClick={() => void roll(check)} className={className}>
       {text}
     </RollButton>
   )
@@ -242,7 +244,7 @@ function SheetView({ conversation, character: c, canEdit }: { conversation: Conv
           </Block>
           <Block title={t('apps.pnp.sheet.skills')}>
             <ul className="flex flex-col">
-              {Object.entries(SKILLS).map(([k, a]) => (
+              {sortedSkills(t).map(([k, a]) => (
                 <li key={k} className="flex items-center gap-2 border-b border-border/50 py-0.5 last:border-0">
                   <ProfDot level={s.skills[k] ?? 0} />
                   <span className="min-w-0 flex-1 truncate text-sm">
@@ -397,6 +399,11 @@ function SheetView({ conversation, character: c, canEdit }: { conversation: Conv
       </div>
     </div>
   )
+}
+
+/** Skills in the alphabetical order of the current language. */
+function sortedSkills(t: (key: string) => string): [string, Ability][] {
+  return Object.entries(SKILLS).sort(([a], [b]) => t(`apps.pnp.skills.${a}`).localeCompare(t(`apps.pnp.skills.${b}`)))
 }
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
@@ -662,7 +669,7 @@ function SheetEditor({ character, onSaved, onCancel }: { character: PnpCharacter
 
         <Block title={t('apps.pnp.sheet.skills')}>
           <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
-            {Object.entries(SKILLS).map(([k, a]) => (
+            {sortedSkills(t).map(([k, a]) => (
               <div key={k} className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate text-sm">
                   {t(`apps.pnp.skills.${k}`)} <span className="text-xs text-faint">({t(`apps.pnp.abilityShort.${a as Ability}`)})</span>
