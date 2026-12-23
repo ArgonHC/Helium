@@ -28,7 +28,7 @@ RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.
 # Runtime: Alpine (instead of distroless) because the admin backup feature
 # needs pg_dump in the exact major version of the database server, and the
 # Podcaster app mixes recordings with opusdec (opus-tools) and lame.
-FROM alpine:3.24
+FROM alpine:3.25
 ARG HELIUM_COMMIT=unknown
 LABEL org.opencontainers.image.title="helium-server" \
       org.opencontainers.image.source="https://github.com/ArgonHC/Helium" \
