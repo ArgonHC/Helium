@@ -177,7 +177,7 @@ services:
     logging: *default-logging
 
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
