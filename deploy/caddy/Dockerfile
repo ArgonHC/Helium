@@ -5,7 +5,7 @@
 
 # The web app is the same on every architecture: build it once on the
 # build machine.
-FROM --platform=$BUILDPLATFORM node:25-alpine AS web-build
+FROM --platform=$BUILDPLATFORM node:26-alpine AS web-build
 WORKDIR /build/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
