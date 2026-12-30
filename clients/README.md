@@ -45,6 +45,10 @@ for release tags:
 
 For a tag `v*.*.*` the APK and the desktop installers are attached to the
 GitHub release of that tag (publish the release first; the job can be re-run).
+If the build of one platform fails, the others are attached anyway and the
+last job names the missing one; *Re-run failed jobs* adds it later. Helium
+servers find the files by their names (`*-setup.exe`, `*.dmg`, `*.apk`) and
+offer them to their members, so keep these patterns.
 The app version is always taken from `VERSION`.
 
 Repository secrets (*Settings › Secrets and variables › Actions*), all optional:
@@ -62,8 +66,10 @@ with the same key:
 keytool -genkeypair -v -keystore helium.keystore -alias helium -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-The desktop installers are not code-signed. Windows SmartScreen and macOS
-Gatekeeper warn on first start (macOS: right-click › Open). Signing needs a
+The desktop installers are not code-signed with a certificate. Windows
+SmartScreen and macOS Gatekeeper warn on first start (macOS: *System
+Settings › Privacy & Security › Open Anyway*). The macOS app has an ad-hoc
+signature, without which Apple Silicon refuses to start it. Signing needs a
 code signing certificate (Windows) or an Apple Developer ID; see the Tauri
 guides on [Windows](https://tauri.app/distribute/sign/windows/) and
 [macOS](https://tauri.app/distribute/sign/macos/) code signing.
@@ -135,8 +141,9 @@ npx tauri dev     # run
 npx tauri build   # installer for this system
 ```
 
-Linux builds compile and run for development, but are not shipped: the
-WebKitGTK builds of most distributions have no WebRTC, so voice does not work.
+Linux builds compile and run for development, but are not shipped: WebKitGTK
+has no WebRTC, so voice does not work (disabled in 2.54, announced for the
+[next release cycle](https://webkitgtk.org/2026/09/16/webkitgtk-2.54-highlights.html)).
 On Linux, global hotkeys need an X11 session (Wayland does not let apps read
 keys of other windows).
 
