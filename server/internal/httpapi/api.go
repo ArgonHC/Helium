@@ -103,6 +103,8 @@ func (a *API) Router() http.Handler {
 	r.Get("/api/health", a.health)
 	// Server identity for the server picker of the mobile and desktop apps.
 	r.With(a.anonymousRateLimit).Get("/api/client", a.clientInfo)
+	// Installers of the apps, also offered on the sign-in page.
+	r.With(a.anonymousRateLimit).Get("/api/client/downloads", a.clientDownloads)
 	// Prometheus scrapes authenticate with HELIUM_METRICS_TOKEN.
 	r.Get("/metrics", a.prometheus)
 	// Signed download links work without a bearer token (for <img> tags).

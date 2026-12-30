@@ -48,6 +48,18 @@ const PATHS = {
       <path d="M8 20h8M12 16v4M12 13V7m-3 3 3-3 3 3" />
     </>
   ),
+  monitor: (
+    <>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" />
+    </>
+  ),
+  smartphone: (
+    <>
+      <rect x="6" y="2" width="12" height="20" rx="2.5" />
+      <path d="M11 18.5h2" />
+    </>
+  ),
   screenOff: (
     <>
       <rect x="3" y="4" width="18" height="12" rx="2" />

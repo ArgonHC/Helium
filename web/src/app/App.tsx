@@ -12,6 +12,7 @@ import { EventsView } from '../features/events/EventsView'
 import { pendingFederationResume } from '../features/federation/resume'
 import { HomeView } from '../features/home/HomeView'
 import { AppShell, ChannelRoute, DmRoute } from '../pages/app/AppShell'
+import { DownloadPage } from '../pages/auth/DownloadPage'
 import { FederationAuthorizePage } from '../pages/auth/FederationAuthorizePage'
 import { LoginPage } from '../pages/auth/LoginPage'
 import { RegisterPage } from '../pages/auth/RegisterPage'
@@ -130,6 +131,7 @@ function Root() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/invite/:code" element={<RegisterPage />} />
       </Route>
+      <Route path="/download" element={<DownloadPage />} />
       <Route path="/federation/authorize" element={<FederationAuthorizePage />} />
       <Route element={<RequireEnrollment />}>
         <Route path="/setup-2fa" element={<SetupMfaPage />} />

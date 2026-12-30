@@ -1,9 +1,10 @@
-// User settings: account, security, appearance, audio, video, notifications and
-// the characters of the WoW Forever app (while it is enabled). The dialog is
+// User settings: account, security, appearance, audio, video, notifications, the
+// downloads of the desktop and mobile apps and the characters of the WoW Forever app (while it is enabled). The dialog is
 // opened from the account panel and stays open across navigation.
 
 import { useTranslation } from 'react-i18next'
 import { Dialog } from '../../components/Dialog'
+import { Section } from '../../components/form'
 import { Tabs } from '../../components/Tabs'
 import { useUi, type SettingsTab } from '../../stores/ui'
 import { AccountTab } from './AccountTab'
@@ -11,6 +12,7 @@ import { AppearanceTab } from './AppearanceTab'
 import { AudioTab, VideoTab } from './MediaTabs'
 import { NotificationsTab } from './NotificationsTab'
 import { SecurityTab } from './SecurityTab'
+import { AppDownloads } from '../downloads/AppDownloads'
 import { useWoWSettings } from '../apps/wow/store'
 import { WoWCharactersTab } from '../apps/wow/WoWCharactersTab'
 
@@ -36,6 +38,7 @@ export function SettingsDialog() {
           { id: 'audio', label: t('settings.tabs.audio'), icon: 'mic' },
           { id: 'video', label: t('settings.tabs.video'), icon: 'camera' },
           { id: 'notifications', label: t('settings.tabs.notifications'), icon: 'bell' },
+          { id: 'downloads', label: t('settings.tabs.downloads'), icon: 'download' },
           ...(wow ? [{ id: 'wow' as const, label: t('settings.tabs.wow'), icon: 'shield' as const }] : []),
         ]}
       >
@@ -46,6 +49,11 @@ export function SettingsDialog() {
           {tab === 'audio' && <AudioTab />}
           {tab === 'video' && <VideoTab />}
           {tab === 'notifications' && <NotificationsTab />}
+          {tab === 'downloads' && (
+            <Section title={t('downloads.title')} description={t('downloads.subtitle', { server: window.location.host })}>
+              <AppDownloads />
+            </Section>
+          )}
           {tab === 'wow' && <WoWCharactersTab />}
         </div>
       </Tabs>

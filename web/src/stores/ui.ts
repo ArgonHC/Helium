@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 import type { ChannelKind } from '../api/types'
 
-export type SettingsTab = 'account' | 'security' | 'appearance' | 'audio' | 'video' | 'notifications' | 'wow'
+export type SettingsTab = 'account' | 'security' | 'appearance' | 'audio' | 'video' | 'notifications' | 'downloads' | 'wow'
 
 export type Modal =
   | { kind: 'profile'; userId: string }
@@ -25,6 +25,8 @@ interface Persisted {
   collapsed: Record<string, true>
   /** Large screens: the member list shows avatars only. */
   membersCompact: boolean
+  /** The dashboard's hint about the desktop and mobile apps was closed. */
+  appHintClosed: boolean
 }
 
 function load(): Persisted {
@@ -34,15 +36,15 @@ function load(): Persisted {
     if (raw && raw.collapsed && typeof raw.collapsed === 'object') {
       for (const id of Object.keys(raw.collapsed).slice(0, 500)) collapsed[id] = true
     }
-    return { collapsed, membersCompact: raw?.membersCompact === true }
+    return { collapsed, membersCompact: raw?.membersCompact === true, appHintClosed: raw?.appHintClosed === true }
   } catch {
-    return { collapsed: {}, membersCompact: false }
+    return { collapsed: {}, membersCompact: false, appHintClosed: false }
   }
 }
 
-function save(p: Persisted): void {
+function save({ collapsed, membersCompact, appHintClosed }: Persisted): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(p))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ collapsed, membersCompact, appHintClosed }))
   } catch {
     // Storage disabled: the layout applies to this tab only.
   }
@@ -61,6 +63,7 @@ interface UiState extends Persisted {
   closeSettings: () => void
   toggleCollapsed: (categoryId: string) => void
   setMembersCompact: (compact: boolean) => void
+  closeAppHint: () => void
   setSidebarOpen: (open: boolean) => void
   setMembersOpen: (open: boolean) => void
 }
@@ -80,11 +83,15 @@ export const useUi = create<UiState>((set, get) => ({
     if (collapsed[categoryId]) delete collapsed[categoryId]
     else collapsed[categoryId] = true
     set({ collapsed })
-    save({ collapsed, membersCompact: get().membersCompact })
+    save(get())
   },
   setMembersCompact(membersCompact) {
     set({ membersCompact })
-    save({ collapsed: get().collapsed, membersCompact })
+    save(get())
+  },
+  closeAppHint() {
+    set({ appHintClosed: true })
+    save(get())
   },
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen, membersOpen: sidebarOpen ? false : get().membersOpen }),
   setMembersOpen: (membersOpen) => set({ membersOpen, sidebarOpen: membersOpen ? false : get().sidebarOpen }),

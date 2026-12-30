@@ -234,8 +234,10 @@ cd /opt/helium && sudo ./scripts/update.sh
 ## Apps for phones and desktops
 
 The apps load the web app of your own server, so one app works with every
-Helium server. Download them from the
-[latest release](https://github.com/ArgonHC/Helium/releases/latest):
+Helium server. Members download them from your server: the dashboard offers
+the installer for their system, the sign-in page links to `/download`, and
+all of them are under *Settings › App downloads*. The files are
+also attached to the [releases](https://github.com/ArgonHC/Helium/releases):
 
 | System | File | Adds |
 |---|---|---|

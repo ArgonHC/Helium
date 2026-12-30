@@ -23,7 +23,9 @@ import (
 	"github.com/ArgonHC/Helium/server/internal/db"
 	"github.com/ArgonHC/Helium/server/internal/keys"
 	"github.com/ArgonHC/Helium/server/internal/mfa"
+	"github.com/ArgonHC/Helium/server/internal/settings"
 	"github.com/ArgonHC/Helium/server/internal/store"
+	"github.com/ArgonHC/Helium/server/internal/updates"
 )
 
 // The integration test needs a disposable PostgreSQL database and Redis:
@@ -290,6 +292,21 @@ func TestIntegration(t *testing.T) {
 	r = anon.expect(anon.do("GET", "/api/client", nil), 200, "client info")
 	if str(r.body, "app") != "helium" || r.header.Get("Access-Control-Allow-Origin") != "*" {
 		t.Fatalf("client info = %v %v", r.body, r.header)
+	}
+	// Installers of the apps: known after an update check, public.
+	r = anon.expect(anon.do("GET", "/api/client/downloads", nil), 200, "downloads before a check")
+	if len(r.body["downloads"].([]any)) != 0 || str(r.body, "releases_url") != "https://github.com/ArgonHC/Helium/releases" {
+		t.Fatalf("downloads = %v", r.body)
+	}
+	if err := a.Settings.SetInternal(ctx, settings.UpdatesDownloads, []updates.Download{
+		{Platform: "windows", Version: "0.4.0", URL: "https://github.com/ArgonHC/Helium/releases/download/v0.4.0/Helium_0.4.0_x64-setup.exe"},
+		{Platform: "macos", Version: "0.4.0", URL: "https://github.com/someone/fork/releases/download/v0.4.0/Helium_0.4.0_universal.dmg"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r = anon.expect(anon.do("GET", "/api/client/downloads", nil), 200, "downloads")
+	if list := r.body["downloads"].([]any); len(list) != 1 || list[0].(map[string]any)["platform"] != "windows" {
+		t.Fatalf("downloads = %v", r.body)
 	}
 	r = user.expect(user.do("GET", "/api/push/native", nil), 200, "native push status")
 	if r.body["android"] != false || r.body["ios"] != false {

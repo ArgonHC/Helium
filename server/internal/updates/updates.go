@@ -129,6 +129,14 @@ type ghRelease struct {
 	Draft       bool      `json:"draft"`
 	Prerelease  bool      `json:"prerelease"`
 	PublishedAt time.Time `json:"published_at"`
+	Assets      []ghAsset `json:"assets"`
+}
+
+type ghAsset struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+	Size  int64  `json:"size"`
+	URL   string `json:"browser_download_url"`
 }
 
 // Check queries GitHub now and stores the result.
@@ -156,23 +164,37 @@ func (c *Checker) Check(ctx context.Context) (Status, error) {
 		st.NotifiedTag = st.Latest.Tag
 		_ = c.settings.SetInternal(ctx, settings.UpdatesState, st)
 	}
+	if err == nil {
+		// The update status stays valid when only the installer list fails.
+		if dlErr := c.refreshDownloads(ctx); dlErr != nil && ctx.Err() == nil {
+			c.log.Warn("refreshing the app downloads failed", "error", dlErr)
+		}
+	}
 	return c.Status(ctx), err
 }
 
-func (c *Checker) fetch(ctx context.Context, st *State) error {
-	url := fmt.Sprintf("%s/repos/%s/releases/latest", c.apiBase, c.repo)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+// newRequest prepares a GitHub API request for a path below the repository.
+func (c *Checker) newRequest(ctx context.Context, path string) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/repos/%s%s", c.apiBase, c.repo, path), nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "Helium-Update-Checker/"+c.current)
-	if st.ETag != "" && st.Latest != nil {
-		req.Header.Set("If-None-Match", st.ETag)
-	}
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	return req, nil
+}
+
+func (c *Checker) fetch(ctx context.Context, st *State) error {
+	req, err := c.newRequest(ctx, "/releases/latest")
+	if err != nil {
+		return err
+	}
+	if st.ETag != "" && st.Latest != nil {
+		req.Header.Set("If-None-Match", st.ETag)
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {

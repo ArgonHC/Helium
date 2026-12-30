@@ -18,6 +18,7 @@ import { channelTree, channelVoiceStates, displayName, memberList, useRealtime, 
 import { upcomingEvents, useEvents } from '../../stores/events'
 import { useUi } from '../../stores/ui'
 import { EventCard } from '../events/EventsView'
+import { AppHint } from '../downloads/AppHint'
 import { hostOf, useConnectedServers } from '../federation/servers'
 import { KeyCombo } from '../../components/Kbd'
 import { switcherItems } from '../switcher/search'
@@ -55,6 +56,7 @@ export function HomeView() {
               </span>
             </Button>
           </section>
+          <AppHint />
           <div className="grid gap-4 md:grid-cols-2">
             <UnreadCard />
             <VoiceCard />

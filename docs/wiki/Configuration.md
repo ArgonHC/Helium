@@ -196,7 +196,7 @@ immediately.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Check for updates | on | Ask GitHub for new releases |
+| Check for updates | on | Ask GitHub for new releases and the installers of the apps |
 | Check every | 6 hours | Time between two checks |
 
 ## Settings stored elsewhere

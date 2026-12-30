@@ -774,6 +774,12 @@ RTCRtpReceiver slot k ─▶ GainNode (per-user volume 0-200 %, ducking) ─▶ 
     `beforeExternalNavigation()`, which lets other https sites load in the
     app for 15 minutes or until the server's origin is back. Signed file
     links (`/api/files/…`) open in the system browser.
+  - *Downloads:* the update checker (`internal/updates`) also stores the
+    newest installer of each platform from the GitHub releases. Platforms
+    are looked up separately, because a new release has no installers until
+    its builds are done. The web app offers them on the dashboard, in the
+    settings and on the public page `/download`; browsers download directly
+    from GitHub.
 
 ## 8. Security architecture
 
