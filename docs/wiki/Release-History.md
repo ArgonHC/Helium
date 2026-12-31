@@ -6,6 +6,7 @@ The full notes, with upgrade instructions and downloads, are on the
 
 | Version | Date | Highlights |
 |---|---|---|
+| [0.5.1](https://github.com/ArgonHC/Helium/releases/tag/v0.5.1) | 2026-12-31 | Download the desktop and mobile apps from the web app; macOS app starts on Apple Silicon |
 | [0.5.0](https://github.com/ArgonHC/Helium/releases/tag/v0.5.0) | 2026-12-21 | Domain and HTTPS certificates in the admin panel (Let's Encrypt, self-signed, own certificate, domain change); own server icon and dashboard banners; Pen & Paper app; role mentions; this wiki |
 | [0.4.0](https://github.com/ArgonHC/Helium/releases/tag/v0.4.0) | 2026-12-20 | Apps for Android, iOS, Windows and macOS; shared channels between servers; private channels and clearer channel permissions; security fix for channel reordering |
 | [0.3.0](https://github.com/ArgonHC/Helium/releases/tag/v0.3.0) | 2026-12-20 | Apps: Raid Voices, WoW Forever, Soundboard, Podcaster; federation between Helium servers |
@@ -13,6 +14,17 @@ The full notes, with upgrade instructions and downloads, are on the
 | [0.1.3](https://github.com/ArgonHC/Helium/releases/tag/v0.1.3) | 2026-12-17 | Dashboard button, emoji picker, message reactions, social links on profiles |
 | [0.1.1](https://github.com/ArgonHC/Helium/releases/tag/v0.1.1) | 2026-12-17 | Quick switcher, home dashboard, keyboard shortcuts, member list search |
 | [0.1.0](https://github.com/ArgonHC/Helium/releases/tag/v0.1.0) | 2026-12-17 | First public release |
+
+## 0.5.1
+
+- **App downloads** in the web app: the dashboard offers the installer for
+  your system, **Settings › App downloads** and the public page `/download`
+  list all of them. See [Mobile and desktop apps](Mobile-and-Desktop-Apps).
+- **macOS**: the app now carries a basic (ad-hoc) signature. Macs with Apple
+  Silicon could report the earlier builds as damaged.
+- A failed build of one platform no longer keeps the other installers off a
+  release.
+- No database migrations.
 
 ## 0.5.0
 
