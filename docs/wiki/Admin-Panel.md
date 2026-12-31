@@ -54,7 +54,8 @@ Helium asks GitHub every 6 hours for new releases. When one is available,
 administrators see a banner in the web interface, and this page shows the
 release notes and the command to install it on the server. **Check now**
 checks right away. Installing an update always happens on the server; see
-[Updates](Updates).
+[Updates](Updates). The same check refreshes the installers that members can
+download for the [desktop and mobile apps](Mobile-and-Desktop-Apps).
 
 ## Branding
 

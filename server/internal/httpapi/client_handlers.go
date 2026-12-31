@@ -24,6 +24,12 @@ func (a *API) clientInfo(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// clientDownloads lists the app installers of the GitHub releases (known
+// from the last update check).
+func (a *API) clientDownloads(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, a.Updates.Downloads(r.Context()))
+}
+
 // pushNativeStatus tells the apps whether the server sends native push to
 // their platform.
 func (a *API) pushNativeStatus(w http.ResponseWriter, r *http.Request) {

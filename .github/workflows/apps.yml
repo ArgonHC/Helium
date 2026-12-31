@@ -2,7 +2,10 @@ name: Apps
 
 # Builds the mobile apps (clients/mobile) and the desktop app
 # (clients/desktop). On a release tag the Android APK and the desktop
-# installers are attached to the GitHub release of that tag.
+# installers are attached to the GitHub release of that tag; Helium servers
+# offer them from there on their download page. When the build of one
+# platform fails, the others are attached anyway: re-run the failed jobs to
+# add the missing one.
 #
 # Optional repository secrets (Settings › Secrets and variables › Actions):
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
@@ -107,6 +110,9 @@ jobs:
 
   ios:
     name: iOS app (simulator build)
+    # Only a check, already done on main: a release needs the macOS runner
+    # for the desktop app.
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: macos-latest
     defaults:
       run:
@@ -228,6 +234,15 @@ jobs:
         run: |
           version="$(tr -d '[:space:]' < ../../VERSION)"
           npx tauri build ${{ matrix.args }} --config "{\"version\":\"${version}\"}"
+      # Apple Silicon refuses downloaded apps without any signature.
+      - name: Check the signature
+        if: runner.os == 'macOS'
+        run: |
+          mount="$(mktemp -d)"
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" ${{ matrix.files }}
+          codesign --verify --deep --strict --verbose=2 "$mount/Helium.app"
+          codesign --display --entitlements - "$mount/Helium.app"
+          hdiutil detach -quiet "$mount"
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.name }}
@@ -236,8 +251,9 @@ jobs:
 
   release:
     name: Attach to the release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, ios, desktop-check, desktop]
+    # Also when a build failed: attach what there is.
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [android, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -257,3 +273,11 @@ jobs:
             exit 1
           fi
           gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          missing=()
+          compgen -G 'assets/*-setup.exe' > /dev/null || missing+=(Windows)
+          compgen -G 'assets/*.dmg' > /dev/null || missing+=(macOS)
+          compgen -G 'assets/*.apk' > /dev/null || missing+=(Android)
+          if (( ${#missing[@]} )); then
+            echo "::error::No installer for ${missing[*]} in ${TAG}. Re-run the failed jobs of this run to add it."
+            exit 1
+          fi

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LanguageSwitcher } from '../../components/LanguageSwitcher'
 import { useFavicon } from '../../app/favicon'
 import { ServerIcon } from '../../components/ServerIcon'
@@ -7,7 +8,15 @@ import { Logo } from '../../components/ui'
 import { changeServer, inAppShell } from '../../native'
 import { useAuthConfig } from './useAuthConfig'
 
-export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
+interface AuthLayoutProps {
+  title: string
+  subtitle?: ReactNode
+  children: ReactNode
+  /** More room for the content (the download page). */
+  wide?: boolean
+}
+
+export function AuthLayout({ title, subtitle, children, wide = false }: AuthLayoutProps) {
   const { t } = useTranslation()
   const config = useAuthConfig()
   const serverName = config.data?.server_name ?? 'Helium'
@@ -15,7 +24,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
   useFavicon(icon)
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-4 py-10">
-      <main className="w-full max-w-sm">
+      <main className={`w-full ${wide ? 'max-w-2xl' : 'max-w-sm'}`}>
         <div className="mb-6 flex flex-col items-center gap-3 text-center">
           <ServerIcon url={icon} size={64} className="drop-shadow-lg drop-shadow-accent/40" />
           <div>
@@ -35,6 +44,11 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
           <button type="button" className="hover:text-text hover:underline" onClick={() => void changeServer()}>
             {t('app.changeServer')}
           </button>
+        )}
+        {!inAppShell && !wide && (
+          <Link to="/download" className="hover:text-text hover:underline">
+            {t('downloads.link')}
+          </Link>
         )}
         <span className="inline-flex items-center gap-1.5">
           <Logo size={14} />

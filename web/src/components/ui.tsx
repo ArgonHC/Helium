@@ -1,6 +1,6 @@
 // Basic UI building blocks shared by the auth pages and the app shell.
 
-import { forwardRef, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, useId, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Icon, type IconName } from './icons'
 
@@ -12,6 +12,8 @@ const VARIANTS: Record<Variant, string> = {
   ghost: 'bg-transparent text-muted hover:bg-surface-3 hover:text-text disabled:opacity-50',
   danger: 'bg-danger text-white hover:brightness-110 disabled:opacity-50',
 }
+
+const BUTTON = 'inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed'
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant
@@ -29,7 +31,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
-      className={`inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed ${VARIANTS[variant]} ${block ? 'w-full' : ''} ${className}`}
+      className={`${BUTTON} ${VARIANTS[variant]} ${block ? 'w-full' : ''} ${className}`}
       {...rest}
     >
       {busy && <Spinner small />}
@@ -37,6 +39,15 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     </button>
   )
 })
+
+/** Link to another site that looks like a button (opens in a new tab). */
+export function ButtonLink({ variant = 'primary', className = '', children, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; variant?: Variant }) {
+  return (
+    <a target="_blank" rel="noopener noreferrer" className={`${BUTTON} ${VARIANTS[variant]} ${className}`} {...rest}>
+      {children}
+    </a>
+  )
+}
 
 export interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   label: string

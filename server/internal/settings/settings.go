@@ -61,9 +61,11 @@ const (
 	DashboardBannerInterval = "dashboard.banner_interval_seconds"
 
 	// Internal keys, not editable through the admin API.
-	UpdatesState    = "updates.state"
-	SystemVersion   = "system.last_version"
-	EnvBootstrapped = "bootstrap.env_applied"
+	UpdatesState = "updates.state"
+	// UpdatesDownloads is the list of app installers on GitHub.
+	UpdatesDownloads = "updates.downloads"
+	SystemVersion    = "system.last_version"
+	EnvBootstrapped  = "bootstrap.env_applied"
 	// FederationServerID is this server's federation id (migration 000011).
 	FederationServerID = "federation.server_id"
 	// ServerIconFileID is the file id of the server icon (migration 000018,

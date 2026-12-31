@@ -22,8 +22,19 @@ server is updated.
 
 ## Download and install
 
-The installers are attached to every release on the
-[releases page](https://github.com/ArgonHC/Helium/releases/latest):
+Your Helium server offers the installers directly:
+
+- The **dashboard** shows the installer for your system. Close the hint if
+  you do not need it.
+- **Settings › App downloads** lists all systems.
+- Before signing in: **Get the app** at the bottom of the sign-in page, or
+  `https://<your server>/download`.
+
+The files come from the
+[releases page](https://github.com/ArgonHC/Helium/releases). If a release
+has no installer for a system yet, the server offers the one of the previous
+release, which works just as well. A server with update checks turned off
+only links to the releases page.
 
 | System | File |
 |---|---|
@@ -34,7 +45,10 @@ The installers are attached to every release on the
 - **Windows**: the installer is not code-signed yet. SmartScreen warns on
   first start: choose *More info › Run anyway*.
 - **macOS**: open the DMG and drag Helium into *Applications*. The app is
-  not notarized yet: right-click it and choose *Open* the first time.
+  not notarized yet, so macOS blocks the first start: open *System
+  Settings › Privacy & Security* and choose *Open Anyway*. If macOS says
+  that Helium 0.4.0 or 0.5.0 is damaged (these builds have no signature at
+  all), run `xattr -cr /Applications/Helium.app` in the Terminal once.
 - **Android**: allow your browser or file manager to install apps, then open
   the APK. Release 0.4.0 ships a test (debug) build without Android push;
   a later signed build cannot be installed over it, so uninstall the test
@@ -42,8 +56,9 @@ The installers are attached to every release on the
 - **iOS**: there is no App Store build yet. You can build and install the app
   yourself with Xcode and an Apple Developer account (see
   [`clients/README.md`](https://github.com/ArgonHC/Helium/blob/main/clients/README.md)).
-- **Linux**: no app, because the WebKitGTK of most distributions has no
-  WebRTC. Use Helium in the browser.
+- **Linux**: no app yet, because the system web view (WebKitGTK 2.54) comes
+  without WebRTC, so voice would not work. Install the web app from Chrome,
+  Chromium or Edge instead.
 
 ### Installing the web app instead
 

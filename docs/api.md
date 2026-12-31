@@ -909,6 +909,7 @@ connection get notifications.
 | Method | Path | Response |
 |---|---|---|
 | GET | `/api/client` | `{app: "helium", server_name, url}` (`url` = the server's public URL, so an app can notice a domain change); no authentication, `Access-Control-Allow-Origin: *` (the picker runs on the app's own origin) |
+| GET | `/api/client/downloads` | `{releases_url, downloads: [{platform: windows\|macos\|android, version, file_name, size_bytes, url, test_build, published_at}]}`; no authentication. The newest installer of each platform among the last 30 stable GitHub releases; `url` points to the release asset on GitHub. The list is refreshed with every update check and empty before the first one |
 | GET | `/api/push/native` | `{android, ios}`: whether the server has push credentials for the platform |
 | POST | `/api/push/devices` | `{platform: android\|ios, token, sandbox?}` → 204. Registers the app installation for the current session (deleted with the session). Android tokens are FCM registration tokens, iOS tokens hex APNs device tokens; `sandbox` selects the APNs development environment |
 | DELETE | `/api/push/devices` | `{token}` → 204 |

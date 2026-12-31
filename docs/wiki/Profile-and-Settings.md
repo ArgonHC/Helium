@@ -35,7 +35,8 @@ Helium shows you as *idle* automatically after a while without activity.
 - **Account**: user name, e-mail, member since, and for guests the end of the
   guest access.
 - **App** (only in the mobile and desktop apps): the server the app is
-  connected to and **Change server**.
+  connected to and **Change server**. The installers are in the tab
+  *App downloads*.
 
 Some roles may not change their display name (permission *Change display
 name*).
