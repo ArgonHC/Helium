@@ -1847,7 +1847,7 @@ const en = {
       systemKeysChoose: 'Choose keys',
       systemKeysChange: 'Change keys',
       systemKeysManual: 'To change the keys, look for Helium in the shortcut settings of your system.',
-      systemKeysTip: 'During voice the system reserves these keys for Helium. Pick keys you do not type with, for example Pause, an F key or a combination.',
+      systemKeysTip: 'During that time the system reserves these keys for Helium. Pick keys you do not type with, for example Pause, an F key or a combination.',
       hotkeysPermission: 'macOS asks for permission to read keys in other programs (Input Monitoring).',
       hotkeysPermissionAsked: 'Allow Helium under System Settings › Privacy & Security › Input Monitoring, then restart the app.',
       hotkeyMute: 'Mute key',

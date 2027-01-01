@@ -1849,7 +1849,7 @@ const de: Messages = {
       systemKeysChoose: 'Tasten festlegen',
       systemKeysChange: 'Tasten ändern',
       systemKeysManual: 'Zum Ändern suchst du Helium in den Tastenkürzel-Einstellungen deines Systems.',
-      systemKeysTip: 'Während du sprichst, reserviert das System diese Tasten für Helium. Nimm Tasten, mit denen du nicht schreibst, zum Beispiel Pause, eine F-Taste oder eine Kombination.',
+      systemKeysTip: 'In dieser Zeit reserviert das System diese Tasten für Helium. Nimm Tasten, mit denen du nicht schreibst, zum Beispiel Pause, eine F-Taste oder eine Kombination.',
       hotkeysPermission: 'macOS fragt nach der Erlaubnis, Tasten in anderen Programmen zu lesen (Eingabeüberwachung).',
       hotkeysPermissionAsked: 'Erlaube Helium unter Systemeinstellungen › Datenschutz & Sicherheit › Eingabeüberwachung und starte die App danach neu.',
       hotkeyMute: 'Taste für Stummschalten',
