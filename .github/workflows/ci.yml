@@ -216,7 +216,7 @@ jobs:
           git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 origin "+${REF}:refs/remotes/origin/ci"
           git checkout -q --detach refs/remotes/origin/ci
           git log -1 --format='Checked out %H'
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -291,7 +291,7 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
