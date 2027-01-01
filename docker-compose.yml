@@ -177,7 +177,9 @@ services:
     logging: *default-logging
 
   postgres:
-    image: postgres:19-alpine
+    # A new major version cannot read the existing data: it needs a migration
+    # of the volume, and the pg_dump in server/Dockerfile has to match.
+    image: postgres:18-alpine
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

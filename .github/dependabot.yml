@@ -14,6 +14,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # PostgreSQL 19 refuses to start on the data of 18, so a major version
+      # needs a migration in scripts/update.sh first.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
   # Electron carries the browser engine of the Linux app and with it its
   # security fixes.
   - package-ecosystem: npm
