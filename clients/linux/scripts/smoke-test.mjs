@@ -17,15 +17,22 @@ async function pages() {
   return (await res.json()).filter((t) => t.type === 'page')
 }
 
-/** Runs an expression in the page through the DevTools protocol. */
+/**
+ * Runs an expression in the page through the DevTools protocol. Returns
+ * undefined when it throws.
+ */
 async function evaluate(page, expression) {
   const ws = new WebSocket(page.webSocketDebuggerUrl)
-  await once(ws, 'open')
+  const signal = AbortSignal.timeout(5000)
+  await once(ws, 'open', { signal })
   ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }))
-  const [message] = await once(ws, 'message')
+  const [message] = await once(ws, 'message', { signal })
   ws.close()
-  return JSON.parse(message.data).result.result.value
+  return JSON.parse(message.data).result?.result?.value
 }
+
+/** The picker with its texts filled in and connected to the app. */
+const READY = `document.readyState === 'complete' && document.querySelector('#submit').textContent.length > 0 && !!window.__TAURI_INTERNALS__`
 
 const app = run(`--remote-debugging-port=${PORT}`)
 const exited = once(app, 'exit')
@@ -35,10 +42,11 @@ try {
   for (let i = 0; i < 60 && !page; i++) {
     assert.equal(app.exitCode, null, 'the app quit on its own')
     await sleep(500)
-    page = (await pages().catch(() => [])).find((p) => p.url.startsWith('helium://app/'))
+    // The page is listed before it has loaded.
+    const picker = (await pages().catch(() => [])).find((p) => p.url.startsWith('helium://app/'))
+    if (picker && (await evaluate(picker, READY).catch(() => false)) === true) page = picker
   }
   assert.ok(page, 'the server picker did not load')
-  assert.equal(await evaluate(page, `document.querySelector('#connect button').textContent.length > 0 && !!window.__TAURI_INTERNALS__`), true)
   assert.match(
     await evaluate(page, `window.__TAURI_INTERNALS__.invoke('connect_server', { url: 'http://insecure.example' }).catch(String)`),
     /must be an https URL/,
