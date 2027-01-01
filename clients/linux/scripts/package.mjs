@@ -2,7 +2,7 @@
 // src/ and its one dependency, and the files it shares with the other apps.
 // flatpak/io.github.argonhc.helium.yml wraps the folder into the Flatpak.
 
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { flipFuses, FuseV1Options, FuseVersion } from '@electron/fuses'
@@ -33,6 +33,8 @@ const [dir] = await packager({
   ignore: [/^\/(dist|flatpak|scripts|test)($|\/)/, /^\/\.gitignore$/, /^\/\.flatpak-builder($|\/)/],
 })
 
+// The packager works in a private temporary folder and moves it here.
+await chmod(dir, 0o755)
 const resources = path.join(dir, 'resources')
 await cp(path.join(clients, 'connect'), path.join(resources, 'connect'), { recursive: true })
 await mkdir(path.join(resources, 'icons'), { recursive: true })
