@@ -168,7 +168,7 @@ jobs:
           git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 origin "+${REF}:refs/remotes/origin/ci"
           git checkout -q --detach refs/remotes/origin/ci
           git log -1 --format='Checked out %H'
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
@@ -287,7 +287,7 @@ jobs:
           git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 origin "+${REF}:refs/remotes/origin/ci"
           git checkout -q --detach refs/remotes/origin/ci
           git log -1 --format='Checked out %H'
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
