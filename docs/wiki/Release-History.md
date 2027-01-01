@@ -6,6 +6,7 @@ The full notes, with upgrade instructions and downloads, are on the
 
 | Version | Date | Highlights |
 |---|---|---|
+| [0.6.0](https://github.com/ArgonHC/Helium/releases/tag/v0.6.0) | 2027-01-01 | Linux app for Bazzite, Fedora and other distributions as a Flatpak, with global keys and screen sharing |
 | [0.5.1](https://github.com/ArgonHC/Helium/releases/tag/v0.5.1) | 2026-12-31 | Download the desktop and mobile apps from the web app; macOS app starts on Apple Silicon |
 | [0.5.0](https://github.com/ArgonHC/Helium/releases/tag/v0.5.0) | 2026-12-21 | Domain and HTTPS certificates in the admin panel (Let's Encrypt, self-signed, own certificate, domain change); own server icon and dashboard banners; Pen & Paper app; role mentions; this wiki |
 | [0.4.0](https://github.com/ArgonHC/Helium/releases/tag/v0.4.0) | 2026-12-20 | Apps for Android, iOS, Windows and macOS; shared channels between servers; private channels and clearer channel permissions; security fix for channel reordering |
@@ -14,6 +15,17 @@ The full notes, with upgrade instructions and downloads, are on the
 | [0.1.3](https://github.com/ArgonHC/Helium/releases/tag/v0.1.3) | 2026-12-17 | Dashboard button, emoji picker, message reactions, social links on profiles |
 | [0.1.1](https://github.com/ArgonHC/Helium/releases/tag/v0.1.1) | 2026-12-17 | Quick switcher, home dashboard, keyboard shortcuts, member list search |
 | [0.1.0](https://github.com/ArgonHC/Helium/releases/tag/v0.1.0) | 2026-12-17 | First public release |
+
+## 0.6.0
+
+- **Linux app** for Bazzite, Fedora and other distributions, as a Flatpak:
+  push to talk, mute and deafen while another program is in front, screen
+  sharing (without sound), notifications and a tray icon. See
+  [Mobile and desktop apps](Mobile-and-Desktop-Apps).
+- **App downloads** in the web app list the Linux app.
+- Closing the screen sharing dialog without a choice no longer shows an error
+  in browsers that report it as aborted.
+- No database migrations.
 
 ## 0.5.1
 
