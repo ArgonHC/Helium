@@ -2,7 +2,7 @@
 
 Helium works in every modern browser and can be installed as a web app
 (PWA). In addition there are native apps for **Android**, **iOS**,
-**Windows** and **macOS**. They load the web app of the server you choose,
+**Windows**, **macOS** and **Linux** (Bazzite, Fedora and others). They load the web app of the server you choose,
 so one app works with every Helium server and never needs an update when the
 server is updated.
 
@@ -13,7 +13,7 @@ server is updated.
 
 ## What the apps add
 
-| | Android | iOS | Windows, macOS |
+| | Android | iOS | Windows, macOS, Linux |
 |---|---|---|---|
 | Voice and calls with the screen off or the app in the background | ✅ | ✅ | ✅ (tray) |
 | Push notifications while the app is closed | ✅ | ✅ | stays connected in the tray |
@@ -40,6 +40,7 @@ only links to the releases page.
 |---|---|
 | Windows 10/11 (64-bit) | `Helium_<version>_x64-setup.exe` |
 | macOS (Apple Silicon and Intel) | `Helium_<version>_universal.dmg` |
+| Linux (64-bit x86: Bazzite, Fedora, SteamOS, Ubuntu, …) | `Helium-<version>-linux-x86_64.flatpak` |
 | Android | `Helium-<version>-android-*.apk` |
 
 - **Windows**: the installer is not code-signed yet. SmartScreen warns on
@@ -56,13 +57,37 @@ only links to the releases page.
 - **iOS**: there is no App Store build yet. You can build and install the app
   yourself with Xcode and an Apple Developer account (see
   [`clients/README.md`](https://github.com/ArgonHC/Helium/blob/main/clients/README.md)).
-- **Linux**: no app yet, because the system web view (WebKitGTK 2.54) comes
-  without WebRTC, so voice would not work. Install the web app from Chrome,
-  Chromium or Edge instead.
+- **Linux**: see the next section.
+
+### Linux (Bazzite, Fedora and others)
+
+The app is a [Flatpak](https://flatpak.org). It installs on Bazzite and other
+image-based systems (Fedora Silverblue and Kinoite, SteamOS) without layering
+packages, and the same way on a regular Fedora.
+
+Open the downloaded file with your software center (Bazaar 0.8 or later,
+Discover or GNOME Software), or install it in a terminal:
+
+```sh
+cd ~/Downloads
+flatpak install --user ./Helium-*-linux-x86_64.flatpak
+```
+
+Flatpak downloads the runtime from Flathub the first time, unless another app
+has brought it already. Helium then appears in the application menu.
+
+- **Update**: install the newer file the same way. The app loads the web app
+  from your server, so new Helium features arrive without it; a newer file
+  mainly brings a newer browser engine.
+- **Remove**: `flatpak uninstall --user io.github.argonhc.helium`, with
+  `--delete-data` also the sign-in.
+- The app is larger than on Windows and macOS, because it brings its own
+  browser engine (Chromium): the web view of Linux systems (WebKitGTK) has no
+  voice and video support.
 
 ### Installing the web app instead
 
-In Chrome or Edge, use the install icon in the address bar. On iPhone and
+In Chrome, Chromium or Edge, use the install icon in the address bar. On iPhone and
 iPad, open the server in Safari and choose *Share › Add to Home Screen*;
 this is also needed for push notifications on iOS.
 
@@ -94,7 +119,7 @@ sign-in.
 - On iOS, incoming calls ring only while the app is open; otherwise you get
   a missed-call notification.
 
-## Desktop (Windows and macOS)
+## Desktop (Windows, macOS and Linux)
 
 - **Global hotkeys**: push-to-talk (your usual key from **Settings › Voice
   and audio**) and separate **mute** and **deafen** keys work while another
@@ -103,8 +128,18 @@ sign-in.
   voice channel or call.
 - On macOS, Helium asks once for *Input Monitoring*
   (*System Settings › Privacy & Security*); restart the app after allowing it.
+- On **Linux** the keys belong to your system: open **Settings › Voice and
+  audio › Global hotkeys › Choose keys** and pick them in the dialog of KDE
+  Plasma or GNOME (48 or later). While you are in voice, the system keeps
+  these keys from all other programs, so choose keys you do not type with,
+  such as <kbd>Pause</kbd>, an F key or a combination. Change them later with
+  **Change keys** or in the shortcut settings of your system.
 - Closing the window keeps Helium running in the **tray**, with system
-  notifications. Quit it from the tray menu to go offline.
+  notifications. Quit it from the tray menu to go offline. GNOME shows tray
+  icons only with an extension such as *AppIndicator*; without a tray, closing
+  the window quits Helium.
+- **Screen sharing on Linux** opens the dialog of your desktop, where you pick
+  a screen or window. It is shared without sound.
 
 ## Sign-in and links
 

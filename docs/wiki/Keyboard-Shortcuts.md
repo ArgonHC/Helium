@@ -26,9 +26,9 @@ works too.
 | Your push-to-talk key | Talk while held (set it under **Settings › Voice and audio**) |
 
 In the browser these keys only work while the Helium tab is active. The
-Windows and macOS [desktop app](Mobile-and-Desktop-Apps) reads the
-push-to-talk key and its own mute and deafen keys globally while you are in a
-voice channel or call.
+[desktop apps](Mobile-and-Desktop-Apps) for Windows, macOS and Linux read the
+push-to-talk key and their own mute and deafen keys globally while you are in
+a voice channel or call.
 
 ## Message box
 

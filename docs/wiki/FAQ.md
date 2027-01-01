@@ -11,8 +11,8 @@ of modern chat apps, and runs on your own server.
 ### Do my members need to install anything?
 
 No. Helium runs in any modern browser (Chrome, Edge, Firefox, Safari) and
-can be installed as a web app. Native apps for Android, iOS, Windows and
-macOS are optional; they add background voice, native push and global
+can be installed as a web app. Native apps for Android, iOS, Windows,
+macOS and Linux are optional; they add background voice, native push and global
 hotkeys. See [Mobile and desktop apps](Mobile-and-Desktop-Apps).
 
 ### What does it cost?
@@ -105,8 +105,8 @@ browsers. Compare the safety code to be sure. See
 
 ### Does push-to-talk work while I play a game?
 
-In the browser, only while the Helium tab is active. The Windows and macOS
-app has global push-to-talk, mute and deafen keys.
+In the browser, only while the Helium tab is active. The Windows, macOS
+and Linux apps have global push-to-talk, mute and deafen keys.
 
 ### Are calls between two people routed through the server?
 

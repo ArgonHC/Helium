@@ -750,8 +750,8 @@ RTCRtpReceiver slot k ─▶ GainNode (per-user volume 0-200 %, ducking) ─▶ 
   assets self-hosted (no CDNs, no external fonts). The end-to-end tests run
   under the production Content Security Policy.
 - **App shells (`clients/`):** the Android and iOS apps (Capacitor) and the
-  desktop app (Tauri, Windows and macOS) bundle only a server picker
-  (`clients/connect`, checks `GET /api/client`) and then load the chosen
+  desktop apps (Tauri on Windows and macOS, Electron on Linux) bundle only a
+  server picker (`clients/connect`, checks `GET /api/client`) and then load the chosen
   server's own web app, so the app always matches the server version. The
   web app detects the shell (`src/native/shell.ts`) and lazy-loads its
   integration (`src/native/mobile.ts`, `src/native/desktop.ts`):
@@ -765,11 +765,22 @@ RTCRtpReceiver slot k ─▶ GainNode (per-user volume 0-200 %, ducking) ─▶ 
     Notifications while connected are local notifications.
   - *Desktop:* closing the window keeps Helium in the tray. A polling thread
     reads the push-to-talk, mute and deafen keys (Windows
-    `GetAsyncKeyState`, macOS Core Graphics with Input Monitoring, Linux X11)
-    only while the web app asks for them, i.e. during a voice channel or
+    `GetAsyncKeyState`, macOS Core Graphics with Input Monitoring) only while the web app asks for them, i.e. during a voice channel or
     call; binding changes are rate limited. The server's origin gets a
     runtime capability for the app's commands only.
-  - *Both:* other sites open in the system browser. A sign-in with an
+  - *Linux (`clients/linux`):* Tauri uses the web view of the system, and
+    WebKitGTK has no WebRTC, so the Linux app brings Chromium with Electron.
+    Its preload script offers the part of Tauri's interface that the picker
+    and `src/native/desktop.ts` use, and the main process checks the origin
+    of every call. Wayland gives no program access to the keyboard of
+    others; the keys are registered with the `GlobalShortcuts` desktop portal
+    (`src/portal.js`, `src/hotkeys.js`), which reports press and release.
+    The user picks them in a dialog of the system; `hotkey_status` returns
+    them as `system`, and the web app shows them instead of its own key
+    fields. The system withholds such a key from all other programs, so the
+    shortcuts are registered only during voice. Shipped as a Flatpak, which
+    installs on image-based systems such as Bazzite without layering.
+  - *All:* other sites open in the system browser. A sign-in with an
     identity provider or another Helium server first calls
     `beforeExternalNavigation()`, which lets other https sites load in the
     app for 15 minutes or until the server's origin is back. Signed file
@@ -1322,7 +1333,7 @@ Helium/
 ├── .github/
 │   ├── workflows/
 │   │   ├── ci.yml                       ✅ shellcheck, compose/Caddyfile validation, migrations, Go server, web app, end-to-end tests
-│   │   ├── apps.yml                     ✅ Android, iOS (simulator) and desktop builds; release assets
+│   │   ├── apps.yml                     ✅ Android, iOS (simulator), desktop and Linux builds; release assets
 │   │   └── release.yml                  🔜 2  build check + GitHub release from tag
 │   ├── ISSUE_TEMPLATE/                  ✅ bug report and feature request forms
 │   ├── pull_request_template.md         ✅
@@ -1331,7 +1342,8 @@ Helium/
 ├── clients/                             ✅ app shells around the web app (clients/README.md)
 │   ├── connect/                         ✅ server picker bundled into every app
 │   ├── mobile/                          ✅ Android and iOS (Capacitor)
-│   └── desktop/                         ✅ Windows and macOS (Tauri)
+│   ├── desktop/                         ✅ Windows and macOS (Tauri)
+│   └── linux/                           ✅ Linux (Electron), packaged as a Flatpak
 ├── deploy/
 │   ├── caddy/
 │   │   ├── Dockerfile                   ✅ web build + Caddy runtime image

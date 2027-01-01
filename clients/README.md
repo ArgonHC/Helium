@@ -5,7 +5,7 @@ bundle only a server picker (`connect/`) and then load the chosen server's own
 web app, so an app never needs an update when the server is updated. On top
 of the browser version they add:
 
-| | Android | iOS | Windows, macOS |
+| | Android | iOS | Windows, macOS, Linux |
 |---|---|---|---|
 | Voice and calls with the screen off or the app in the background | ✅ foreground service | ✅ background audio | ✅ tray |
 | Push notifications while the app is closed | ✅ FCM | ✅ APNs | stays connected in the tray |
@@ -17,6 +17,7 @@ of the browser version they add:
 | `connect/` | Server picker (plain HTML, CSS and JavaScript) shared by all apps |
 | `mobile/` | Android and iOS app ([Capacitor](https://capacitorjs.com)) |
 | `desktop/` | Windows and macOS app ([Tauri](https://tauri.app)) |
+| `linux/` | Linux app ([Electron](https://www.electronjs.org)), packaged as a [Flatpak](https://flatpak.org) |
 
 The web app side lives in `web/src/native/`.
 
@@ -26,7 +27,8 @@ The web app side lives in `web/src/native/`.
   in the admin panel). The apps only connect over https. A self-signed
   certificate works in the Windows, macOS and iOS apps only after it was
   installed as trusted on the device; the Android app accepts no
-  user-installed certificates.
+  user-installed certificates, and the Linux app does not see the ones of the
+  system.
 - Helium 0.4.0 or later (the picker checks `GET /api/client`, which older servers do not have).
 - For push notifications on phones: credentials under *Admin › Integrations ›
   Push notifications for the mobile apps* (see below).
@@ -42,12 +44,13 @@ for release tags:
 | iOS app | Simulator build only: a check that the project compiles |
 | Desktop app (Windows) | NSIS installer `Helium_<version>_x64-setup.exe` |
 | Desktop app (macOS) | `Helium_<version>_universal.dmg` (Apple Silicon and Intel) |
+| Linux app (Flatpak) | `Helium-<version>-linux-x86_64.flatpak`; CI also installs and starts it |
 
-For a tag `v*.*.*` the APK and the desktop installers are attached to the
+For a tag `v*.*.*` the APK, the desktop installers and the Flatpak are attached to the
 GitHub release of that tag (publish the release first; the job can be re-run).
 If the build of one platform fails, the others are attached anyway and the
 last job names the missing one; *Re-run failed jobs* adds it later. Helium
-servers find the files by their names (`*-setup.exe`, `*.dmg`, `*.apk`) and
+servers find the files by their names (`*-setup.exe`, `*.dmg`, `*.flatpak`, `*.apk`) and
 offer them to their members, so keep these patterns.
 The app version is always taken from `VERSION`.
 
@@ -141,11 +144,45 @@ npx tauri dev     # run
 npx tauri build   # installer for this system
 ```
 
-Linux builds compile and run for development, but are not shipped: WebKitGTK
-has no WebRTC, so voice does not work (disabled in 2.54, announced for the
+Linux builds of this app compile and run for development, but are not
+shipped: WebKitGTK has no WebRTC, so voice does not work (disabled in 2.54,
+announced for the
 [next release cycle](https://webkitgtk.org/2026/09/16/webkitgtk-2.54-highlights.html)).
-On Linux, global hotkeys need an X11 session (Wayland does not let apps read
-keys of other windows).
+Linux has its own app instead.
+
+### Linux (`linux/`)
+
+Needs Node.js 22.12 or later.
+
+```sh
+cd clients/linux
+npm ci
+npm start         # run
+npm test          # unit tests; the shortcut tests start a private dbus-daemon
+npm run package   # dist/Helium-linux-x64, runs without Flatpak
+```
+
+The Flatpak needs `flatpak` and `flatpak-builder` (on Bazzite
+`flatpak install flathub org.flatpak.Builder`, then
+`flatpak run org.flatpak.Builder` instead of `flatpak-builder`):
+
+```sh
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak-builder --user --install --install-deps-from=flathub --force-clean \
+  dist/build flatpak/io.github.argonhc.helium.yml
+flatpak run io.github.argonhc.helium
+```
+
+- `src/preload.js` offers the part of Tauri's interface that the server
+  picker and `web/src/native/desktop.ts` use. New commands for the desktop
+  apps therefore belong into both `desktop/src-tauri/src/main.rs` and
+  `linux/src/main.js`.
+- Global hotkeys go through the
+  [GlobalShortcuts portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html),
+  because Wayland does not let apps read keys of other windows. The portal
+  identifies the app by its Flatpak ID; outside of Flatpak it may refuse.
+- Electron brings the browser engine and its security fixes. Dependabot
+  proposes updates once a month.
 
 ## Behaviour and limits
 
@@ -167,8 +204,9 @@ keys of other windows).
   audio. Incoming calls ring only while the app is open; otherwise a
   missed-call notification arrives (no CallKit).
 - **Global hotkeys (desktop):** they are only read while you are in a voice
-  channel or call. On macOS, Helium asks for *Input Monitoring*
+  channel or call. On Linux the system asks for the keys and reserves them
+  during that time. On macOS, Helium asks for *Input Monitoring*
   (*System Settings › Privacy & Security*); restart the app after allowing it.
 - **Security:** only the server you connected to may use the app's native
-  functions; other sites never load with them. The desktop app grants that
+  functions; other sites never load with them. The desktop apps grant that
   server notifications, the hotkeys above and the server switch, nothing else.
