@@ -233,7 +233,16 @@ jobs:
       - name: Build
         run: |
           version="$(tr -d '[:space:]' < ../../VERSION)"
-          npx tauri build ${{ matrix.args }} --config "{\"version\":\"${version}\"}"
+          build() { npx tauri build ${{ matrix.args }} --config "{\"version\":\"${version}\"}"; }
+          # On macOS runners hdiutil sometimes fails to create the DMG with
+          # "Resource busy". The app is compiled by then, so trying again
+          # only repeats the packaging; other errors fail every time.
+          for attempt in 1 2 3; do
+            build && exit 0
+            [[ "$RUNNER_OS" == macOS && $attempt -lt 3 ]] || exit 1
+            echo "::warning::The build failed (attempt ${attempt} of 3), trying again in 20 seconds."
+            sleep 20
+          done
       # Apple Silicon refuses downloaded apps without any signature.
       - name: Check the signature
         if: runner.os == 'macOS'
