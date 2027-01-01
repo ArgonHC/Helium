@@ -49,8 +49,8 @@ function SystemRow({ system, own, download, releasesUrl }: { system: System; own
   const { t, i18n } = useTranslation()
   const name = t(`downloads.system.${system}`)
   const phone = system === 'android' || system === 'ios'
-  // Linux and iOS have no installer; they use the installed web app.
-  const hasInstaller = system !== 'linux' && system !== 'ios'
+  // iOS has no installer; it uses the installed web app.
+  const hasInstaller = system !== 'ios'
   return (
     <li className={`rounded-lg border p-3 ${own ? 'border-accent/50 bg-accent/5' : 'border-border'}`}>
       <div className="flex flex-wrap items-center gap-3">
@@ -87,6 +87,11 @@ function SystemRow({ system, own, download, releasesUrl }: { system: System; own
           {t(`downloads.install.${system}`)}
           {download?.test_build && ` ${t('downloads.install.androidTest')}`}
         </p>
+        {system === 'linux' && (
+          <code className="mt-1.5 block overflow-x-auto rounded bg-surface-3 px-2 py-1.5 font-mono whitespace-nowrap text-text select-all">
+            flatpak install --user ./{download?.file_name ?? 'Helium-*-linux-x86_64.flatpak'}
+          </code>
+        )}
       </details>
     </li>
   )

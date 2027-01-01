@@ -14,3 +14,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # Electron carries the browser engine of the Linux app and with it its
+  # security fixes.
+  - package-ecosystem: npm
+    directory: /clients/linux
+    schedule:
+      interval: monthly
+    groups:
+      linux-app:
+        patterns: ["*"]

@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Helium
+GenericName=Voice, video and chat
+GenericName[de]=Sprache, Video und Chat
+Comment=Voice, video and chat for your Helium server
+Comment[de]=Sprache, Video und Chat für deinen Helium-Server
+Exec=helium
+Icon=io.github.argonhc.helium
+Terminal=false
+StartupNotify=true
+StartupWMClass=io.github.argonhc.helium
+Categories=Network;InstantMessaging;Chat;
+Keywords=voice;chat;video;call;push-to-talk;
+Keywords[de]=Sprache;Chat;Video;Anruf;Push-to-Talk;

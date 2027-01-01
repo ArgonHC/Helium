@@ -3,7 +3,7 @@
 import { request } from './http'
 import type { ISODate } from './types'
 
-export type DownloadPlatform = 'windows' | 'macos' | 'android'
+export type DownloadPlatform = 'windows' | 'macos' | 'linux' | 'android'
 
 export interface AppDownload {
   platform: DownloadPlatform

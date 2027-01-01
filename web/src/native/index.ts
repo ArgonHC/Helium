@@ -5,7 +5,7 @@ import { inMobileShell, shell } from './shell'
 import type { AppNotification, AppPushState, HotkeyStatus, NotifyPermission, ShellInfo } from './types'
 
 export { appInForeground, inAppShell, inMobileShell, onAppForeground, shell } from './shell'
-export type { AppNotification, AppPushState, HotkeyStatus, NotifyPermission, ShellInfo } from './types'
+export type { AppNotification, AppPushState, HotkeyStatus, NotifyPermission, ShellInfo, SystemHotkeys } from './types'
 
 const mobile = inMobileShell ? import('./mobile') : null
 const desktop = shell === 'desktop' ? import('./desktop') : null
@@ -84,6 +84,7 @@ export async function hotkeyStatus(): Promise<HotkeyStatus | null> {
   return desktop ? (await desktop).hotkeyStatus() : null
 }
 
+/** macOS: asks for permission. Linux: lets the user choose the keys. */
 export async function requestHotkeyPermission(): Promise<HotkeyStatus | null> {
   return desktop ? (await desktop).requestHotkeyPermission() : null
 }

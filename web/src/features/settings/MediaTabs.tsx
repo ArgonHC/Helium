@@ -13,7 +13,7 @@ import { Section, SelectField, Slider, Switch } from '../../components/form'
 import { Alert, Button, Kbd, Tag, TextField } from '../../components/ui'
 import { VideoView } from '../../components/VideoView'
 import { SoundboardVolumeSlider } from '../apps/soundboard/Soundboard'
-import { hotkeyStatus, inMobileShell, requestHotkeyPermission, shell, type HotkeyStatus } from '../../native'
+import { hotkeyStatus, inMobileShell, requestHotkeyPermission, shell, type HotkeyStatus, type SystemHotkeys } from '../../native'
 import { usePrefs, type InputMode } from '../../stores/prefs'
 import { toast } from '../../stores/toasts'
 import { companion, startMicTest, stopMicTest, useVoice } from '../../stores/voice'
@@ -176,6 +176,8 @@ function InputModeSection() {
   const synced = usePrefs((s) => s.synced)
   const update = usePrefs((s) => s.update)
   const forced = useVoice((s) => s.join?.force_push_to_talk ?? false)
+  const [hotkeys] = useHotkeyStatus()
+  const pttHint = hotkeys?.system ? 'pttKeyHintSystem' : shell === 'desktop' ? 'pttKeyHintDesktop' : inMobileShell ? 'pttKeyHintApp' : 'pttKeyHint'
   const modes: { id: InputMode; label: string; hint: string }[] = [
     { id: 'vad', label: t('settings.audio.vad'), hint: t('settings.audio.vadHint') },
     { id: 'ptt', label: t('settings.audio.ptt'), hint: t('settings.audio.pttHint') },
@@ -232,7 +234,7 @@ function InputModeSection() {
         <div className="grid gap-4 sm:grid-cols-2">
           <KeyPicker
             label={t('settings.audio.pttKey')}
-            hint={t(shell === 'desktop' ? 'settings.audio.pttKeyHintDesktop' : inMobileShell ? 'settings.audio.pttKeyHintApp' : 'settings.audio.pttKeyHint')}
+            hint={t(`settings.audio.${pttHint}`)}
             value={synced.pttKey}
             onChange={(key) => update({ pttKey: key })}
           />
@@ -346,26 +348,37 @@ function ProcessingSection() {
   )
 }
 
+/** Hotkey support of the desktop app, null elsewhere and until it is known. */
+function useHotkeyStatus(): [HotkeyStatus | null, (status: HotkeyStatus | null) => void] {
+  const [status, setStatus] = useState<HotkeyStatus | null>(null)
+  useEffect(() => {
+    if (shell !== 'desktop') return
+    let cancelled = false
+    const refresh = () =>
+      hotkeyStatus().then(
+        (s) => {
+          if (!cancelled) setStatus(s)
+        },
+        () => undefined,
+      )
+    void refresh()
+    // The keys may have been changed in the system's settings (Linux).
+    window.addEventListener('focus', refresh)
+    return () => {
+      cancelled = true
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
+  return [status, setStatus]
+}
+
 /** Global hotkeys of the desktop app: read while other programs are focused. */
 function DesktopHotkeysSection() {
   const { t } = useTranslation()
   const device = usePrefs((s) => s.device)
   const updateDevice = usePrefs((s) => s.updateDevice)
-  const [status, setStatus] = useState<HotkeyStatus | null>(null)
+  const [status, setStatus] = useHotkeyStatus()
   const [asked, setAsked] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    hotkeyStatus().then(
-      (s) => {
-        if (!cancelled) setStatus(s)
-      },
-      () => undefined,
-    )
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   const askPermission = async () => {
     setAsked(true)
@@ -376,6 +389,7 @@ function DesktopHotkeysSection() {
     }
   }
 
+  if (status?.system) return <SystemHotkeysSection system={status.system} onChoose={askPermission} />
   return (
     <Section title={t('settings.audio.companion')} description={t('settings.audio.hotkeysHint')}>
       {status && !status.supported && <Alert tone="warning">{t('settings.audio.hotkeysUnsupported')}</Alert>}
@@ -405,6 +419,45 @@ function DesktopHotkeysSection() {
           onChange={(key) => updateDevice({ hotkeyDeafen: key ?? '' })}
         />
       </div>
+    </Section>
+  )
+}
+
+/** Linux: the keys are chosen in a dialog or the settings of the system. */
+function SystemHotkeysSection({ system, onChoose }: { system: SystemHotkeys; onChoose: () => Promise<void> }) {
+  const { t } = useTranslation()
+  const [busy, setBusy] = useState(false)
+  const rows = [
+    { key: system.keys.ptt, label: t('settings.audio.pttKey') },
+    { key: system.keys.mute, label: t('settings.audio.hotkeyMute') },
+    { key: system.keys.deafen, label: t('settings.audio.hotkeyDeafen') },
+  ]
+  const canOpen = !system.confirmed || system.configurable
+  const choose = () => {
+    setBusy(true)
+    void onChoose().finally(() => setBusy(false))
+  }
+  return (
+    <Section title={t('settings.audio.companion')} description={t('settings.audio.systemKeysHint')}>
+      <dl className="grid gap-4 sm:grid-cols-3">
+        {rows.map((r) => (
+          <div key={r.label} className="flex flex-col items-start gap-1.5">
+            <dt className="text-xs font-semibold tracking-wide text-muted uppercase">{r.label}</dt>
+            <dd>
+              <Kbd>{r.key || t('settings.audio.noKey')}</Kbd>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {canOpen && (
+        <Button variant="secondary" className="self-start" busy={busy} onClick={choose}>
+          {t(system.confirmed ? 'settings.audio.systemKeysChange' : 'settings.audio.systemKeysChoose')}
+        </Button>
+      )}
+      <p className="text-xs text-muted">
+        {!canOpen && `${t('settings.audio.systemKeysManual')} `}
+        {t('settings.audio.systemKeysTip')}
+      </p>
     </Section>
   )
 }

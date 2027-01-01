@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.argonhc.helium</id>
+  <name>Helium</name>
+  <summary>Voice, video and chat for your Helium server</summary>
+  <summary xml:lang="de">Sprache, Video und Chat für deinen Helium-Server</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="io.github.argonhc">
+    <name>Helium</name>
+  </developer>
+  <description>
+    <p>Helium is a self-hosted platform for voice, video and chat. This app connects to the Helium server of your choice.</p>
+    <p xml:lang="de">Helium ist eine selbst gehostete Plattform für Sprache, Video und Chat. Diese App verbindet sich mit dem Helium-Server deiner Wahl.</p>
+    <ul>
+      <li>Push-to-talk, mute and deafen keys that work while a game is focused</li>
+      <li xml:lang="de">Tasten für Push-to-Talk, Stummschalten und Ton aus, die auch im Spiel funktionieren</li>
+      <li>Voice keeps running in the tray while the window is closed</li>
+      <li xml:lang="de">Sprache läuft im Infobereich weiter, während das Fenster geschlossen ist</li>
+      <li>Screen sharing through the dialog of your desktop</li>
+      <li xml:lang="de">Bildschirmfreigabe über den Dialog deines Desktops</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.argonhc.helium.desktop</launchable>
+  <icon type="stock">io.github.argonhc.helium</icon>
+  <categories>
+    <category>Network</category>
+    <category>InstantMessaging</category>
+    <category>Chat</category>
+  </categories>
+  <url type="homepage">https://github.com/ArgonHC/Helium</url>
+  <url type="bugtracker">https://github.com/ArgonHC/Helium/issues</url>
+  <url type="help">https://github.com/ArgonHC/Helium/wiki</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/ArgonHC/Helium/main/docs/screenshots/chat.png</image>
+      <caption>Text channel</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/ArgonHC/Helium/main/docs/screenshots/voice.png</image>
+      <caption>Voice channel</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+    <content_attribute id="social-audio">intense</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>
