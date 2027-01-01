@@ -29,7 +29,7 @@ The [architecture document](docs/architecture.md) describes the design and the
 |---|---|
 | `server/` | Go server: API, signaling, SFU, CLI (`cmd/helium`, `internal/`, `migrations/`) |
 | `web/` | React + TypeScript web app and PWA |
-| `clients/` | Android and iOS app (Capacitor), Windows and macOS app (Tauri) |
+| `clients/` | Android and iOS app (Capacitor), Windows and macOS app (Tauri), Linux app (Electron, Flatpak) |
 | `deploy/`, `docker-compose.yml`, `Caddyfile` | Container images and deployment configuration |
 | `scripts/` | Installer, updater, backup and restore scripts |
 | `docs/` | Architecture, API, operations, development guide, brand assets |

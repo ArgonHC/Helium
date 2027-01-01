@@ -61,7 +61,7 @@ body:
     id: client
     attributes:
       label: Browser or app, and operating system
-      placeholder: Firefox 147 on Windows 11, Safari on iOS 26, installed PWA, Helium desktop app 0.4.0 on macOS 26, ...
+      placeholder: Firefox 147 on Windows 11, Safari on iOS 26, installed PWA, Helium desktop app 0.4.0 on macOS 26, Helium Flatpak on Bazzite, ...
   - type: input
     id: server
     attributes:

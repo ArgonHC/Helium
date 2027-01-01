@@ -35,8 +35,22 @@ export interface AppPushState {
 
 /** Global hotkeys of the desktop app. */
 export interface HotkeyStatus {
-  /** The platform can read keys globally (false on Wayland and unsupported systems). */
+  /** The platform can read keys globally. */
   supported: boolean
   /** macOS: Input Monitoring was granted; always true elsewhere. */
   permitted: boolean
+  /**
+   * Linux: the keys belong to the system's shortcut settings instead of
+   * Helium's. Missing on Windows and macOS.
+   */
+  system?: SystemHotkeys
+}
+
+export interface SystemHotkeys {
+  /** The app can open the system's settings for the keys. */
+  configurable: boolean
+  /** The user has confirmed the shortcuts in the system's dialog. */
+  confirmed: boolean
+  /** Keys as the system describes them, "" when none is set. */
+  keys: { ptt: string; mute: string; deafen: string }
 }

@@ -20,6 +20,7 @@ const releaseList = `[
   {"tag_name": "v0.10.0", "published_at": "2027-01-02T10:00:00Z", "assets": [
     {"name": "Helium_0.10.0_universal.dmg", "state": "starter", "size": 0, "browser_download_url": "https://github.com/o/r/releases/download/v0.10.0/Helium_0.10.0_universal.dmg"},
     {"name": "Helium_0.10.0_x64-setup.exe", "state": "uploaded", "size": 1700000, "browser_download_url": "https://github.com/o/r/releases/download/v0.10.0/Helium_0.10.0_x64-setup.exe"},
+    {"name": "Helium-0.10.0-linux-x86_64.flatpak", "state": "uploaded", "size": 98000000, "browser_download_url": "https://github.com/o/r/releases/download/v0.10.0/Helium-0.10.0-linux-x86_64.flatpak"},
     {"name": "Helium-0.10.0-android.apk", "state": "uploaded", "size": 1, "browser_download_url": "https://evil.example/Helium-0.10.0-android.apk"}]},
   {"tag_name": "v0.9.0", "assets": []},
   {"tag_name": "v0.11.0", "draft": true, "assets": []},
@@ -42,11 +43,12 @@ func TestFetchDownloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Every platform gets the newest finished installer: Windows from
-	// 0.10.0 (newer than 0.9.0), the others still from 0.4.0.
+	// Every platform gets the newest finished installer: Windows and Linux
+	// from 0.10.0 (newer than 0.9.0), the others still from 0.4.0.
 	want := []struct{ platform, version, file string }{
 		{PlatformWindows, "0.10.0", "Helium_0.10.0_x64-setup.exe"},
 		{PlatformMacOS, "0.4.0", "Helium_0.4.0_universal.dmg"},
+		{PlatformLinux, "0.10.0", "Helium-0.10.0-linux-x86_64.flatpak"},
 		{PlatformAndroid, "0.4.0", "Helium-0.4.0-android.apk"},
 	}
 	if len(list) != len(want) {

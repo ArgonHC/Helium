@@ -455,7 +455,8 @@ export const useVoice = create<VoiceStoreState & VoiceActions>((set, get) => ({
         audio: opts.audio ?? true,
       })
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'NotAllowedError') return
+      // Cancelled: browsers report NotAllowedError, the Linux app AbortError.
+      if (err instanceof DOMException && ['NotAllowedError', 'AbortError'].includes(err.name)) return
       toast(mediaErrorKey(err), 'error')
       return
     }

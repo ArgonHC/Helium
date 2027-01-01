@@ -1,0 +1,54 @@
+# Flatpak of the Helium app for Linux. Run scripts/package.mjs first; it puts
+# the files into dist/Helium-linux-x64. See clients/README.md.
+id: io.github.argonhc.helium
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: '25.08'
+command: helium
+separate-locales: false
+
+finish-args:
+  # Window: Wayland, and X11 only where there is no Wayland
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # Connection to the Helium server, voice and video
+  - --share=network
+  # Microphone and speakers (PipeWire answers on this socket)
+  - --socket=pulseaudio
+  # Graphics card, cameras and security keys: there is no narrower permission
+  # for cameras and USB keys.
+  - --device=all
+  # Downloads (for example backups)
+  - --filesystem=xdg-download
+  # Tray icon. Notifications, screen sharing, links and the global keys go
+  # through the desktop portals and need no permission.
+  - --talk-name=org.kde.StatusNotifierWatcher
+
+modules:
+  - name: helium
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/helium
+      - cp -a app/. /app/helium/
+      - install -Dm755 helium.sh /app/bin/helium
+      - install -Dm644 io.github.argonhc.helium.desktop -t /app/share/applications/
+      - install -Dm644 io.github.argonhc.helium.metainfo.xml -t /app/share/metainfo/
+      - install -Dm644 128x128.png /app/share/icons/hicolor/128x128/apps/io.github.argonhc.helium.png
+      - install -Dm644 128x128@2x.png /app/share/icons/hicolor/256x256/apps/io.github.argonhc.helium.png
+    sources:
+      - type: dir
+        path: ../dist/Helium-linux-x64
+        dest: app
+      - type: file
+        path: helium.sh
+      - type: file
+        path: io.github.argonhc.helium.desktop
+      - type: file
+        path: ../dist/io.github.argonhc.helium.metainfo.xml
+      - type: file
+        path: ../../desktop/src-tauri/icons/128x128.png
+      - type: file
+        path: ../../desktop/src-tauri/icons/128x128@2x.png

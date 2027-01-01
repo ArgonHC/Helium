@@ -46,6 +46,7 @@ backups and updates.
 | Echo | Use headphones or turn on echo cancellation; music mode turns it off |
 | Background noise | Noise suppression *RNNoise* |
 | Push-to-talk does not work in games | The browser only sees keys while its tab is active; use the [desktop app](Mobile-and-Desktop-Apps) |
+| Push-to-talk does not work in games with the Linux app | Choose the keys under **Settings › Voice and audio › Global hotkeys**. This needs KDE Plasma 6 or GNOME 48 and later |
 | Cannot join an E2EE channel | The browser lacks WebRTC Encoded Transform; update it or use a current Chrome, Edge, Firefox or Safari |
 | Screen share without sound | System or tab audio sharing works in Chromium-based browsers; turn on *Share tab or system audio* |
 | Bad video quality | The server limits video bitrate and frame rate (**Server settings › Video**); the sender's upload bandwidth also matters |

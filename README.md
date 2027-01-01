@@ -140,8 +140,8 @@ webhooks and bot accounts, your own server icon and dashboard banners.
 **📱 Everywhere**<br>
 Works in any modern browser and installs as a PWA, with Web Push,
 per-channel notification levels and quiet hours. Native apps for Android and
-iOS keep voice running in the background; the Windows and macOS app adds
-global hotkeys. English and German interface.
+iOS keep voice running in the background; the Windows, macOS and Linux apps
+add global hotkeys. English and German interface.
 
 </td>
 </tr>

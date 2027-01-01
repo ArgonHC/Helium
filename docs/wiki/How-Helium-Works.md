@@ -27,7 +27,7 @@ flowchart LR
 | PostgreSQL | PostgreSQL 18 | All data |
 | Redis | Redis | Rate limits and short-lived caches |
 | coturn | coturn | TURN relay for clients behind strict firewalls |
-| Apps | Capacitor (Android, iOS), Tauri (Windows, macOS) | Native shells around the server's web app |
+| Apps | Capacitor (Android, iOS), Tauri (Windows, macOS), Electron (Linux) | Native shells around the server's web app |
 
 ## Voice and video
 

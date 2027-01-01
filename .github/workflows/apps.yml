@@ -1,8 +1,8 @@
 name: Apps
 
-# Builds the mobile apps (clients/mobile) and the desktop app
-# (clients/desktop). On a release tag the Android APK and the desktop
-# installers are attached to the GitHub release of that tag; Helium servers
+# Builds the mobile apps (clients/mobile) and the desktop apps
+# (clients/desktop for Windows and macOS, clients/linux). On a release tag
+# the Android APK, the desktop installers and the Linux Flatpak are attached to the GitHub release of that tag; Helium servers
 # offer them from there on their download page. When the build of one
 # platform fails, the others are attached anyway: re-run the failed jobs to
 # add the missing one.
@@ -258,11 +258,73 @@ jobs:
           path: clients/desktop/${{ matrix.files }}
           if-no-files-found: error
 
+  linux:
+    name: Linux app (Flatpak)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/linux
+    env:
+      APP_ID: io.github.argonhc.helium
+      FLATHUB: https://dl.flathub.org/repo/flathub.flatpakrepo
+    steps:
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$REPO"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 origin "+${REF}:refs/remotes/origin/ci"
+          git checkout -q --detach refs/remotes/origin/ci
+          git log -1 --format='Checked out %H'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: clients/linux/package-lock.json
+      - name: System packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q flatpak flatpak-builder dbus xvfb appstream desktop-file-utils
+          # Ubuntu's runners do not let Flatpak create its sandbox otherwise.
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: npm ci
+        run: npm ci
+      - name: Tests
+        run: npm test
+      - name: Package
+        run: |
+          npm run package
+          desktop-file-validate "flatpak/${APP_ID}.desktop"
+          appstreamcli validate --no-net "dist/${APP_ID}.metainfo.xml"
+      - name: Build the Flatpak
+        run: |
+          version="$(tr -d '[:space:]' < ../../VERSION)"
+          flatpak remote-add --user --if-not-exists flathub "$FLATHUB"
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
+            --repo=dist/repo dist/build "flatpak/${APP_ID}.yml"
+          flatpak build-bundle --runtime-repo="$FLATHUB" dist/repo "dist/Helium-${version}-linux-x86_64.flatpak" "$APP_ID"
+          ls -l dist/*.flatpak
+      - name: Install and start it
+        run: |
+          flatpak install --user --noninteractive ./dist/*.flatpak
+          flatpak info --user "$APP_ID"
+          xvfb-run -a dbus-run-session -- node scripts/smoke-test.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: clients/linux/dist/*.flatpak
+          if-no-files-found: error
+
   release:
     name: Attach to the release
     # Also when a build failed: attach what there is.
     if: ${{ always() && startsWith(github.ref, 'refs/tags/v') }}
-    needs: [android, desktop]
+    needs: [android, desktop, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -285,6 +347,7 @@ jobs:
           missing=()
           compgen -G 'assets/*-setup.exe' > /dev/null || missing+=(Windows)
           compgen -G 'assets/*.dmg' > /dev/null || missing+=(macOS)
+          compgen -G 'assets/*.flatpak' > /dev/null || missing+=(Linux)
           compgen -G 'assets/*.apk' > /dev/null || missing+=(Android)
           if (( ${#missing[@]} )); then
             echo "::error::No installer for ${missing[*]} in ${TAG}. Re-run the failed jobs of this run to add it."

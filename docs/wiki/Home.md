@@ -25,7 +25,7 @@ repository.
 |---|---|
 | set up my own Helium server | [Installation](Installation), then [First steps](First-Steps) |
 | learn how to use Helium as a member | [Chat and messages](Chat-and-Messages), [Voice and video](Voice-and-Video) |
-| install the Windows, macOS or Android app | [Mobile and desktop apps](Mobile-and-Desktop-Apps) |
+| install the Windows, macOS, Linux or Android app | [Mobile and desktop apps](Mobile-and-Desktop-Apps) |
 | manage roles, channels and members | [Admin panel](Admin-Panel), [Roles and permissions](Roles-and-Permissions) |
 | add raid roles, a soundboard or recordings | [Apps](Apps) |
 | connect my server with another Helium server | [Federation](Federation), [Shared channels](Shared-Channels) |
@@ -52,8 +52,8 @@ repository.
 - **Connected servers**: members of a trusted Helium server sign in with
   their existing account, and text channels can be shared between servers.
 - **Everywhere**: any modern browser, installable as a PWA, plus apps for
-  Android, iOS, Windows and macOS. The interface is available in English and
-  German.
+  Android, iOS, Windows, macOS and Linux. The interface is available in
+  English and German.
 
 ![Channel chat with the member list](https://raw.githubusercontent.com/ArgonHC/Helium/main/docs/screenshots/chat.png)
 

@@ -17,10 +17,11 @@ import (
 const (
 	PlatformWindows = "windows"
 	PlatformMacOS   = "macos"
+	PlatformLinux   = "linux"
 	PlatformAndroid = "android"
 )
 
-var platforms = []string{PlatformWindows, PlatformMacOS, PlatformAndroid}
+var platforms = []string{PlatformWindows, PlatformMacOS, PlatformLinux, PlatformAndroid}
 
 // Download is an installer of the Helium apps attached to a GitHub release.
 type Download struct {
@@ -151,6 +152,8 @@ func assetPlatform(name string) string {
 		return PlatformWindows
 	case strings.HasSuffix(name, ".dmg"):
 		return PlatformMacOS
+	case strings.HasSuffix(name, ".flatpak"):
+		return PlatformLinux
 	case strings.HasSuffix(name, ".apk"):
 		return PlatformAndroid
 	}
